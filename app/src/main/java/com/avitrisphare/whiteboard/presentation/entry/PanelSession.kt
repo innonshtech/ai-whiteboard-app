@@ -2,6 +2,7 @@ package com.avitrisphare.whiteboard.presentation.entry
 
 import android.content.Context
 import android.provider.Settings
+import com.avitrisphare.whiteboard.data.remote.LicenseCheckResult
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.data.remote.VerifiedLicense
 
@@ -28,14 +29,8 @@ class PanelSessionStore(context: Context) {
         return "GYSH-PNL-$suffix"
     }
 
-    fun isLicenseExpiredLocally(): Boolean {
-        val expStr = prefs.getString(KEY_EXPIRES_AT, null) ?: return false
-        return try {
-            val exp = java.time.Instant.parse(expStr)
-            java.time.Instant.now().isAfter(exp)
-        } catch (_: Exception) {
-            false
-        }
+    fun isLicenseExpiredLocally(now: java.time.Instant = java.time.Instant.now()): Boolean {
+        return isLicenseTimestampExpired(prefs.getString(KEY_EXPIRES_AT, null), now)
     }
 
     fun isLocked(): Boolean {
@@ -44,6 +39,40 @@ class PanelSessionStore(context: Context) {
 
     fun markLocked(locked: Boolean) {
         prefs.edit().putBoolean(KEY_PANEL_LOCKED, locked).apply()
+    }
+
+    fun lockPanel(
+        schoolName: String? = null,
+        classroomName: String? = null,
+        schoolEmail: String? = null,
+        schoolPhone: String? = null
+    ) {
+        val editor = prefs.edit().putBoolean(KEY_PANEL_LOCKED, true)
+        if (!schoolName.isNullOrBlank()) editor.putString(KEY_SCHOOL, schoolName)
+        if (!classroomName.isNullOrBlank()) editor.putString(KEY_CLASSROOM, classroomName)
+        if (!schoolEmail.isNullOrBlank()) editor.putString(KEY_SCHOOL_EMAIL, schoolEmail)
+        if (!schoolPhone.isNullOrBlank()) editor.putString(KEY_SCHOOL_PHONE, schoolPhone)
+        editor.apply()
+        logout()
+    }
+
+    fun saveExpiredLicense(licenseKey: String, expired: LicenseCheckResult.Expired) {
+        val editor = prefs.edit()
+            .putString(KEY_LICENSE, licenseKey.trim().uppercase())
+            .putString(KEY_SCHOOL, expired.schoolName)
+            .putString(KEY_CLASSROOM, expired.classroomName)
+            .putBoolean(KEY_PANEL_LOCKED, true)
+        if (!expired.schoolEmail.isNullOrBlank()) {
+            editor.putString(KEY_SCHOOL_EMAIL, expired.schoolEmail)
+        }
+        if (!expired.schoolPhone.isNullOrBlank()) {
+            editor.putString(KEY_SCHOOL_PHONE, expired.schoolPhone)
+        }
+        if (!expired.expiresAt.isNullOrBlank()) {
+            editor.putString(KEY_EXPIRES_AT, expired.expiresAt)
+        }
+        editor.apply()
+        logout()
     }
 
     fun snapshot(): PanelSnapshot = PanelSnapshot(
@@ -69,18 +98,22 @@ class PanelSessionStore(context: Context) {
     )
 
     fun saveLicense(licenseKey: String, license: VerifiedLicense) {
-        prefs.edit()
-            .putString(KEY_LICENSE, licenseKey.uppercase())
+        val editor = prefs.edit()
+            .putString(KEY_LICENSE, licenseKey.trim().uppercase())
             .putString(KEY_SCHOOL, license.schoolName)
             .putString(KEY_SCHOOL_ID, license.schoolId)
             .putString(KEY_SCHOOL_CODE, license.schoolCode)
-            .putString(KEY_SCHOOL_EMAIL, license.schoolEmail)
-            .putString(KEY_SCHOOL_PHONE, license.schoolPhone)
             .putString(KEY_CLASSROOM, license.classroomName)
             .putString(KEY_CLASSROOM_ID, license.classroomId)
             .putString(KEY_EXPIRES_AT, license.expiresAt)
             .putBoolean(KEY_PANEL_LOCKED, false)
-            .apply()
+        if (!license.schoolEmail.isNullOrBlank()) {
+            editor.putString(KEY_SCHOOL_EMAIL, license.schoolEmail)
+        }
+        if (!license.schoolPhone.isNullOrBlank()) {
+            editor.putString(KEY_SCHOOL_PHONE, license.schoolPhone)
+        }
+        editor.apply()
     }
 
     fun clearLicense() {
@@ -178,6 +211,19 @@ object LicenseKey {
     private val FORMAT = Regex("^GYSH-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$", RegexOption.IGNORE_CASE)
 
     fun isWellFormed(key: String): Boolean = FORMAT.matches(key.trim())
+}
+
+fun isLicenseTimestampExpired(
+    expiresAt: String?,
+    now: java.time.Instant = java.time.Instant.now()
+): Boolean {
+    if (expiresAt.isNullOrBlank()) return false
+    return try {
+        val exp = java.time.Instant.parse(expiresAt.trim())
+        !now.isBefore(exp)
+    } catch (_: Exception) {
+        false
+    }
 }
 
 fun displayNameFromEmail(email: String): String {

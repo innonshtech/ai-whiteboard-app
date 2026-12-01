@@ -25,6 +25,76 @@ class PanelJsonTest {
     }
 
     @Test
+    fun parseVerifyLicenseResultKeepsSupportContactOnValidExpiredAndInactive() {
+        val valid = parseVerifyLicenseResult(
+            """
+            {
+              "status": "VALID",
+              "valid": true,
+              "message": "License is valid and active",
+              "school": {
+                "id": "sch",
+                "name": "Podar",
+                "code": "POD001",
+                "contactEmail": "admin@podar.edu",
+                "contactPhone": "+91 98220 11223"
+              },
+              "classroom": { "id": "room", "name": "X-B" },
+              "expiresAt": "2026-12-08T00:00:00.000Z"
+            }
+            """.trimIndent()
+        ) as LicenseCheckResult.Valid
+        assertEquals("admin@podar.edu", valid.license.schoolEmail)
+        assertEquals("+91 98220 11223", valid.license.schoolPhone)
+        assertEquals("2026-12-08T00:00:00.000Z", valid.license.expiresAt)
+
+        val expired = parseVerifyLicenseResult(
+            """
+            {
+              "status": "EXPIRED",
+              "valid": false,
+              "message": "License expired. Contact your administrator.",
+              "school": {
+                "id": "sch",
+                "name": "Podar",
+                "code": "POD001",
+                "contactEmail": "admin@podar.edu",
+                "contactPhone": "+91 98220 11223"
+              },
+              "classroom": { "id": "room", "name": "X-B" },
+              "expiresAt": "2026-12-01T00:00:00.000Z"
+            }
+            """.trimIndent()
+        ) as LicenseCheckResult.Expired
+        assertEquals("Podar", expired.schoolName)
+        assertEquals("X-B", expired.classroomName)
+        assertEquals("admin@podar.edu", expired.schoolEmail)
+        assertEquals("+91 98220 11223", expired.schoolPhone)
+
+        val inactive = parseVerifyLicenseResult(
+            """
+            {
+              "status": "SCHOOL_INACTIVE",
+              "valid": false,
+              "message": "School subscription is inactive.",
+              "school": {
+                "id": "sch",
+                "name": "Podar",
+                "code": "POD001",
+                "contactEmail": "admin@podar.edu",
+                "contactPhone": "+91 98220 11223"
+              }
+            }
+            """.trimIndent()
+        ) as LicenseCheckResult.SchoolInactive
+        assertEquals("Podar", inactive.schoolName)
+        assertEquals("admin@podar.edu", inactive.schoolEmail)
+
+        val malformed = parseVerifyLicenseResult("<html>502 Bad Gateway</html>")
+        assertTrue(malformed is LicenseCheckResult.NetworkError)
+    }
+
+    @Test
     fun expiredLicenseIsRejected() {
         val result = parseVerifyResponse(
             """{"status":"EXPIRED","valid":false,"message":"License expired. Contact your administrator."}"""

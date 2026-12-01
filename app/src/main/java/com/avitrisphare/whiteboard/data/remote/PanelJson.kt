@@ -25,7 +25,13 @@ sealed class LicenseCheckResult {
         val schoolPhone: String?,
         val message: String
     ) : LicenseCheckResult()
-    data class SchoolInactive(val message: String) : LicenseCheckResult()
+    data class SchoolInactive(
+        val message: String,
+        val schoolName: String? = null,
+        val classroomName: String? = null,
+        val schoolEmail: String? = null,
+        val schoolPhone: String? = null
+    ) : LicenseCheckResult()
     data class Invalid(val message: String) : LicenseCheckResult()
     data class NetworkError(val message: String) : LicenseCheckResult()
 }
@@ -65,41 +71,51 @@ sealed class QrPoll {
 }
 
 fun parseVerifyLicenseResult(json: String): LicenseCheckResult {
-    val root = JsonParser.parseString(json).asJsonObject
-    val status = root.str("status") ?: if (root.get("valid")?.asBoolean == true) "VALID" else "INVALID"
-    val message = root.str("message") ?: "License check failed"
-    val school = root.obj("school")
-    val classroom = root.obj("classroom")
-    val expiresAt = root.str("expiresAt")
-    val schoolName = school?.str("name") ?: "School"
-    val classroomName = classroom?.str("name") ?: "Classroom"
-    val schoolEmail = school?.str("contactEmail")
-    val schoolPhone = school?.str("contactPhone")
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val status = root.str("status") ?: if (root.get("valid")?.asBoolean == true) "VALID" else "INVALID"
+        val message = root.str("message") ?: "License check failed"
+        val school = root.obj("school")
+        val classroom = root.obj("classroom")
+        val expiresAt = root.str("expiresAt")
+        val schoolName = school?.str("name") ?: "School"
+        val classroomName = classroom?.str("name") ?: "Classroom"
+        val schoolEmail = school?.str("contactEmail")
+        val schoolPhone = school?.str("contactPhone")
 
-    return when (status.uppercase()) {
-        "VALID" -> LicenseCheckResult.Valid(
-            VerifiedLicense(
+        when (status.uppercase()) {
+            "VALID" -> LicenseCheckResult.Valid(
+                VerifiedLicense(
+                    schoolName = schoolName,
+                    schoolId = school?.str("id"),
+                    schoolCode = school?.str("code"),
+                    schoolEmail = schoolEmail,
+                    schoolPhone = schoolPhone,
+                    classroomName = classroomName,
+                    classroomId = classroom?.str("id"),
+                    expiresAt = expiresAt,
+                    status = "VALID"
+                )
+            )
+            "EXPIRED" -> LicenseCheckResult.Expired(
                 schoolName = schoolName,
-                schoolId = school?.str("id"),
-                schoolCode = school?.str("code"),
+                classroomName = classroomName,
+                expiresAt = expiresAt,
                 schoolEmail = schoolEmail,
                 schoolPhone = schoolPhone,
-                classroomName = classroomName,
-                classroomId = classroom?.str("id"),
-                expiresAt = expiresAt,
-                status = "VALID"
+                message = message
             )
-        )
-        "EXPIRED" -> LicenseCheckResult.Expired(
-            schoolName = schoolName,
-            classroomName = classroomName,
-            expiresAt = expiresAt,
-            schoolEmail = schoolEmail,
-            schoolPhone = schoolPhone,
-            message = message
-        )
-        "SCHOOL_INACTIVE" -> LicenseCheckResult.SchoolInactive(message)
-        else -> LicenseCheckResult.Invalid(message)
+            "SCHOOL_INACTIVE" -> LicenseCheckResult.SchoolInactive(
+                message = message,
+                schoolName = school?.str("name"),
+                classroomName = classroom?.str("name"),
+                schoolEmail = schoolEmail,
+                schoolPhone = schoolPhone
+            )
+            else -> LicenseCheckResult.Invalid(message)
+        }
+    } catch (_: Exception) {
+        LicenseCheckResult.NetworkError("Invalid server response")
     }
 }
 

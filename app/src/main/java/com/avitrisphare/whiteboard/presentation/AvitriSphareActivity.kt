@@ -69,8 +69,12 @@ import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.core.localization.LocalAppLanguage
 import java.util.Locale
@@ -264,6 +268,7 @@ class AvitriSphareActivity : ComponentActivity() {
             var isDarkMode by remember { mutableStateOf(true) }
             var start by remember { mutableStateOf<String?>(null) }
             var isLocked by remember { mutableStateOf(false) }
+            var activeLicenseKey by remember { mutableStateOf<String?>(null) }
             var pendingImport by remember { mutableStateOf(externalImportUri.value ?: intent?.data?.toString()) }
             val scope = rememberCoroutineScope()
 
@@ -298,11 +303,16 @@ class AvitriSphareActivity : ComponentActivity() {
                         }
                         is LicenseCheckResult.Expired -> {
                             isLocked = true
-                            session.markLocked(true)
+                            session.saveExpiredLicense(key, check)
                         }
                         is LicenseCheckResult.SchoolInactive -> {
                             isLocked = true
-                            session.markLocked(true)
+                            session.lockPanel(
+                                schoolName = check.schoolName,
+                                classroomName = check.classroomName,
+                                schoolEmail = check.schoolEmail,
+                                schoolPhone = check.schoolPhone
+                            )
                         }
                         is LicenseCheckResult.Invalid -> {
                             session.clearLicense()
@@ -311,17 +321,20 @@ class AvitriSphareActivity : ComponentActivity() {
                         is LicenseCheckResult.NetworkError -> {
                             if (session.isLicenseExpiredLocally()) {
                                 isLocked = true
+                                session.lockPanel()
                             }
                         }
                     }
                 }
                 val fresh = session.snapshot()
-                teacher = fresh.teacher
+                isLocked = isLocked || fresh.isLocked
+                activeLicenseKey = fresh.licenseKey
+                teacher = if (isLocked) null else fresh.teacher
                 schoolName = fresh.schoolName
                 classroomName = fresh.classroomName
                 classroomId = fresh.classroomId
                 start = when {
-                    isLocked || fresh.isLocked -> "locked"
+                    isLocked -> "locked"
                     incoming != null -> {
                         pendingImport = null
                         externalImportUri.value = null
@@ -345,9 +358,97 @@ class AvitriSphareActivity : ComponentActivity() {
             ) {
                 AvitriSphareTheme(darkTheme = isDarkMode) {
                 val navController = rememberNavController()
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                fun navigateToLocked() {
+                    if (navController.currentDestination?.route != "locked") {
+                        navController.navigate("locked") {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                }
+
+                fun applyLockForExpired(key: String?, expired: LicenseCheckResult.Expired?) {
+                    if (key != null && expired != null) {
+                        session.saveExpiredLicense(key, expired)
+                        activeLicenseKey = key.uppercase()
+                    } else {
+                        session.lockPanel()
+                    }
+                    if (expired != null) {
+                        schoolName = expired.schoolName
+                        classroomName = expired.classroomName
+                    }
+                    teacher = null
+                    isLocked = true
+                    navigateToLocked()
+                }
+
+                fun applyLockForSchoolInactive(inactive: LicenseCheckResult.SchoolInactive) {
+                    session.lockPanel(
+                        schoolName = inactive.schoolName,
+                        classroomName = inactive.classroomName,
+                        schoolEmail = inactive.schoolEmail,
+                        schoolPhone = inactive.schoolPhone
+                    )
+                    if (!inactive.schoolName.isNullOrBlank()) {
+                        schoolName = inactive.schoolName
+                    }
+                    if (!inactive.classroomName.isNullOrBlank()) {
+                        classroomName = inactive.classroomName
+                    }
+                    teacher = null
+                    isLocked = true
+                    navigateToLocked()
+                }
+
+                suspend fun verifyActiveLicenseOrLock(): Boolean {
+                    val currentKey = session.snapshot().licenseKey
+                    if (currentKey.isNullOrBlank()) return false
+                    return when (val check = panelApi.checkLicense(currentKey, session.panelId())) {
+                        is LicenseCheckResult.Valid -> {
+                            session.saveLicense(currentKey, check.license)
+                            schoolName = check.license.schoolName
+                            classroomName = check.license.classroomName
+                            classroomId = check.license.classroomId
+                            isLocked = false
+                            true
+                        }
+                        is LicenseCheckResult.Expired -> {
+                            applyLockForExpired(currentKey, check)
+                            false
+                        }
+                        is LicenseCheckResult.SchoolInactive -> {
+                            applyLockForSchoolInactive(check)
+                            false
+                        }
+                        is LicenseCheckResult.Invalid -> {
+                            session.clearLicense()
+                            teacher = null
+                            activeLicenseKey = null
+                            isLocked = false
+                            navController.navigate("license") {
+                                popUpTo(0) { inclusive = true }
+                            }
+                            false
+                        }
+                        is LicenseCheckResult.NetworkError -> {
+                            if (session.isLicenseExpiredLocally()) {
+                                applyLockForExpired(currentKey, null)
+                                false
+                            } else {
+                                true
+                            }
+                        }
+                    }
+                }
 
                 LaunchedEffect(externalImportUri.value) {
                     val incomingUri = externalImportUri.value ?: return@LaunchedEffect
+                    if (!BuildConfig.DEMO_MODE && (isLocked || session.isLocked() || !session.snapshot().isLicensed)) {
+                        externalImportUri.value = null
+                        return@LaunchedEffect
+                    }
                     externalImportUri.value = null
                     android.util.Log.i("GSH_DEBUG", "LaunchedEffect externalImportUri: navigating to canvas for $incomingUri")
                     val note = Note(
@@ -358,60 +459,50 @@ class AvitriSphareActivity : ComponentActivity() {
                     navController.navigate("canvas/${note.id}?importUri=${android.net.Uri.encode(incomingUri)}")
                 }
 
-                LaunchedEffect(start) {
-                    if (start == null || start == "locked" || start == "license") return@LaunchedEffect
-                    var lastPanelCheck = System.currentTimeMillis()
+                DisposableEffect(lifecycleOwner, start, activeLicenseKey, isLocked) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME &&
+                            start != null &&
+                            !BuildConfig.DEMO_MODE &&
+                            !isLocked &&
+                            !activeLicenseKey.isNullOrBlank()
+                        ) {
+                            scope.launch {
+                                verifyActiveLicenseOrLock()
+                            }
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
+
+                LaunchedEffect(start, activeLicenseKey, isLocked) {
+                    if (start == null || BuildConfig.DEMO_MODE || isLocked || activeLicenseKey.isNullOrBlank()) {
+                        return@LaunchedEffect
+                    }
                     while (isActive) {
                         delay(10 * 1000L)
 
-                        // 1. Real-time check: kick teacher out immediately if license is expired by Admin
-                        val currentTeacher = teacher ?: session.snapshot().teacher
-                        if (currentTeacher != null && currentTeacher.accessToken.isNotBlank()) {
-                            val isValid = panelApi.checkTeacherSession(currentTeacher.accessToken)
-                            if (!isValid) {
-                                session.logout()
-                                teacher = null
-                                navController.navigate("qr") {
-                                    popUpTo(0) { inclusive = true }
-                                }
-                                continue
-                            }
+                        // 1. Verify classroom panel license (locks panel immediately if expired/inactive)
+                        if (!verifyActiveLicenseOrLock()) {
+                            break
                         }
 
-                        // 2. Check classroom hardware panel license every 3 minutes
-                        val now = System.currentTimeMillis()
-                        if (now - lastPanelCheck >= 3 * 60 * 1000L) {
-                            lastPanelCheck = now
-                            val currentKey = session.snapshot().licenseKey ?: continue
-                            when (val check = panelApi.checkLicense(currentKey, session.panelId())) {
-                                is LicenseCheckResult.Expired, is LicenseCheckResult.SchoolInactive -> {
-                                    isLocked = true
-                                    session.markLocked(true)
-                                    navController.navigate("locked") {
+                        // 2. Verify active teacher session is still authorized on the server
+                        val currentTeacher = teacher ?: session.snapshot().teacher
+                        if (currentTeacher != null && currentTeacher.accessToken.isNotBlank()) {
+                            when (panelApi.checkTeacherSession(currentTeacher.accessToken)) {
+                                PanelApi.SessionCheckResult.Unauthorized -> {
+                                    session.logout()
+                                    teacher = null
+                                    navController.navigate("qr") {
                                         popUpTo(0) { inclusive = true }
                                     }
-                                    break
                                 }
-                                is LicenseCheckResult.Valid -> {
-                                    session.saveLicense(currentKey, check.license)
-                                }
-                                is LicenseCheckResult.Invalid -> {
-                                    session.clearLicense()
-                                    navController.navigate("license") {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                    break
-                                }
-                                is LicenseCheckResult.NetworkError -> {
-                                    if (session.isLicenseExpiredLocally()) {
-                                        isLocked = true
-                                        session.markLocked(true)
-                                        navController.navigate("locked") {
-                                            popUpTo(0) { inclusive = true }
-                                        }
-                                        break
-                                    }
-                                }
+                                PanelApi.SessionCheckResult.Valid,
+                                PanelApi.SessionCheckResult.NetworkError -> Unit
                             }
                         }
                     }
@@ -439,17 +530,12 @@ class AvitriSphareActivity : ComponentActivity() {
                                 panelApi = panelApi,
                                 panelId = session.panelId(),
                                 deviceUuid = session.formattedDeviceId(),
-                                onLicenseExpired = { expired ->
-                                    schoolName = expired.schoolName
-                                    classroomName = expired.classroomName
-                                    isLocked = true
-                                    session.markLocked(true)
-                                    navController.navigate("locked") {
-                                        popUpTo("license") { inclusive = true }
-                                    }
+                                onLicenseExpired = { expiredKey, expired ->
+                                    applyLockForExpired(expiredKey, expired)
                                 }
                             ) { key, license ->
                                 session.saveLicense(key, license)
+                                activeLicenseKey = key.uppercase()
                                 schoolName = license.schoolName
                                 classroomName = license.classroomName
                                 classroomId = license.classroomId
@@ -464,8 +550,8 @@ class AvitriSphareActivity : ComponentActivity() {
                             PanelLockedScreen(
                                 schoolName = schoolName.ifBlank { snap.schoolName },
                                 deviceUuid = session.formattedDeviceId(),
-                                supportEmail = snap.schoolEmail ?: "support@gyoash.com",
-                                supportPhone = snap.schoolPhone ?: "+91 98220 11223",
+                                supportEmail = snap.schoolEmail?.takeIf { it.isNotBlank() } ?: "support@gyoash.com",
+                                supportPhone = snap.schoolPhone?.takeIf { it.isNotBlank() } ?: "+91 98220 11223",
                                 onCheckAgain = { onDone ->
                                     val key = session.snapshot().licenseKey
                                     if (key != null) {
@@ -473,6 +559,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                             when (val res = panelApi.checkLicense(key, session.panelId())) {
                                                 is LicenseCheckResult.Valid -> {
                                                     session.saveLicense(key, res.license)
+                                                    activeLicenseKey = key.uppercase()
                                                     schoolName = res.license.schoolName
                                                     classroomName = res.license.classroomName
                                                     classroomId = res.license.classroomId
@@ -483,6 +570,9 @@ class AvitriSphareActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 is LicenseCheckResult.Expired -> {
+                                                    session.saveExpiredLicense(key, res)
+                                                    schoolName = res.schoolName
+                                                    classroomName = res.classroomName
                                                     onDone(false, "Licence is still expired. Contact your administrator.")
                                                 }
                                                 is LicenseCheckResult.SchoolInactive -> {
@@ -490,6 +580,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                                 }
                                                 is LicenseCheckResult.Invalid -> {
                                                     session.clearLicense()
+                                                    activeLicenseKey = null
                                                     isLocked = false
                                                     onDone(false, "Licence is invalid.")
                                                     navController.navigate("license") {
@@ -502,6 +593,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                             }
                                         }
                                     } else {
+                                        isLocked = false
                                         navController.navigate("license") {
                                             popUpTo("locked") { inclusive = true }
                                         }
@@ -509,6 +601,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                 },
                                 onEnterNewKey = {
                                     session.clearLicense()
+                                    activeLicenseKey = null
                                     teacher = null
                                     isLocked = false
                                     navController.navigate("license") {
@@ -522,12 +615,23 @@ class AvitriSphareActivity : ComponentActivity() {
                                 panelApi = panelApi,
                                 schoolName = schoolName,
                                 onLoggedIn = { signedIn ->
-                                    session.login(signedIn)
-                                    teacher = signedIn
-                                    val import = pendingImport
-                                    if (import != null) {
-                                        pendingImport = null
-                                        scope.launch {
+                                    scope.launch {
+                                        if (session.snapshot().licenseKey == null) {
+                                            activeLicenseKey = null
+                                            isLocked = false
+                                            navController.navigate("license") {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                            return@launch
+                                        }
+                                        if (!verifyActiveLicenseOrLock()) {
+                                            return@launch
+                                        }
+                                        session.login(signedIn)
+                                        teacher = signedIn
+                                        val import = pendingImport
+                                        if (import != null) {
+                                            pendingImport = null
                                             val note = Note(
                                                 id = UUID.randomUUID().toString(),
                                                 title = "Imported Lesson"
@@ -538,15 +642,16 @@ class AvitriSphareActivity : ComponentActivity() {
                                             ) {
                                                 popUpTo("qr") { inclusive = true }
                                             }
-                                        }
-                                    } else {
-                                        navController.navigate("classhome") {
-                                            popUpTo("qr") { inclusive = true }
+                                        } else {
+                                            navController.navigate("classhome") {
+                                                popUpTo("qr") { inclusive = true }
+                                            }
                                         }
                                     }
                                 },
                                 onChangeLicense = {
                                     session.clearLicense()
+                                    activeLicenseKey = null
                                     teacher = null
                                     isLocked = false
                                     navController.navigate("license") {
