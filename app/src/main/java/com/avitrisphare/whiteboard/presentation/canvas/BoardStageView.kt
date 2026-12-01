@@ -27,7 +27,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import android.graphics.drawable.GradientDrawable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size

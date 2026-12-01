@@ -664,6 +664,7 @@ private fun ShapeIconPreview(spec: ShapeSpec, tint: Color) {
         val pad = 3.dp.toPx()
         val box = Rect(pad, pad, size.width - pad, size.height - pad)
         val stroke = DrawStroke(width = 1.8f.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val sharpStroke = DrawStroke(width = 1.8f.dp.toPx(), cap = StrokeCap.Square, join = StrokeJoin.Miter)
         val dashedStroke = DrawStroke(
             width = 1.5f.dp.toPx(),
             cap = StrokeCap.Round,
@@ -673,13 +674,13 @@ private fun ShapeIconPreview(spec: ShapeSpec, tint: Color) {
 
         when (spec.strokeType) {
             StrokeType.RECTANGLE -> {
-                drawRect(tint, topLeft = box.topLeft, size = box.size, style = stroke)
+                drawRect(tint, topLeft = box.topLeft, size = box.size, style = sharpStroke)
             }
             StrokeType.SQUARE -> {
                 val side = minOf(box.width, box.height)
                 val left = box.center.x - side / 2f
                 val top = box.center.y - side / 2f
-                drawRect(tint, topLeft = Offset(left, top), size = Size(side, side), style = stroke)
+                drawRect(tint, topLeft = Offset(left, top), size = Size(side, side), style = sharpStroke)
             }
             StrokeType.ROUNDED_RECTANGLE -> {
                 drawRoundRect(

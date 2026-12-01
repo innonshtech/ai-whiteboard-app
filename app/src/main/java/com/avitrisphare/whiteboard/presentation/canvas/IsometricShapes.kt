@@ -1,6 +1,7 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -32,7 +33,8 @@ fun DrawScope.drawIsometricSolid(
     color: Color,
     p1: Offset,
     p2: Offset,
-    strokeWidth: Float
+    strokeWidth: Float,
+    fillColor: Color = Color.Transparent
 ) {
     val left = minOf(p1.x, p2.x)
     val right = maxOf(p1.x, p2.x)
@@ -40,55 +42,267 @@ fun DrawScope.drawIsometricSolid(
     val bottom = maxOf(p1.y, p2.y)
     val w = right - left
     val h = bottom - top
-    val path = Path()
+    if (w < 2f || h < 2f) return
+
+    val strokeStyle = Stroke(width = strokeWidth)
+    val hasFill = fillColor != Color.Transparent && fillColor.alpha > 0f
+
     when (kind) {
         com.avitrisphare.whiteboard.domain.model.StrokeType.CUBE -> {
-            val dx = w * 0.35f
-            val dy = h * 0.35f
-            path.moveTo(left, bottom)
-            path.lineTo(right, bottom)
-            path.lineTo(right, top + dy)
-            path.lineTo(right - dx, top)
-            path.lineTo(left - dx, top)
-            path.lineTo(left, top + dy)
-            path.close()
-            drawPath(path, color.copy(alpha = 0.25f))
-            drawPath(path, color, style = Stroke(width = strokeWidth))
-            val topFace = Path().apply {
-                moveTo(left - dx, top)
-                lineTo(left, top + dy)
-                lineTo(right, top + dy)
-                lineTo(right - dx, top)
-                close()
+            val side = minOf(w, h)
+            val dx = side * 0.28f
+            val dy = side * 0.24f
+
+            val fLeft = left
+            val fRight = left + side - dx
+            val fTop = top
+            val fBottom = top + side - dy
+
+            val bLeft = left + dx
+            val bRight = left + side
+            val bTop = top + dy
+            val bBottom = top + side
+
+            if (hasFill) {
+                drawRect(fillColor, Offset(fLeft, fTop), Size(fRight - fLeft, fBottom - fTop))
+                val topFace = Path().apply {
+                    moveTo(fLeft, fTop)
+                    lineTo(bLeft, bTop)
+                    lineTo(bRight, bTop)
+                    lineTo(fRight, fTop)
+                    close()
+                }
+                drawPath(topFace, fillColor.copy(alpha = (fillColor.alpha * 0.85f).coerceIn(0f, 1f)))
+                val rightFace = Path().apply {
+                    moveTo(fRight, fTop)
+                    lineTo(bRight, bTop)
+                    lineTo(bRight, bBottom)
+                    lineTo(fRight, fBottom)
+                    close()
+                }
+                drawPath(rightFace, fillColor.copy(alpha = (fillColor.alpha * 0.70f).coerceIn(0f, 1f)))
             }
-            drawPath(topFace, color.copy(alpha = 0.15f))
-            drawPath(topFace, color, style = Stroke(width = strokeWidth))
+
+            // Square 1 (front / top-left)
+            drawRect(color, Offset(fLeft, fTop), Size(fRight - fLeft, fBottom - fTop), style = strokeStyle)
+            // Square 2 (back / bottom-right)
+            drawRect(color, Offset(bLeft, bTop), Size(bRight - bLeft, bBottom - bTop), style = strokeStyle)
+            // 4 connecting edges
+            drawLine(color, Offset(fLeft, fTop), Offset(bLeft, bTop), strokeWidth)
+            drawLine(color, Offset(fRight, fTop), Offset(bRight, bTop), strokeWidth)
+            drawLine(color, Offset(fRight, fBottom), Offset(bRight, bBottom), strokeWidth)
+            drawLine(color, Offset(fLeft, fBottom), Offset(bLeft, bBottom), strokeWidth)
         }
+
+        com.avitrisphare.whiteboard.domain.model.StrokeType.CUBOID -> {
+            val dx = w * 0.25f
+            val dy = h * 0.22f
+
+            val fLeft = left
+            val fRight = right - dx
+            val fTop = top
+            val fBottom = bottom - dy
+
+            val bLeft = left + dx
+            val bRight = right
+            val bTop = top + dy
+            val bBottom = bottom
+
+            if (hasFill) {
+                drawRect(fillColor, Offset(fLeft, fTop), Size(fRight - fLeft, fBottom - fTop))
+                val topFace = Path().apply {
+                    moveTo(fLeft, fTop)
+                    lineTo(bLeft, bTop)
+                    lineTo(bRight, bTop)
+                    lineTo(fRight, fTop)
+                    close()
+                }
+                drawPath(topFace, fillColor.copy(alpha = (fillColor.alpha * 0.85f).coerceIn(0f, 1f)))
+                val rightFace = Path().apply {
+                    moveTo(fRight, fTop)
+                    lineTo(bRight, bTop)
+                    lineTo(bRight, bBottom)
+                    lineTo(fRight, fBottom)
+                    close()
+                }
+                drawPath(rightFace, fillColor.copy(alpha = (fillColor.alpha * 0.70f).coerceIn(0f, 1f)))
+            }
+
+            drawRect(color, Offset(fLeft, fTop), Size(fRight - fLeft, fBottom - fTop), style = strokeStyle)
+            drawRect(color, Offset(bLeft, bTop), Size(bRight - bLeft, bBottom - bTop), style = strokeStyle)
+            drawLine(color, Offset(fLeft, fTop), Offset(bLeft, bTop), strokeWidth)
+            drawLine(color, Offset(fRight, fTop), Offset(bRight, bTop), strokeWidth)
+            drawLine(color, Offset(fRight, fBottom), Offset(bRight, bBottom), strokeWidth)
+            drawLine(color, Offset(fLeft, fBottom), Offset(bLeft, bBottom), strokeWidth)
+        }
+
         com.avitrisphare.whiteboard.domain.model.StrokeType.CYLINDER -> {
-            drawOval(color, Offset(left, top), Size(w, h * 0.35f), style = Stroke(width = strokeWidth))
-            drawLine(color, Offset(left, top + h * 0.2f), Offset(left, bottom - h * 0.2f), strokeWidth)
-            drawLine(color, Offset(right, top + h * 0.2f), Offset(right, bottom - h * 0.2f), strokeWidth)
-            drawOval(color, Offset(left, bottom - h * 0.35f), Size(w, h * 0.35f), style = Stroke(width = strokeWidth))
+            val ry = (h * 0.14f).coerceAtLeast(6f)
+            val topBounds = Rect(left, top, right, top + ry * 2f)
+            val bottomBounds = Rect(left, bottom - ry * 2f, right, bottom)
+
+            if (hasFill) {
+                val body = Path().apply {
+                    moveTo(left, top + ry)
+                    lineTo(left, bottom - ry)
+                    arcTo(bottomBounds, 180f, -180f, false)
+                    lineTo(right, top + ry)
+                    arcTo(topBounds, 0f, -180f, false)
+                    close()
+                }
+                drawPath(body, fillColor)
+                drawOval(fillColor, topLeft = topBounds.topLeft, size = topBounds.size)
+                drawOval(fillColor, topLeft = bottomBounds.topLeft, size = bottomBounds.size)
+            }
+
+            // Top full ellipse (solid line)
+            drawOval(color, topLeft = topBounds.topLeft, size = topBounds.size, style = strokeStyle)
+            // Left & right vertical lines
+            drawLine(color, Offset(left, top + ry), Offset(left, bottom - ry), strokeWidth)
+            drawLine(color, Offset(right, top + ry), Offset(right, bottom - ry), strokeWidth)
+            // Bottom full ellipse (solid line)
+            drawOval(color, topLeft = bottomBounds.topLeft, size = bottomBounds.size, style = strokeStyle)
         }
+
         com.avitrisphare.whiteboard.domain.model.StrokeType.CONE -> {
-            path.moveTo((left + right) / 2f, top)
-            path.lineTo(left, bottom)
-            path.lineTo(right, bottom)
-            path.close()
-            drawPath(path, color.copy(alpha = 0.2f))
-            drawPath(path, color, style = Stroke(width = strokeWidth))
-            drawOval(color, Offset(left, bottom - h * 0.15f), Size(w, h * 0.3f), style = Stroke(width = strokeWidth))
+            val apex = Offset((left + right) / 2f, top)
+            val ry = (h * 0.14f).coerceAtLeast(6f)
+            val bottomBounds = Rect(left, bottom - ry * 2f, right, bottom)
+
+            if (hasFill) {
+                val coneBody = Path().apply {
+                    moveTo(apex.x, apex.y)
+                    lineTo(left, bottom - ry)
+                    arcTo(bottomBounds, 180f, -180f, false)
+                    close()
+                }
+                drawPath(coneBody, fillColor)
+                drawOval(fillColor, topLeft = bottomBounds.topLeft, size = bottomBounds.size)
+            }
+
+            // Side lines from apex to bottom ellipse sides
+            drawLine(color, apex, Offset(left, bottom - ry), strokeWidth)
+            drawLine(color, apex, Offset(right, bottom - ry), strokeWidth)
+            // Bottom full ellipse (solid line)
+            drawOval(color, topLeft = bottomBounds.topLeft, size = bottomBounds.size, style = strokeStyle)
         }
+
+        com.avitrisphare.whiteboard.domain.model.StrokeType.SPHERE -> {
+            val dia = minOf(w, h)
+            val cx = (left + right) / 2f
+            val cy = (top + bottom) / 2f
+            val circleBounds = Rect(cx - dia / 2f, cy - dia / 2f, cx + dia / 2f, cy + dia / 2f)
+
+            if (hasFill) {
+                drawOval(fillColor, topLeft = circleBounds.topLeft, size = circleBounds.size)
+            }
+
+            // Outer circle
+            drawOval(color, topLeft = circleBounds.topLeft, size = circleBounds.size, style = strokeStyle)
+            // Equator full ellipse
+            val ry = dia * 0.20f
+            val equatorBounds = Rect(circleBounds.left, cy - ry, circleBounds.right, cy + ry)
+            drawOval(color, topLeft = equatorBounds.topLeft, size = equatorBounds.size, style = strokeStyle)
+        }
+
+        com.avitrisphare.whiteboard.domain.model.StrokeType.PRISM -> {
+            val cx = (left + right) / 2f
+            val roofH = h * 0.18f
+            val baseH = h * 0.18f
+
+            val topApex = Offset(cx, top)
+            val topLeft = Offset(left, top + roofH)
+            val topRight = Offset(right, top + roofH)
+
+            val bottomLeft = Offset(left, bottom)
+            val bottomRight = Offset(right, bottom)
+            val bottomApex = Offset(cx, bottom - baseH)
+
+            if (hasFill) {
+                val leftFace = Path().apply {
+                    moveTo(topApex.x, topApex.y)
+                    lineTo(topLeft.x, topLeft.y)
+                    lineTo(bottomLeft.x, bottomLeft.y)
+                    lineTo(bottomApex.x, bottomApex.y)
+                    close()
+                }
+                drawPath(leftFace, fillColor)
+
+                val rightFace = Path().apply {
+                    moveTo(topApex.x, topApex.y)
+                    lineTo(topRight.x, topRight.y)
+                    lineTo(bottomRight.x, bottomRight.y)
+                    lineTo(bottomApex.x, bottomApex.y)
+                    close()
+                }
+                drawPath(rightFace, fillColor.copy(alpha = (fillColor.alpha * 0.8f).coerceIn(0f, 1f)))
+
+                val topTriangle = Path().apply {
+                    moveTo(topApex.x, topApex.y)
+                    lineTo(topLeft.x, topLeft.y)
+                    lineTo(topRight.x, topRight.y)
+                    close()
+                }
+                drawPath(topTriangle, fillColor.copy(alpha = (fillColor.alpha * 0.9f).coerceIn(0f, 1f)))
+            }
+
+            // Top triangle
+            drawLine(color, topLeft, topRight, strokeWidth)
+            drawLine(color, topLeft, topApex, strokeWidth)
+            drawLine(color, topRight, topApex, strokeWidth)
+
+            // Bottom triangle
+            drawLine(color, bottomLeft, bottomRight, strokeWidth)
+            drawLine(color, bottomLeft, bottomApex, strokeWidth)
+            drawLine(color, bottomRight, bottomApex, strokeWidth)
+
+            // Vertical connecting lines
+            drawLine(color, topLeft, bottomLeft, strokeWidth)
+            drawLine(color, topRight, bottomRight, strokeWidth)
+            drawLine(color, topApex, bottomApex, strokeWidth)
+        }
+
         com.avitrisphare.whiteboard.domain.model.StrokeType.PYRAMID -> {
-            path.moveTo((left + right) / 2f, top)
-            path.lineTo(left, bottom)
-            path.lineTo(right, bottom)
-            path.close()
-            drawPath(path, color.copy(alpha = 0.2f))
-            drawPath(path, color, style = Stroke(width = strokeWidth))
-            drawLine(color, Offset((left + right) / 2f, top), Offset(left, bottom), strokeWidth)
-            drawLine(color, Offset((left + right) / 2f, top), Offset(right, bottom), strokeWidth)
+            val apex = Offset((left + right) / 2f, top)
+            val dx = w * 0.25f
+            val dy = h * 0.18f
+
+            val bFrontLeft = Offset(left, bottom)
+            val bFrontRight = Offset(right - dx, bottom)
+            val bBackRight = Offset(right, bottom - dy)
+            val bBackLeft = Offset(left + dx, bottom - dy)
+
+            if (hasFill) {
+                val frontFace = Path().apply {
+                    moveTo(apex.x, apex.y)
+                    lineTo(bFrontLeft.x, bFrontLeft.y)
+                    lineTo(bFrontRight.x, bFrontRight.y)
+                    close()
+                }
+                drawPath(frontFace, fillColor)
+
+                val rightFace = Path().apply {
+                    moveTo(apex.x, apex.y)
+                    lineTo(bFrontRight.x, bFrontRight.y)
+                    lineTo(bBackRight.x, bBackRight.y)
+                    close()
+                }
+                drawPath(rightFace, fillColor.copy(alpha = (fillColor.alpha * 0.8f).coerceIn(0f, 1f)))
+            }
+
+            // Base quadrilateral
+            drawLine(color, bFrontLeft, bFrontRight, strokeWidth)
+            drawLine(color, bFrontRight, bBackRight, strokeWidth)
+            drawLine(color, bBackRight, bBackLeft, strokeWidth)
+            drawLine(color, bBackLeft, bFrontLeft, strokeWidth)
+
+            // 4 edges connecting apex to all 4 corners
+            drawLine(color, apex, bFrontLeft, strokeWidth)
+            drawLine(color, apex, bFrontRight, strokeWidth)
+            drawLine(color, apex, bBackRight, strokeWidth)
+            drawLine(color, apex, bBackLeft, strokeWidth)
         }
+
         else -> Unit
     }
 }

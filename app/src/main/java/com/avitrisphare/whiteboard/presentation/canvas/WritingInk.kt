@@ -599,13 +599,6 @@ fun InkToolPanel(
                         }
                     }
                 }
-
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "ⓘ Vector ink converts to editable symbols and Bezier geometry",
-                    fontSize = 9.sp,
-                    color = Color(0xFF94A3B8)
-                )
             }
         }
 

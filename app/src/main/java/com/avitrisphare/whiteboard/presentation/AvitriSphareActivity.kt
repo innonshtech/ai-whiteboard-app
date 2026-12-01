@@ -37,6 +37,7 @@ import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.domain.model.Note
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
 import com.avitrisphare.whiteboard.presentation.canvas.CanvasScreen
+import com.avitrisphare.whiteboard.presentation.common.TopToastHost
 import com.avitrisphare.whiteboard.presentation.dashboard.DashboardScreen
 import com.avitrisphare.whiteboard.presentation.entry.ClassHomeScreen
 import com.avitrisphare.whiteboard.presentation.attendance.AttendanceScreen
@@ -428,10 +429,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                 color = Color(0xFF8B95A8)
                             )
                         }
-                    } else NavHost(
-                        navController = navController,
-                        startDestination = destination
-                    ) {
+                    } else Box(modifier = Modifier.fillMaxSize()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = destination
+                        ) {
                         composable("license") {
                             LicenseActivationScreen(
                                 panelApi = panelApi,
@@ -814,7 +816,9 @@ class AvitriSphareActivity : ComponentActivity() {
                             )
                         }
                     }
+                    TopToastHost(isDarkTheme = isDarkMode)
                 }
+            }
             }
         }
         }

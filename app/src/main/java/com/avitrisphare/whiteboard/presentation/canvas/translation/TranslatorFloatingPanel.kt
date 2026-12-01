@@ -3,7 +3,8 @@ package com.avitrisphare.whiteboard.presentation.canvas.translation
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

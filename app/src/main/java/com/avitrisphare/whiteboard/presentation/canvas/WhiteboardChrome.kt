@@ -2,7 +2,8 @@ package com.avitrisphare.whiteboard.presentation.canvas
 
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
 
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -67,6 +68,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Curtains
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -158,6 +160,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
@@ -200,7 +203,7 @@ import com.avitrisphare.whiteboard.domain.model.StrokeType
 
 private val KNOWN_TOOLBAR_TOOLS = setOf(
     "select", "pen", "smart_write", "shape_rec", "flowchart", "stickers", "shapes", "eraser",
-    "laser", "snip", "geometry", "tools", "text", "image", "clear", "background",
+    "laser", "geometry", "tools", "text", "image", "clear", "background",
     "undo", "redo", "save", "curtain"
 )
 
@@ -314,7 +317,6 @@ private enum class ActiveDockTool {
     STICKERS,
     ERASER,
     LASER,
-    SNIP,
     GEOMETRY,
     TOOLS
 }
@@ -641,6 +643,32 @@ fun AvitriSphareWhiteboardChrome(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
+                            }
+
+                            val hasDimsOnSelection = remember(selectedStrokes) {
+                                selectedStrokes.any { it.showDimensions }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
+                                    .clickable { viewModel.toggleSelectedStrokesDimensions() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Straighten,
+                                    contentDescription = "Dimensions",
+                                    tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = "Dims",
+                                    color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
 
                             Row(
@@ -986,6 +1014,32 @@ fun AvitriSphareWhiteboardChrome(
                                         .background(BrandOrange)
                                         .clickable(enabled = !state.smartWriteBusy) { viewModel.convertSelectionToText() }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            val hasDimsOnSelection = remember(selectedStrokes) {
+                                selectedStrokes.any { it.showDimensions }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
+                                    .clickable { viewModel.toggleSelectedStrokesDimensions() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Straighten,
+                                    contentDescription = "Dimensions",
+                                    tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = "Dims",
+                                    color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
 
@@ -1625,8 +1679,8 @@ fun AvitriSphareWhiteboardChrome(
                             state.currentTool in shapeTools -> ActiveDockTool.SHAPES
                             state.currentTool == WhiteboardTool.ERASER -> ActiveDockTool.ERASER
                             state.currentTool == WhiteboardTool.LASER -> ActiveDockTool.LASER
-                            state.currentTool == WhiteboardTool.SNIP -> ActiveDockTool.SNIP
-                            state.currentTool == WhiteboardTool.TEXT ||
+                            state.currentTool == WhiteboardTool.SNIP ||
+                                state.currentTool == WhiteboardTool.TEXT ||
                                 state.currentTool == WhiteboardTool.SPOTLIGHT ||
                                 state.currentTool == WhiteboardTool.SHADE ||
                                 state.currentTool == WhiteboardTool.MAGNIFIER -> ActiveDockTool.TOOLS
@@ -1822,16 +1876,17 @@ fun AvitriSphareWhiteboardChrome(
                                             active = activeDockTool == ActiveDockTool.PEN,
                                             modifier = Modifier.onGloballyPositioned { toolIconBounds["ink"] = it.boundsInRoot() },
                                             onPenClick = {
-                                                if (state.useSecondaryPenColor) {
-                                                    viewModel.setSecondaryInkTool(state.secondaryInkTool)
+                                                val current = viewModel.state.value
+                                                if (current.useSecondaryPenColor) {
+                                                    viewModel.setSecondaryInkTool(current.secondaryInkTool)
                                                 } else {
-                                                    viewModel.setTool(state.inkTool)
+                                                    viewModel.setTool(current.inkTool)
                                                 }
                                                 toggle("ink")
                                             },
                                             onPenDoubleClick = {
                                                 viewModel.toggleActivePenTip()
-                                                val next = !state.useSecondaryPenColor
+                                                val next = viewModel.state.value.useSecondaryPenColor
                                                 Toast.makeText(
                                                     context,
                                                     if (next) "Tip 2 active" else "Tip 1 active",
@@ -1932,22 +1987,6 @@ fun AvitriSphareWhiteboardChrome(
                                         ) {
                                             panel = null
                                             viewModel.setTool(WhiteboardTool.LASER)
-                                        }
-                                    }
-                                    "snip" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Crop,
-                                            label = stringResource(R.string.tool_snip),
-                                            active = activeDockTool == ActiveDockTool.SNIP,
-                                            tint = Color(0xFF06B6D4),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["snip"] = it.boundsInRoot() }
-                                        ) {
-                                            panel = null
-                                            if (state.currentTool == WhiteboardTool.SNIP) {
-                                                viewModel.setTool(WhiteboardTool.PEN)
-                                            } else {
-                                                viewModel.setTool(WhiteboardTool.SNIP)
-                                            }
                                         }
                                     }
                                     "geometry" -> {
@@ -2289,7 +2328,7 @@ fun AvitriSphareWhiteboardChrome(
             Box(
                 modifier = Modifier
                     .align(if (iconBounds != null) Alignment.BottomStart else Alignment.BottomCenter)
-                    .padding(bottom = 86.dp)
+                    .padding(bottom = 60.dp)
                     .offset {
                         if (iconBounds != null) {
                             IntOffset((localX + dragOffsetX).roundToInt(), dragOffsetY.roundToInt())
@@ -2362,7 +2401,7 @@ fun AvitriSphareWhiteboardChrome(
                             onDrag = { dragAmount ->
                                 shapesWindowOffset = Offset(
                                     (shapesWindowOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
-                                    (shapesWindowOffset.y + dragAmount.y).coerceIn(-1800f, 60f)
+                                    (shapesWindowOffset.y + dragAmount.y).coerceIn(-1800f, 0f)
                                 )
                             }
                         )
@@ -2380,7 +2419,7 @@ fun AvitriSphareWhiteboardChrome(
                             onDrag = { dragAmount ->
                                 geometryWindowOffset = Offset(
                                     (geometryWindowOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
-                                    (geometryWindowOffset.y + dragAmount.y).coerceIn(-1800f, 60f)
+                                    (geometryWindowOffset.y + dragAmount.y).coerceIn(-1800f, 0f)
                                 )
                             }
                         )
@@ -2656,6 +2695,14 @@ fun AvitriSphareWhiteboardChrome(
                                 },
                                 ToolTile(Icons.Default.Gesture, stringResource(R.string.util_lasso), Color(0xFF0EA5E9), state.currentTool == WhiteboardTool.LASSO) {
                                     viewModel.setTool(WhiteboardTool.LASSO); panel = null
+                                },
+                                ToolTile(Icons.Default.Crop, stringResource(R.string.tool_snip), Color(0xFF06B6D4), state.currentTool == WhiteboardTool.SNIP) {
+                                    if (state.currentTool == WhiteboardTool.SNIP) {
+                                        viewModel.setTool(WhiteboardTool.PEN)
+                                    } else {
+                                        viewModel.setTool(WhiteboardTool.SNIP)
+                                    }
+                                    panel = null
                                 },
                                 ToolTile(Icons.Default.FormatColorFill, stringResource(R.string.util_bucket_fill), Color(0xFF8B5CF6), state.currentTool == WhiteboardTool.BUCKET_FILL) {
                                     viewModel.setTool(WhiteboardTool.BUCKET_FILL); panel = null
@@ -3167,7 +3214,6 @@ fun getToolDisplayInfo(id: String): ToolDisplayInfo {
         "shapes" -> ToolDisplayInfo(id, stringResource(R.string.tool_shapes), Icons.Default.Category, Color(0xFF8B5CF6))
         "eraser" -> ToolDisplayInfo(id, stringResource(R.string.tool_eraser), Icons.Default.AutoFixNormal, Color(0xFFEC4899))
         "laser" -> ToolDisplayInfo(id, stringResource(R.string.tool_laser), Icons.Default.Highlight, Color(0xFFEAB308))
-        "snip" -> ToolDisplayInfo(id, stringResource(R.string.tool_snip), Icons.Default.Crop, Color(0xFF06B6D4))
         "geometry" -> ToolDisplayInfo(id, stringResource(R.string.tool_geometry), Icons.Default.ChangeHistory, Color(0xFF10B981))
         "tools" -> ToolDisplayInfo(id, stringResource(R.string.tool_tools), Icons.Default.Widgets, Color(0xFF8B5CF6))
         "undo" -> ToolDisplayInfo(id, stringResource(R.string.tool_undo), Icons.Default.Undo, Color(0xFFF59E0B))
@@ -3329,6 +3375,8 @@ private fun PenSplitDockItem(
     val inactiveIconColor = Color(0xFF2563EB)
     val inactiveTextColor = if (isDark) Color(0xFFCBD5E1) else DockLabel
     val activeShape = RoundedCornerShape(14.dp)
+    val currentOnPenClick by rememberUpdatedState(onPenClick)
+    val currentOnPenDoubleClick by rememberUpdatedState(onPenDoubleClick)
 
     Row(
         modifier = modifier
@@ -3357,8 +3405,8 @@ private fun PenSplitDockItem(
                 .fillMaxHeight()
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onTap = { onPenClick() },
-                        onDoubleTap = { onPenDoubleClick() }
+                        onTap = { currentOnPenClick() },
+                        onDoubleTap = { currentOnPenDoubleClick() }
                     )
                 }
                 .padding(start = if (active) 10.dp else 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -3433,7 +3481,6 @@ private fun DockPopover(
         shadowElevation = 14.dp,
         border = BorderStroke(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)),
         modifier = modifier
-            .padding(bottom = 6.dp)
             .widthIn(min = 200.dp, max = maxWidth)
     ) {
         Column(
@@ -3637,6 +3684,10 @@ private fun PageThumbnail(
     onOptionsClick: () -> Unit = {},
     onLongClick: () -> Unit = {}
 ) {
+    val isAppDark = LocalDarkTheme.current
+    val unselectedBorder = if (isAppDark) Color(0xFF475569) else Color(0xFFD1D5DB)
+    val unselectedLabel = if (isAppDark) Color(0xFF94A3B8) else Color(0xFF6B7280)
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -3645,7 +3696,7 @@ private fun PageThumbnail(
             modifier = Modifier
                 .size(width = 76.dp, height = 48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (selected) Color(0xFF6366F1) else Color(0xFFD1D5DB))
+                .background(if (selected) BrandOrange else unselectedBorder)
                 .padding(2.dp)
         ) {
             Canvas(
@@ -3795,7 +3846,7 @@ private fun PageThumbnail(
         }
         Text(
             text = title.take(12),
-            color = if (selected) Color(0xFF4F46E5) else Color(0xFF6B7280),
+            color = if (selected) BrandOrange else unselectedLabel,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
         )

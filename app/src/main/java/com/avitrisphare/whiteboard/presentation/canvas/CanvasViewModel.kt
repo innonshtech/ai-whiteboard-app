@@ -9,7 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -109,45 +110,40 @@ enum class EraserMode {
     SMART
 }
 
-const val TOOLBAR_ORDER_KEY = "toolbar_tool_order"
-const val TOOLBAR_HIDDEN_KEY = "toolbar_hidden_tools"
+const val TOOLBAR_ORDER_KEY = "toolbar_tool_order_v4"
+const val TOOLBAR_HIDDEN_KEY = "toolbar_hidden_tools_v4"
 
 val DEFAULT_TOOLBAR_TOOLS: List<String> = listOf(
     "select",
     "pen",
     "flowchart",
-    "stickers",
     "shapes",
     "eraser",
     "laser",
-    "snip",
     "geometry",
     "tools",
-    "undo",
-    "redo",
-    "save",
-    "curtain"
+    "clear",
+    "save"
 )
 
 val ALL_CUSTOMIZABLE_TOOLS: List<String> = listOf(
     "select",
     "pen",
     "flowchart",
-    "stickers",
     "shapes",
     "eraser",
     "laser",
-    "snip",
     "geometry",
     "tools",
+    "clear",
+    "save",
     "undo",
     "redo",
-    "save",
+    "curtain",
+    "stickers",
     "text",
     "image",
-    "clear",
-    "background",
-    "curtain"
+    "background"
 )
 
 data class LaserPoint(
@@ -414,17 +410,17 @@ class CanvasViewModel @Inject constructor(
         val interval = prefs.getLong(SMART_WRITE_INTERVAL_KEY, 500L).let { if (it < 400L) 500L else it }
         val savedOrderStr = prefs.getString(TOOLBAR_ORDER_KEY, null)
         val savedOrder = if (!savedOrderStr.isNullOrBlank()) {
-            val list = savedOrderStr.split(",").filter { it.isNotBlank() && it != "color_swap" && it != "smart_write" && it != "shape_rec" && it in ALL_CUSTOMIZABLE_TOOLS }
+            val list = savedOrderStr.split(",").filter { it.isNotBlank() && it != "color_swap" && it != "smart_write" && it != "shape_rec" && it != "snip" && it in ALL_CUSTOMIZABLE_TOOLS }
             val missing = DEFAULT_TOOLBAR_TOOLS.filter { it !in list }
             val sanitized = list + missing
-            if (savedOrderStr.contains("color_swap") || savedOrderStr.contains("smart_write") || savedOrderStr.contains("shape_rec")) {
+            if (savedOrderStr.contains("color_swap") || savedOrderStr.contains("smart_write") || savedOrderStr.contains("shape_rec") || savedOrderStr.contains("snip")) {
                 prefs.edit().putString(TOOLBAR_ORDER_KEY, sanitized.joinToString(",")).apply()
             }
             sanitized
         } else {
             DEFAULT_TOOLBAR_TOOLS
         }
-        val savedHidden = prefs.getStringSet(TOOLBAR_HIDDEN_KEY, emptySet()) ?: emptySet()
+        val savedHidden = (prefs.getStringSet(TOOLBAR_HIDDEN_KEY, emptySet()) ?: emptySet()) - "snip"
         _state.update {
             it.copy(
                 isDrawToShapeEnabled = enabled,
@@ -513,7 +509,36 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun toggleShapeDimensions() {
-        _state.update { it.copy(showShapeDimensions = !it.showShapeDimensions) }
+        val next = !_state.value.showShapeDimensions
+        _state.update { s ->
+            val updatedStrokes = if (s.selectedStrokeIds.isNotEmpty()) {
+                s.strokes.map { st ->
+                    if (st.id in s.selectedStrokeIds) {
+                        st.copy(showDimensions = next)
+                    } else st
+                }
+            } else s.strokes
+            s.copy(showShapeDimensions = next, strokes = updatedStrokes)
+        }
+        if (_state.value.selectedStrokeIds.isNotEmpty()) {
+            saveToUndoStack()
+            scheduleSave()
+        }
+    }
+
+    fun toggleSelectedStrokesDimensions() {
+        val selectedIds = _state.value.selectedStrokeIds
+        if (selectedIds.isEmpty()) return
+        val anyActive = _state.value.strokes.any { it.id in selectedIds && it.showDimensions }
+        val next = !anyActive
+        _state.update { s ->
+            val updated = s.strokes.map { st ->
+                if (st.id in selectedIds) st.copy(showDimensions = next) else st
+            }
+            s.copy(strokes = updated)
+        }
+        saveToUndoStack()
+        scheduleSave()
     }
 
     fun setShapeStyleMode(mode: ShapeStyleMode) {
@@ -1934,8 +1959,13 @@ class CanvasViewModel @Inject constructor(
             )
         }
 
-        val rawScaleX = (newW / origW).coerceIn(0.1f, 15f)
-        val rawScaleY = (newH / origH).coerceIn(0.1f, 15f)
+        val isSingleAspectLocked = snapshot.size == 1 && snapshot[0].strokeType in lockedAspect
+        val rawScaleX = if (isSingleAspectLocked) {
+            maxOf(newW / origW, newH / origH).coerceIn(0.1f, 15f)
+        } else {
+            (newW / origW).coerceIn(0.1f, 15f)
+        }
+        val rawScaleY = if (isSingleAspectLocked) rawScaleX else (newH / origH).coerceIn(0.1f, 15f)
 
         val selectedNodes = snapshot.filter { isMindMapNode(it) }
         val (scaleX, scaleY) = if (selectedNodes.isNotEmpty()) {
@@ -1962,6 +1992,15 @@ class CanvasViewModel @Inject constructor(
             val isMindMap = isMindMapNode(stroke) || stroke.strokeType == StrokeType.CONNECTOR
             val newPoints = if (stroke.strokeType == StrokeType.CONNECTOR) {
                 stroke.points
+            } else if (stroke.strokeType in lockedAspect && stroke.points.size >= 2) {
+                val uniformS = maxOf(scaleX, scaleY)
+                val p1 = Offset(
+                    anchor.x + (stroke.points.first().x - anchor.x) * uniformS,
+                    anchor.y + (stroke.points.first().y - anchor.y) * uniformS
+                )
+                val b = stroke.bounds
+                val side = minOf(b.width, b.height) * uniformS
+                listOf(p1, Offset(p1.x + side, p1.y + side))
             } else {
                 stroke.points.map { pt ->
                     Offset(
@@ -2536,37 +2575,55 @@ class CanvasViewModel @Inject constructor(
         val minW = 60f
         val minH = 36f
 
-        val proposed = when (hit.kind) {
-            ShapeHandle.BOTTOM_RIGHT -> Rect(
-                initialBounds.left,
-                initialBounds.top,
-                maxOf(initialBounds.left + minW, point.x),
-                maxOf(initialBounds.top + minH, point.y)
+        val isAspectLocked = orig.strokeType in lockedAspect
+        val proposed = if (isAspectLocked) {
+            val anchor = when (hit.kind) {
+                ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
+                ShapeHandle.TOP_RIGHT -> Offset(initialBounds.left, initialBounds.bottom)
+                ShapeHandle.BOTTOM_LEFT -> Offset(initialBounds.right, initialBounds.top)
+                ShapeHandle.BOTTOM_RIGHT -> Offset(initialBounds.left, initialBounds.top)
+                else -> Offset(initialBounds.left, initialBounds.top)
+            }
+            val lockedPt = lockToSquare(anchor, point)
+            Rect(
+                minOf(anchor.x, lockedPt.x),
+                minOf(anchor.y, lockedPt.y),
+                maxOf(anchor.x, lockedPt.x),
+                maxOf(anchor.y, lockedPt.y)
             )
-            ShapeHandle.TOP_RIGHT -> Rect(
-                initialBounds.left,
-                minOf(initialBounds.bottom - minH, point.y),
-                maxOf(initialBounds.left + minW, point.x),
-                initialBounds.bottom
-            )
-            ShapeHandle.BOTTOM_LEFT -> Rect(
-                minOf(initialBounds.right - minW, point.x),
-                initialBounds.top,
-                initialBounds.right,
-                maxOf(initialBounds.top + minH, point.y)
-            )
-            ShapeHandle.TOP_LEFT -> Rect(
-                minOf(initialBounds.right - minW, point.x),
-                minOf(initialBounds.bottom - minH, point.y),
-                initialBounds.right,
-                initialBounds.bottom
-            )
-            else -> Rect(
-                initialBounds.left,
-                initialBounds.top,
-                maxOf(initialBounds.left + minW, point.x),
-                maxOf(initialBounds.top + minH, point.y)
-            )
+        } else {
+            when (hit.kind) {
+                ShapeHandle.BOTTOM_RIGHT -> Rect(
+                    initialBounds.left,
+                    initialBounds.top,
+                    maxOf(initialBounds.left + minW, point.x),
+                    maxOf(initialBounds.top + minH, point.y)
+                )
+                ShapeHandle.TOP_RIGHT -> Rect(
+                    initialBounds.left,
+                    minOf(initialBounds.bottom - minH, point.y),
+                    maxOf(initialBounds.left + minW, point.x),
+                    initialBounds.bottom
+                )
+                ShapeHandle.BOTTOM_LEFT -> Rect(
+                    minOf(initialBounds.right - minW, point.x),
+                    initialBounds.top,
+                    initialBounds.right,
+                    maxOf(initialBounds.top + minH, point.y)
+                )
+                ShapeHandle.TOP_LEFT -> Rect(
+                    minOf(initialBounds.right - minW, point.x),
+                    minOf(initialBounds.bottom - minH, point.y),
+                    initialBounds.right,
+                    initialBounds.bottom
+                )
+                else -> Rect(
+                    initialBounds.left,
+                    initialBounds.top,
+                    maxOf(initialBounds.left + minW, point.x),
+                    maxOf(initialBounds.top + minH, point.y)
+                )
+            }
         }
 
         val candRect = if (isParentNode) {
@@ -2577,13 +2634,21 @@ class CanvasViewModel @Inject constructor(
                 boundary = boundary,
                 gap = MindmapEngine.MIN_BOX_GAP
             )
+        } else if (isAspectLocked) {
+            val side = minOf(proposed.width, proposed.height)
+            Rect(proposed.left, proposed.top, proposed.left + side, proposed.top + side)
         } else {
             proposed
         }
 
         if (candRect == orig.bounds) return
 
-        val resizedTarget = orig.copy(points = listOf(candRect.topLeft, candRect.bottomRight))
+        val resizedTarget = if (isAspectLocked) {
+            val side = minOf(candRect.width, candRect.height)
+            orig.copy(points = listOf(candRect.topLeft, Offset(candRect.left + side, candRect.top + side)))
+        } else {
+            orig.copy(points = listOf(candRect.topLeft, candRect.bottomRight))
+        }
         _state.update { s ->
             val updated = s.strokes.map { stroke ->
                 if (stroke.id == id) resizedTarget else stroke
