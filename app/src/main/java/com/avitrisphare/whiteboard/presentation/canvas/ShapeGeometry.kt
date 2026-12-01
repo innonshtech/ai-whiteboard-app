@@ -47,8 +47,8 @@ data class ShapeSpec(
 
 val ALL_SHAPES: List<ShapeSpec> = listOf(
     // 2D Shapes
-    ShapeSpec(StrokeType.RECTANGLE, "Rectangle", ShapeCategory.SHAPES_2D, supportsRadius = true),
-    ShapeSpec(StrokeType.SQUARE, "Square", ShapeCategory.SHAPES_2D, supportsRadius = true),
+    ShapeSpec(StrokeType.RECTANGLE, "Rectangle", ShapeCategory.SHAPES_2D, supportsRadius = false),
+    ShapeSpec(StrokeType.SQUARE, "Square", ShapeCategory.SHAPES_2D, supportsRadius = false),
     ShapeSpec(StrokeType.ROUNDED_RECTANGLE, "Rounded Rect", ShapeCategory.SHAPES_2D, supportsRadius = true),
     ShapeSpec(StrokeType.CIRCLE, "Circle", ShapeCategory.SHAPES_2D),
     ShapeSpec(StrokeType.ELLIPSE, "Ellipse", ShapeCategory.SHAPES_2D),
@@ -240,6 +240,11 @@ fun DrawScope.renderExtendedShape(
         cap = StrokeCap.Round,
         join = StrokeJoin.Round
     )
+    val sharpStroke = DrawStroke(
+        width = strokeWidth,
+        cap = StrokeCap.Square,
+        join = StrokeJoin.Miter
+    )
     val dashedStroke = DrawStroke(
         width = strokeWidth,
         cap = StrokeCap.Round,
@@ -251,39 +256,34 @@ fun DrawScope.renderExtendedShape(
         StrokeType.SQUARE -> {
             val side = minOf(box.width, box.height)
             val sqBox = Rect(box.left, box.top, box.left + side, box.top + side)
-            val r = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else 0f) / safeScale
             if (hasFill) {
-                if (r > 0f) {
-                    drawRoundRect(
-                        color = effectiveFillColor,
-                        topLeft = sqBox.topLeft,
-                        size = sqBox.size,
-                        cornerRadius = CornerRadius(r, r)
-                    )
-                } else {
-                    drawRect(
-                        color = effectiveFillColor,
-                        topLeft = sqBox.topLeft,
-                        size = sqBox.size
-                    )
-                }
-            }
-            if (r > 0f) {
-                drawRoundRect(
-                    color = effectiveStrokeColor,
-                    topLeft = sqBox.topLeft,
-                    size = sqBox.size,
-                    cornerRadius = CornerRadius(r, r),
-                    style = solidStroke
-                )
-            } else {
                 drawRect(
-                    color = effectiveStrokeColor,
+                    color = effectiveFillColor,
                     topLeft = sqBox.topLeft,
-                    size = sqBox.size,
-                    style = solidStroke
+                    size = sqBox.size
                 )
             }
+            drawRect(
+                color = effectiveStrokeColor,
+                topLeft = sqBox.topLeft,
+                size = sqBox.size,
+                style = sharpStroke
+            )
+        }
+        StrokeType.RECTANGLE -> {
+            if (hasFill) {
+                drawRect(
+                    color = effectiveFillColor,
+                    topLeft = box.topLeft,
+                    size = box.size
+                )
+            }
+            drawRect(
+                color = effectiveStrokeColor,
+                topLeft = box.topLeft,
+                size = box.size,
+                style = sharpStroke
+            )
         }
         StrokeType.ROUNDED_RECTANGLE -> {
             val r = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else 24f) / safeScale
@@ -436,7 +436,7 @@ fun DrawScope.renderExtendedShape(
     }
 
     if (stroke.showDimensions) {
-        renderShapeDimensions(box, safeScale)
+        renderDimensions(stroke, safeScale)
     }
 
     return true
@@ -479,58 +479,15 @@ fun DrawScope.render3DCuboid(
     dashedStroke: DrawStroke,
     isCube: Boolean
 ) {
-    val depthX = box.width * 0.25f
-    val depthY = box.height * 0.22f
-
-    val frontLeft = box.left
-    val frontRight = box.right - depthX
-    val frontTop = box.top + depthY
-    val frontBottom = box.bottom
-
-    val backLeft = box.left + depthX
-    val backRight = box.right
-    val backTop = box.top
-    val backBottom = box.bottom - depthY
-
-    // Shaded faces if fill active
-    if (fillColor != Color.Transparent) {
-        val topFace = Path().apply {
-            moveTo(frontLeft, frontTop)
-            lineTo(backLeft, backTop)
-            lineTo(backRight, backTop)
-            lineTo(frontRight, frontTop)
-            close()
-        }
-        drawPath(topFace, fillColor.copy(alpha = (fillColor.alpha * 0.8f).coerceIn(0f, 1f)))
-
-        val sideFace = Path().apply {
-            moveTo(frontRight, frontTop)
-            lineTo(backRight, backTop)
-            lineTo(backRight, backBottom)
-            lineTo(frontRight, frontBottom)
-            close()
-        }
-        drawPath(sideFace, fillColor.copy(alpha = (fillColor.alpha * 0.65f).coerceIn(0f, 1f)))
-
-        drawRect(fillColor, Offset(frontLeft, frontTop), Size(frontRight - frontLeft, frontBottom - frontTop))
-    }
-
-    // Hidden back edges (dashed)
-    drawLine(strokeColor.copy(alpha = 0.5f), Offset(frontLeft, frontBottom), Offset(backLeft, backBottom), strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-    drawLine(strokeColor.copy(alpha = 0.5f), Offset(backLeft, backBottom), Offset(backRight, backBottom), strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-    drawLine(strokeColor.copy(alpha = 0.5f), Offset(backLeft, backTop), Offset(backLeft, backBottom), strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-
-    // Visible front face
-    drawRect(strokeColor, Offset(frontLeft, frontTop), Size(frontRight - frontLeft, frontBottom - frontTop), style = solidStroke)
-
-    // Visible connecting edges
-    drawLine(strokeColor, Offset(frontLeft, frontTop), Offset(backLeft, backTop), strokeWidth = solidStroke.width)
-    drawLine(strokeColor, Offset(frontRight, frontTop), Offset(backRight, backTop), strokeWidth = solidStroke.width)
-    drawLine(strokeColor, Offset(frontRight, frontBottom), Offset(backRight, backBottom), strokeWidth = solidStroke.width)
-
-    // Visible top & right back edges
-    drawLine(strokeColor, Offset(backLeft, backTop), Offset(backRight, backTop), strokeWidth = solidStroke.width)
-    drawLine(strokeColor, Offset(backRight, backTop), Offset(backRight, backBottom), strokeWidth = solidStroke.width)
+    val kind = if (isCube) StrokeType.CUBE else StrokeType.CUBOID
+    drawIsometricSolid(
+        kind = kind,
+        color = strokeColor,
+        p1 = Offset(box.left, box.top),
+        p2 = Offset(box.right, box.bottom),
+        strokeWidth = solidStroke.width,
+        fillColor = fillColor
+    )
 }
 
 /** 3D Pyramid rendering */
@@ -541,41 +498,14 @@ fun DrawScope.render3DPyramid(
     solidStroke: DrawStroke,
     dashedStroke: DrawStroke
 ) {
-    val apex = Offset(box.center.x, box.top)
-    val bLeft = Offset(box.left, box.bottom - box.height * 0.15f)
-    val bCenter = Offset(box.center.x, box.bottom)
-    val bRight = Offset(box.right, box.bottom - box.height * 0.15f)
-    val bBack = Offset(box.center.x, box.bottom - box.height * 0.30f)
-
-    if (fillColor != Color.Transparent) {
-        val leftFace = Path().apply {
-            moveTo(apex.x, apex.y)
-            lineTo(bLeft.x, bLeft.y)
-            lineTo(bCenter.x, bCenter.y)
-            close()
-        }
-        drawPath(leftFace, fillColor)
-
-        val rightFace = Path().apply {
-            moveTo(apex.x, apex.y)
-            lineTo(bCenter.x, bCenter.y)
-            lineTo(bRight.x, bRight.y)
-            close()
-        }
-        drawPath(rightFace, fillColor.copy(alpha = (fillColor.alpha * 0.75f).coerceIn(0f, 1f)))
-    }
-
-    // Hidden base & edges
-    drawLine(strokeColor.copy(alpha = 0.5f), bLeft, bBack, strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-    drawLine(strokeColor.copy(alpha = 0.5f), bBack, bRight, strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-    drawLine(strokeColor.copy(alpha = 0.5f), apex, bBack, strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-
-    // Visible base & front edges
-    drawLine(strokeColor, bLeft, bCenter, strokeWidth = solidStroke.width)
-    drawLine(strokeColor, bCenter, bRight, strokeWidth = solidStroke.width)
-    drawLine(strokeColor, apex, bLeft, strokeWidth = solidStroke.width)
-    drawLine(strokeColor, apex, bCenter, strokeWidth = solidStroke.width)
-    drawLine(strokeColor, apex, bRight, strokeWidth = solidStroke.width)
+    drawIsometricSolid(
+        kind = StrokeType.PYRAMID,
+        color = strokeColor,
+        p1 = Offset(box.left, box.top),
+        p2 = Offset(box.right, box.bottom),
+        strokeWidth = solidStroke.width,
+        fillColor = fillColor
+    )
 }
 
 /** 3D Prism rendering */
@@ -586,54 +516,14 @@ fun DrawScope.render3DPrism(
     solidStroke: DrawStroke,
     dashedStroke: DrawStroke
 ) {
-    val depthX = box.width * 0.28f
-    val depthY = box.height * 0.18f
-
-    val fApex = Offset(box.left + (box.width - depthX) / 2f, box.top + depthY)
-    val fLeft = Offset(box.left, box.bottom)
-    val fRight = Offset(box.right - depthX, box.bottom)
-
-    val bApex = Offset(fApex.x + depthX, fApex.y - depthY)
-    val bLeft = Offset(fLeft.x + depthX, fLeft.y - depthY)
-    val bRight = Offset(fRight.x + depthX, fRight.y - depthY)
-
-    if (fillColor != Color.Transparent) {
-        val topFace = Path().apply {
-            moveTo(fApex.x, fApex.y)
-            lineTo(bApex.x, bApex.y)
-            lineTo(bRight.x, bRight.y)
-            lineTo(fRight.x, fRight.y)
-            close()
-        }
-        drawPath(topFace, fillColor.copy(alpha = (fillColor.alpha * 0.75f).coerceIn(0f, 1f)))
-
-        val frontFace = Path().apply {
-            moveTo(fApex.x, fApex.y)
-            lineTo(fLeft.x, fLeft.y)
-            lineTo(fRight.x, fRight.y)
-            close()
-        }
-        drawPath(frontFace, fillColor)
-    }
-
-    // Hidden back edges
-    drawLine(strokeColor.copy(alpha = 0.5f), fLeft, bLeft, strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-    drawLine(strokeColor.copy(alpha = 0.5f), bLeft, bRight, strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-    drawLine(strokeColor.copy(alpha = 0.5f), bApex, bLeft, strokeWidth = solidStroke.width, pathEffect = dashedStroke.pathEffect)
-
-    // Front triangle
-    val frontTri = Path().apply {
-        moveTo(fApex.x, fApex.y)
-        lineTo(fLeft.x, fLeft.y)
-        lineTo(fRight.x, fRight.y)
-        close()
-    }
-    drawPath(frontTri, strokeColor, style = solidStroke)
-
-    // Connecting top & right
-    drawLine(strokeColor, fApex, bApex, strokeWidth = solidStroke.width)
-    drawLine(strokeColor, fRight, bRight, strokeWidth = solidStroke.width)
-    drawLine(strokeColor, bApex, bRight, strokeWidth = solidStroke.width)
+    drawIsometricSolid(
+        kind = StrokeType.PRISM,
+        color = strokeColor,
+        p1 = Offset(box.left, box.top),
+        p2 = Offset(box.right, box.bottom),
+        strokeWidth = solidStroke.width,
+        fillColor = fillColor
+    )
 }
 
 /** 3D Cylinder rendering */
@@ -644,40 +534,14 @@ fun DrawScope.render3DCylinder(
     solidStroke: DrawStroke,
     dashedStroke: DrawStroke
 ) {
-    val ry = (box.height * 0.15f).coerceAtLeast(8f)
-    val topBounds = Rect(box.left, box.top, box.right, box.top + ry * 2f)
-    val bottomBounds = Rect(box.left, box.bottom - ry * 2f, box.right, box.bottom)
-
-    if (fillColor != Color.Transparent) {
-        val body = Path().apply {
-            moveTo(box.left, box.top + ry)
-            lineTo(box.left, box.bottom - ry)
-            arcTo(bottomBounds, 180f, -180f, false)
-            lineTo(box.right, box.top + ry)
-            close()
-        }
-        drawPath(body, fillColor)
-        drawOval(fillColor.copy(alpha = (fillColor.alpha * 1.15f).coerceIn(0f, 1f)), topLeft = topBounds.topLeft, size = topBounds.size)
-    }
-
-    // Top full ellipse
-    drawOval(strokeColor, topLeft = topBounds.topLeft, size = topBounds.size, style = solidStroke)
-
-    // Side tangent lines
-    drawLine(strokeColor, Offset(box.left, box.top + ry), Offset(box.left, box.bottom - ry), strokeWidth = solidStroke.width)
-    drawLine(strokeColor, Offset(box.right, box.top + ry), Offset(box.right, box.bottom - ry), strokeWidth = solidStroke.width)
-
-    // Bottom front arc
-    val frontArc = Path().apply {
-        arcTo(bottomBounds, 0f, 180f, false)
-    }
-    drawPath(frontArc, strokeColor, style = solidStroke)
-
-    // Bottom back arc (dashed)
-    val backArc = Path().apply {
-        arcTo(bottomBounds, 180f, 180f, false)
-    }
-    drawPath(backArc, strokeColor.copy(alpha = 0.5f), style = dashedStroke)
+    drawIsometricSolid(
+        kind = StrokeType.CYLINDER,
+        color = strokeColor,
+        p1 = Offset(box.left, box.top),
+        p2 = Offset(box.right, box.bottom),
+        strokeWidth = solidStroke.width,
+        fillColor = fillColor
+    )
 }
 
 /** 3D Cone rendering */
@@ -688,35 +552,14 @@ fun DrawScope.render3DCone(
     solidStroke: DrawStroke,
     dashedStroke: DrawStroke
 ) {
-    val apex = Offset(box.center.x, box.top)
-    val ry = (box.height * 0.15f).coerceAtLeast(8f)
-    val bottomBounds = Rect(box.left, box.bottom - ry * 2f, box.right, box.bottom)
-
-    if (fillColor != Color.Transparent) {
-        val coneBody = Path().apply {
-            moveTo(apex.x, apex.y)
-            lineTo(box.left, box.bottom - ry)
-            arcTo(bottomBounds, 180f, -180f, false)
-            close()
-        }
-        drawPath(coneBody, fillColor)
-    }
-
-    // Side generator lines
-    drawLine(strokeColor, apex, Offset(box.left, box.bottom - ry), strokeWidth = solidStroke.width)
-    drawLine(strokeColor, apex, Offset(box.right, box.bottom - ry), strokeWidth = solidStroke.width)
-
-    // Bottom front arc
-    val frontArc = Path().apply {
-        arcTo(bottomBounds, 0f, 180f, false)
-    }
-    drawPath(frontArc, strokeColor, style = solidStroke)
-
-    // Bottom back arc (dashed)
-    val backArc = Path().apply {
-        arcTo(bottomBounds, 180f, 180f, false)
-    }
-    drawPath(backArc, strokeColor.copy(alpha = 0.5f), style = dashedStroke)
+    drawIsometricSolid(
+        kind = StrokeType.CONE,
+        color = strokeColor,
+        p1 = Offset(box.left, box.top),
+        p2 = Offset(box.right, box.bottom),
+        strokeWidth = solidStroke.width,
+        fillColor = fillColor
+    )
 }
 
 /** 3D Sphere rendering */
@@ -727,48 +570,16 @@ fun DrawScope.render3DSphere(
     solidStroke: DrawStroke,
     dashedStroke: DrawStroke
 ) {
-    if (fillColor != Color.Transparent) {
-        drawOval(fillColor, topLeft = box.topLeft, size = box.size)
-    }
-
-    // Outer circle
-    drawOval(strokeColor, topLeft = box.topLeft, size = box.size, style = solidStroke)
-
-    // Equator contour ellipse
-    val ry = box.height * 0.22f
-    val equatorBounds = Rect(box.left, box.center.y - ry, box.right, box.center.y + ry)
-
-    // Front equator arc
-    val frontEquator = Path().apply {
-        arcTo(equatorBounds, 0f, 180f, false)
-    }
-    drawPath(frontEquator, strokeColor, style = solidStroke)
-
-    // Back equator arc (dashed)
-    val backEquator = Path().apply {
-        arcTo(equatorBounds, 180f, 180f, false)
-    }
-    drawPath(backEquator, strokeColor.copy(alpha = 0.5f), style = dashedStroke)
+    drawIsometricSolid(
+        kind = StrokeType.SPHERE,
+        color = strokeColor,
+        p1 = Offset(box.left, box.top),
+        p2 = Offset(box.right, box.bottom),
+        strokeWidth = solidStroke.width,
+        fillColor = fillColor
+    )
 }
 
-/** Renders dimension labels along the shape bounds */
-private fun DrawScope.renderShapeDimensions(box: Rect, safeScale: Float) {
-    val paint = Paint().apply {
-        color = 0xFF3B82F6.toInt()
-        textSize = (13f / safeScale).coerceIn(11f, 22f)
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        isAntiAlias = true
-    }
-    val wPx = box.width.roundToInt()
-    val hPx = box.height.roundToInt()
-
-    drawContext.canvas.nativeCanvas.apply {
-        // Top width label
-        drawText("${wPx}px", box.center.x - 20f, box.top - 8f, paint)
-        // Right height label
-        drawText("${hPx}px", box.right + 8f, box.center.y + 5f, paint)
-    }
-}
 
 fun isFillableShape(type: StrokeType): Boolean {
     return when (type) {

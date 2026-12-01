@@ -27,7 +27,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import android.graphics.drawable.GradientDrawable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,6 +61,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     private val ink = LayerView(context)
     private val live = LiveLayer(context)
     private val loader = Executors.newSingleThreadExecutor()
+    private val nativeInk = NativeInkPainter()
     private val mediaViews = HashMap<String, View>()
     private val players = HashMap<String, MediaPlayer>()
 
@@ -194,7 +196,23 @@ class BoardStageView(context: Context) : FrameLayout(context) {
 
         // Prevents redrawing the entire board when modals open/close, pens change, or colors swap!
         val lassoChanged = this.hasLassoSelection != hasLassoSelection
+        if (!pageIndexChanged &&
+            sourceStrokes === strokes &&
+            this.pageBackground == background &&
+            this.showGrid == showGrid &&
+            this.dark == dark &&
+            !customBgChanged &&
+            !colorChanged &&
+            !moved &&
+            sourceSelected === selected &&
+            !lassoChanged &&
+            !editingIdChanged
+        ) {
+            this.hasLassoSelection = hasLassoSelection
+            return
+        }
         this.hasLassoSelection = hasLassoSelection
+
         val inkChanged = pageIndexChanged ||
             (sourceStrokes !== strokes) ||
             (sourceSelected !== selected && (selected.size != this.selected.size || selected != this.selected)) ||
@@ -360,10 +378,13 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     fun setLiveInk(ink: LiveInk?) {
         activeLive = ink
         activeLiveStrokes.clear()
+        live.resetLivePaths()
         live.invalidate()
     }
 
     fun setLiveStrokes(strokes: List<Stroke>) {
+        if (!live.needsRedraw(strokes)) return
+        live.syncLivePaths(strokes)
         activeLiveStrokes.clear()
         activeLiveStrokes.addAll(strokes)
         activeLive = null
@@ -373,6 +394,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     fun clearLiveStrokes() {
         activeLive = null
         activeLiveStrokes.clear()
+        live.resetLivePaths()
         live.invalidate()
     }
 
@@ -518,6 +540,9 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             player.release()
         }
         players.clear()
+        grid.releaseCache()
+        ink.releaseCache()
+        live.releaseCache()
         loader.shutdownNow()
         super.onDetachedFromWindow()
     }
@@ -583,6 +608,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     }
 
     private fun layoutMedia() {
+        if (mediaViews.isEmpty()) return
         for (stroke in strokes) {
             if (!stroke.isPlacedMedia()) continue
             mediaViews[stroke.id]?.let { place(it, stroke) }
@@ -595,7 +621,14 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         val height = (bounds.height * scale).toInt().coerceAtLeast(2)
         val left = (bounds.left * scale + offsetX).toInt()
         val top = (bounds.top * scale + offsetY).toInt()
-        val params = LayoutParams(width, height)
+        val params = (view.layoutParams as? LayoutParams) ?: LayoutParams(width, height)
+        if (params.width == width && params.height == height &&
+            params.leftMargin == left && params.topMargin == top
+        ) {
+            return
+        }
+        params.width = width
+        params.height = height
         params.leftMargin = left
         params.topMargin = top
         view.layoutParams = params
@@ -980,8 +1013,8 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * Hardware-accelerated direct vector layer.
-     * Evaluates directly onto Android's display list RenderNode without any software bitmap intermediary.
+     * Rasterizes committed page content (grid or ink) into a bitmap so dense
+     * handwriting is a single blit instead of thousands of GPU paths.
      */
     private inner class LayerView(context: Context) : View(context) {
         init {
@@ -989,49 +1022,327 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         }
 
         private val layerScope = CanvasDrawScope()
+        private val blitPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private var cacheBmp: Bitmap? = null
+        private var cacheCv: android.graphics.Canvas? = null
+        private var cacheW = 0
+        private var cacheH = 0
+        private var bakedScale = Float.NaN
+        private var bakedOx = Float.NaN
+        private var bakedOy = Float.NaN
+        private var bakedStrokes: List<Stroke> = emptyList()
+        private var bakedBg: CanvasBackground? = null
+        private var bakedShowGrid = false
+        private var bakedDark = false
+        private var bakedColor: Int? = null
+        private var bakedUri: String? = null
+        private var bakedDoc: Bitmap? = null
+        private var bakedDocW = 0
+        private var bakedDocH = 0
+        private var bakedDocX = Float.NaN
+        private var bakedDocY = Float.NaN
+        private var bakedDocScale = Float.NaN
+        private var viewW = 1
+        private var viewH = 1
+        private val blitDest = RectF()
+
+        fun releaseCache() {
+            cacheBmp?.recycle()
+            cacheBmp = null
+            cacheCv = null
+            cacheW = 0
+            cacheH = 0
+            bakedStrokes = emptyList()
+            bakedScale = Float.NaN
+        }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
             val width = width.coerceAtLeast(1)
             val height = height.coerceAtLeast(1)
+            viewW = width
+            viewH = height
+            if (this === grid) {
+                drawGridLayer(canvas, width, height)
+            } else {
+                drawInkLayer(canvas, width, height)
+            }
+        }
 
+        private fun cacheDims(w: Int, h: Int): Pair<Int, Int> {
+            val maxEdge = 1600
+            val longest = maxOf(w, h)
+            if (longest <= maxEdge) return w to h
+            val s = maxEdge / longest.toFloat()
+            return (w * s).toInt().coerceAtLeast(1) to (h * s).toInt().coerceAtLeast(1)
+        }
+
+        private fun ensureCache(w: Int, h: Int, opaque: Boolean): Boolean {
+            val (cw, ch) = cacheDims(w, h)
+            if (cacheBmp != null && !cacheBmp!!.isRecycled && cacheW == cw && cacheH == ch) return true
+            cacheBmp?.recycle()
+            cacheBmp = null
+            cacheCv = null
+            return try {
+                val config = if (opaque) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+                cacheBmp = Bitmap.createBitmap(cw, ch, config)
+                cacheCv = android.graphics.Canvas(cacheBmp!!)
+                cacheW = cw
+                cacheH = ch
+                bakedStrokes = emptyList()
+                bakedScale = Float.NaN
+                true
+            } catch (_: OutOfMemoryError) {
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        private fun withViewSpace(cv: android.graphics.Canvas, block: () -> Unit) {
+            val sx = cacheW / viewW.toFloat()
+            val sy = cacheH / viewH.toFloat()
+            cv.save()
+            cv.scale(sx, sy)
+            block()
+            cv.restore()
+        }
+
+        private fun blitCache(canvas: android.graphics.Canvas) {
+            val bmp = cacheBmp ?: return
+            blitDest.set(0f, 0f, viewW.toFloat(), viewH.toFloat())
+            val sameTransform = bakedScale == scale && bakedOx == offsetX && bakedOy == offsetY
+            if (sameTransform) {
+                blitPaint.isFilterBitmap = cacheW != viewW || cacheH != viewH
+                canvas.drawBitmap(bmp, null, blitDest, blitPaint)
+                return
+            }
+            val safeBaked = if (bakedScale.isNaN() || bakedScale == 0f) 1f else bakedScale
+            val s = scale / safeBaked
+            blitPaint.isFilterBitmap = true
+            canvas.save()
+            canvas.translate(offsetX - bakedOx * s, offsetY - bakedOy * s)
+            canvas.scale(s, s)
+            canvas.drawBitmap(bmp, null, blitDest, blitPaint)
+            canvas.restore()
+        }
+
+        private fun renderIntoCache(opaque: Boolean, block: DrawScope.() -> Unit) {
+            val cv = cacheCv ?: return
+            if (opaque) {
+                cv.drawColor(android.graphics.Color.WHITE)
+            } else {
+                cv.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+            }
+            withViewSpace(cv) {
+                layerScope.draw(
+                    density,
+                    LayoutDirection.Ltr,
+                    androidx.compose.ui.graphics.Canvas(cv),
+                    Size(viewW.toFloat(), viewH.toFloat()),
+                    block
+                )
+            }
+            bakedScale = scale
+            bakedOx = offsetX
+            bakedOy = offsetY
+            cacheBmp?.prepareToDraw()
+        }
+
+        private fun bakeInk(base: List<Stroke>) {
+            val cv = cacheCv ?: return
+            cv.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+            withViewSpace(cv) {
+                nativeInk.drawFreehandStrokes(cv, base, scale, offsetX, offsetY)
+                val extras = base.filter { !it.isFreehandInk() && !it.isPlacedMedia() }
+                if (extras.isNotEmpty()) {
+                    layerScope.draw(
+                        density,
+                        LayoutDirection.Ltr,
+                        androidx.compose.ui.graphics.Canvas(cv),
+                        Size(viewW.toFloat(), viewH.toFloat())
+                    ) {
+                        drawVectorInk(
+                            context,
+                            extras,
+                            scale,
+                            offsetX,
+                            offsetY,
+                            emptySet(),
+                            hasLassoSelection = false,
+                            editingTextId
+                        )
+                    }
+                }
+            }
+            bakedScale = scale
+            bakedOx = offsetX
+            bakedOy = offsetY
+            bakedStrokes = base
+            cacheBmp?.prepareToDraw()
+        }
+
+        private fun appendInk(added: List<Stroke>) {
+            val cv = cacheCv ?: return
+            withViewSpace(cv) {
+                nativeInk.drawFreehandStrokes(cv, added, scale, offsetX, offsetY)
+                val extras = added.filter { !it.isFreehandInk() && !it.isPlacedMedia() }
+                if (extras.isNotEmpty()) {
+                    layerScope.draw(
+                        density,
+                        LayoutDirection.Ltr,
+                        androidx.compose.ui.graphics.Canvas(cv),
+                        Size(viewW.toFloat(), viewH.toFloat())
+                    ) {
+                        drawVectorInk(
+                            context,
+                            extras,
+                            scale,
+                            offsetX,
+                            offsetY,
+                            emptySet(),
+                            hasLassoSelection = false,
+                            editingTextId
+                        )
+                    }
+                }
+            }
+            cacheBmp?.prepareToDraw()
+        }
+
+        private fun DrawScope.paintGrid() {
+            if (pageBackground == CanvasBackground.CUSTOM && customBackgroundBitmap != null && !customBackgroundBitmap!!.isRecycled) {
+                drawImage(
+                    image = customBackgroundBitmap!!.asImageBitmap(),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.toInt(), size.height.toInt())
+                )
+            } else {
+                drawPageGrid(pageBackground, showGrid, dark, scale, offsetX, offsetY, customBackgroundColor)
+            }
+            val page = documentBitmap
+            if (page != null && !page.isRecycled && documentWidth > 0 && documentHeight > 0) {
+                withTransform({
+                    translate(offsetX, offsetY)
+                    scale(scale, scale, pivot = Offset.Zero)
+                    translate(documentFrameX, documentFrameY)
+                    scale(documentFrameScale, documentFrameScale, pivot = Offset.Zero)
+                }) {
+                    drawImage(
+                        image = page.asImageBitmap(),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(documentWidth, documentHeight)
+                    )
+                }
+            }
+        }
+
+        private fun drawGridLayer(canvas: android.graphics.Canvas, w: Int, h: Int) {
+            if (!ensureCache(w, h, opaque = true)) {
+                layerScope.draw(
+                    density,
+                    LayoutDirection.Ltr,
+                    androidx.compose.ui.graphics.Canvas(canvas),
+                    Size(w.toFloat(), h.toFloat())
+                ) { paintGrid() }
+                return
+            }
+            val contentChanged =
+                bakedBg != pageBackground ||
+                    bakedShowGrid != showGrid ||
+                    bakedDark != dark ||
+                    bakedColor != customBackgroundColor ||
+                    bakedUri != customBackgroundUri ||
+                    bakedDoc !== documentBitmap ||
+                    bakedDocW != documentWidth ||
+                    bakedDocH != documentHeight ||
+                    bakedDocX != documentFrameX ||
+                    bakedDocY != documentFrameY ||
+                    bakedDocScale != documentFrameScale
+            val transformChanged = bakedScale != scale || bakedOx != offsetX || bakedOy != offsetY
+            if (contentChanged || (transformChanged && !previewing) || cacheBmp == null || bakedScale.isNaN()) {
+                renderIntoCache(opaque = true) { paintGrid() }
+                bakedBg = pageBackground
+                bakedShowGrid = showGrid
+                bakedDark = dark
+                bakedColor = customBackgroundColor
+                bakedUri = customBackgroundUri
+                bakedDoc = documentBitmap
+                bakedDocW = documentWidth
+                bakedDocH = documentHeight
+                bakedDocX = documentFrameX
+                bakedDocY = documentFrameY
+                bakedDocScale = documentFrameScale
+            }
+            blitCache(canvas)
+        }
+
+        private fun cacheBaseStrokes(): List<Stroke> {
+            if (selected.isEmpty()) return strokes
+            val out = ArrayList<Stroke>(strokes.size)
+            for (stroke in strokes) {
+                if (stroke.id !in selected) out.add(stroke)
+            }
+            return out
+        }
+
+        private fun prefixMatchLength(cached: List<Stroke>, next: List<Stroke>): Int {
+            val limit = minOf(cached.size, next.size)
+            var index = 0
+            while (index < limit) {
+                if (cached[index] !== next[index]) return -1
+                index++
+            }
+            return if (next.size >= cached.size) cached.size else -1
+        }
+
+        private fun drawInkLayer(canvas: android.graphics.Canvas, w: Int, h: Int) {
+            if (!ensureCache(w, h, opaque = false)) {
+                layerScope.draw(
+                    density,
+                    LayoutDirection.Ltr,
+                    androidx.compose.ui.graphics.Canvas(canvas),
+                    Size(w.toFloat(), h.toFloat())
+                ) {
+                    drawVectorInk(context, strokes, scale, offsetX, offsetY, selected, hasLassoSelection, editingTextId)
+                }
+                return
+            }
+            val base = cacheBaseStrokes()
+            val transformChanged = bakedScale != scale || bakedOx != offsetX || bakedOy != offsetY
+            val appendFrom = if (!transformChanged && !bakedScale.isNaN()) prefixMatchLength(bakedStrokes, base) else -1
+            if (previewing && transformChanged && !bakedScale.isNaN()) {
+                blitCache(canvas)
+                drawSelection(canvas, w, h)
+                return
+            }
+            if (appendFrom < 0 || transformChanged || bakedScale.isNaN()) {
+                bakeInk(base)
+            } else if (appendFrom < base.size) {
+                appendInk(base.subList(appendFrom, base.size))
+                bakedStrokes = base
+            }
+            blitCache(canvas)
+            drawSelection(canvas, w, h)
+        }
+
+        private fun drawSelection(canvas: android.graphics.Canvas, w: Int, h: Int) {
+            if (selected.isEmpty()) return
             layerScope.draw(
                 density,
                 LayoutDirection.Ltr,
                 androidx.compose.ui.graphics.Canvas(canvas),
-                Size(width.toFloat(), height.toFloat())
+                Size(w.toFloat(), h.toFloat())
             ) {
-                paintLayer()
-            }
-        }
-
-        private fun DrawScope.paintLayer() {
-            if (this@LayerView === grid) {
-                if (pageBackground == CanvasBackground.CUSTOM && customBackgroundBitmap != null && !customBackgroundBitmap!!.isRecycled) {
-                    drawImage(
-                        image = customBackgroundBitmap!!.asImageBitmap(),
-                        dstOffset = IntOffset.Zero,
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt())
-                    )
-                } else {
-                    drawPageGrid(pageBackground, showGrid, dark, scale, offsetX, offsetY, customBackgroundColor)
-                }
-                val page = documentBitmap
-                if (page != null && !page.isRecycled && documentWidth > 0 && documentHeight > 0) {
-                    withTransform({
-                        translate(offsetX, offsetY)
-                        scale(scale, scale, pivot = Offset.Zero)
-                        translate(documentFrameX, documentFrameY)
-                        scale(documentFrameScale, documentFrameScale, pivot = Offset.Zero)
-                    }) {
-                        drawImage(
-                            image = page.asImageBitmap(),
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(documentWidth, documentHeight)
-                        )
-                    }
-                }
-            } else {
-                drawVectorInk(context, strokes, scale, offsetX, offsetY, selected, hasLassoSelection, editingTextId)
+                drawInkSelectionOverlay(
+                    context,
+                    strokes,
+                    scale,
+                    offsetX,
+                    offsetY,
+                    selected,
+                    hasLassoSelection,
+                    editingTextId
+                )
             }
         }
     }
@@ -1053,16 +1364,122 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         private val stickerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val path = Path()
         private val liveScope = CanvasDrawScope()
+        private val livePaths = HashMap<String, Path>()
+        private val livePathCounts = HashMap<String, Int>()
+        private var liveBmp: Bitmap? = null
+        private var liveCv: android.graphics.Canvas? = null
+        private var liveBmpW = 0
+        private var liveBmpH = 0
+        private var liveBakedScale = Float.NaN
+        private var liveBakedOx = Float.NaN
+        private var liveBakedOy = Float.NaN
+        private val liveBlitDest = RectF()
+        private val liveBlitPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        fun resetLivePaths() {
+            livePaths.clear()
+            livePathCounts.clear()
+            liveCv?.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+            liveBakedScale = Float.NaN
+        }
+
+        fun releaseCache() {
+            resetLivePaths()
+            liveBmp?.recycle()
+            liveBmp = null
+            liveCv = null
+        }
+
+        fun needsRedraw(next: List<Stroke>): Boolean {
+            if (next.size != activeLiveStrokes.size) return true
+            for (index in next.indices) {
+                val prev = activeLiveStrokes[index]
+                val stroke = next[index]
+                if (prev.id != stroke.id ||
+                    prev.points.size != stroke.points.size ||
+                    prev.colorValue != stroke.colorValue ||
+                    prev.strokeWidth != stroke.strokeWidth
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        fun syncLivePaths(next: List<Stroke>) {
+            if (next.isEmpty()) {
+                resetLivePaths()
+                return
+            }
+            stampLive(next)
+        }
+
+        private fun ensureLiveBmp(w: Int, h: Int): Boolean {
+            val maxEdge = 1600
+            val longest = maxOf(w, h)
+            val s = if (longest > maxEdge) maxEdge / longest.toFloat() else 1f
+            val cw = (w * s).toInt().coerceAtLeast(1)
+            val ch = (h * s).toInt().coerceAtLeast(1)
+            if (liveBmp != null && !liveBmp!!.isRecycled && liveBmpW == cw && liveBmpH == ch) return true
+            liveBmp?.recycle()
+            return try {
+                liveBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+                liveCv = android.graphics.Canvas(liveBmp!!)
+                liveBmpW = cw
+                liveBmpH = ch
+                livePathCounts.clear()
+                liveBakedScale = Float.NaN
+                true
+            } catch (_: OutOfMemoryError) {
+                liveBmp = null
+                liveCv = null
+                false
+            }
+        }
+
+        private fun stampLive(next: List<Stroke>) {
+            val w = width.coerceAtLeast(1)
+            val h = height.coerceAtLeast(1)
+            if (!ensureLiveBmp(w, h)) return
+            val cv = liveCv ?: return
+            val transformChanged = liveBakedScale != scale || liveBakedOx != offsetX || liveBakedOy != offsetY
+            if (transformChanged || liveBakedScale.isNaN()) {
+                cv.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+                livePathCounts.clear()
+                liveBakedScale = scale
+                liveBakedOx = offsetX
+                liveBakedOy = offsetY
+            }
+            val sx = liveBmpW / w.toFloat()
+            val sy = liveBmpH / h.toFloat()
+            cv.save()
+            cv.scale(sx, sy)
+            cv.translate(offsetX, offsetY)
+            cv.scale(scale, scale)
+            for (stroke in next) {
+                if (!stroke.isFreehandInk()) continue
+                val drawn = livePathCounts[stroke.id] ?: 0
+                if (stroke.points.size > drawn) {
+                    nativeInk.drawFreehandSegment(cv, stroke, drawn, scale)
+                    livePathCounts[stroke.id] = stroke.points.size
+                }
+            }
+            cv.restore()
+        }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
             if (activeLiveStrokes.isNotEmpty()) {
+                val bmp = liveBmp
+                if (bmp != null && !bmp.isRecycled) {
+                    liveBlitDest.set(0f, 0f, width.toFloat(), height.toFloat())
+                    canvas.drawBitmap(bmp, null, liveBlitDest, liveBlitPaint)
+                    return
+                }
                 canvas.save()
                 canvas.translate(offsetX, offsetY)
                 canvas.scale(scale, scale)
                 for (s in activeLiveStrokes) {
-                    if (s.points.isNotEmpty()) {
-                        drawStroke(canvas, s, paint)
-                    }
+                    if (s.points.isNotEmpty()) drawStroke(canvas, s, paint)
                 }
                 canvas.restore()
                 return

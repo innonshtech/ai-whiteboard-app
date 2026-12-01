@@ -106,10 +106,18 @@ fun hitShapeHandle(stroke: Stroke, point: Offset, slop: Float): ShapeHandleHit? 
             }
         }
         stroke.strokeType == StrokeType.TRIANGLE -> {
-            val index = stroke.points.indices.minByOrNull { vertex ->
-                hypot(point.x - stroke.points[vertex].x, point.y - stroke.points[vertex].y)
+            val pts = if (stroke.points.size == 2) {
+                val box = normalizedBox(stroke.points[0], stroke.points[1])
+                listOf(
+                    Offset((box.left + box.right) / 2f, box.top),
+                    Offset(box.right, box.bottom),
+                    Offset(box.left, box.bottom)
+                )
+            } else stroke.points
+            val index = pts.indices.minByOrNull { vertex ->
+                hypot(point.x - pts[vertex].x, point.y - pts[vertex].y)
             } ?: return null
-            if (near(stroke.points[index])) ShapeHandleHit(ShapeHandle.VERTEX, index) else null
+            if (near(pts[index])) ShapeHandleHit(ShapeHandle.VERTEX, index) else null
         }
         stroke.strokeType == StrokeType.SQUARE ||
         stroke.strokeType == StrokeType.WEB_EMBED ||
@@ -157,10 +165,18 @@ fun resizeShape(stroke: Stroke, hit: ShapeHandleHit, point: Offset): Stroke {
             else -> stroke.points
         }
         stroke.strokeType == StrokeType.TRIANGLE -> {
-            if (hit.kind != ShapeHandle.VERTEX || hit.vertexIndex !in stroke.points.indices) {
-                stroke.points
+            val pts = if (stroke.points.size == 2) {
+                val box = normalizedBox(stroke.points[0], stroke.points[1])
+                listOf(
+                    Offset((box.left + box.right) / 2f, box.top),
+                    Offset(box.right, box.bottom),
+                    Offset(box.left, box.bottom)
+                )
+            } else stroke.points
+            if (hit.kind != ShapeHandle.VERTEX || hit.vertexIndex !in pts.indices) {
+                pts
             } else {
-                stroke.points.mapIndexed { index, vertex -> if (index == hit.vertexIndex) point else vertex }
+                pts.mapIndexed { index, vertex -> if (index == hit.vertexIndex) point else vertex }
             }
         }
         else -> {

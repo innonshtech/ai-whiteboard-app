@@ -123,7 +123,32 @@ fun DrawScope.drawVectorInk(
     }
 }
 
-private fun DrawScope.drawSelectionBox(strokes: List<Stroke>, scale: Float) {
+fun DrawScope.drawInkSelectionOverlay(
+    context: Context,
+    strokes: List<Stroke>,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    selectedIds: Set<String>,
+    hasLassoSelection: Boolean,
+    editingTextId: String? = null
+) {
+    if (selectedIds.isEmpty()) return
+    val selectedStrokes = ArrayList<Stroke>(selectedIds.size)
+    for (stroke in strokes) {
+        if (stroke.id in selectedIds) selectedStrokes.add(stroke)
+    }
+    if (selectedStrokes.isEmpty()) return
+    inPageSpace(offsetX, offsetY, scale) {
+        if (!hasLassoSelection) drawSelectionBox(selectedStrokes, scale)
+        for (stroke in selectedStrokes) {
+            if (stroke.strokeType == StrokeType.IMAGE) continue
+            renderStroke(context, stroke, scale, false, editingTextId)
+        }
+    }
+}
+
+internal fun DrawScope.drawSelectionBox(strokes: List<Stroke>, scale: Float) {
     var left = Float.POSITIVE_INFINITY
     var top = Float.POSITIVE_INFINITY
     var right = Float.NEGATIVE_INFINITY

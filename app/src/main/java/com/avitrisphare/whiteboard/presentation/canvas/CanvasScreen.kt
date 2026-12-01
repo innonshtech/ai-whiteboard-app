@@ -14,7 +14,8 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.view.MotionEvent
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -303,27 +304,46 @@ private class PointerInkTrack(
         pressures.add(initialPressure)
     }
 
-    fun addPoint(world: Offset, pressure: Float, gap: Float) {
-        val last = points.lastOrNull()
+    fun addPoint(world: Offset, pressure: Float, gap: Float): Boolean {
+            val last = points.lastOrNull()
         if (last != null) {
             val dx = world.x - last.x
             val dy = world.y - last.y
-            if (dx * dx + dy * dy < gap * gap) return
+            val adaptiveGap = when {
+                points.size > 800 -> gap * 2.2f
+                points.size > 350 -> gap * 1.5f
+                else -> gap
+            }
+            if (dx * dx + dy * dy < adaptiveGap * adaptiveGap) return false
         }
         points.add(world)
         pressures.add(pressure)
+        return true
     }
 
-    fun toStroke(): Stroke {
-        val width = if (isStylus && pressures.isNotEmpty()) {
+    fun toStroke(): Stroke = toLiveStroke(
+        copyPoints = true,
+        width = if (isStylus && pressures.isNotEmpty()) {
             stylusPressureWidth(baseWidth, pressures.last())
         } else {
             baseWidth
         }
+    )
+
+    fun toLiveStroke(): Stroke = toLiveStroke(
+        copyPoints = false,
+        width = if (isStylus && pressures.isNotEmpty()) {
+            stylusPressureWidth(baseWidth, pressures.last())
+        } else {
+            baseWidth
+        }
+    )
+
+    private fun toLiveStroke(copyPoints: Boolean, width: Float): Stroke {
         return Stroke(
             id = strokeId,
-            points = ArrayList(points),
-            pointPressures = ArrayList(pressures),
+            points = if (copyPoints) ArrayList(points) else points,
+            pointPressures = if (copyPoints) ArrayList(pressures) else pressures,
             colorValue = color,
             strokeWidth = width,
             strokeType = strokeType,
@@ -480,8 +500,11 @@ private fun DrawScope.drawShapeFittedImage(
         StrokeType.CIRCLE, StrokeType.ELLIPSE -> {
             clipPath.addOval(left, top, right, bottom, android.graphics.Path.Direction.CW)
         }
-        StrokeType.SQUARE, StrokeType.RECTANGLE, StrokeType.ROUND_RECT -> {
-            val r = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else if (stroke.strokeType == StrokeType.ROUND_RECT) 16f else 0f) / safeScale
+        StrokeType.SQUARE, StrokeType.RECTANGLE -> {
+            clipPath.addRect(left, top, right, bottom, android.graphics.Path.Direction.CW)
+        }
+        StrokeType.ROUND_RECT, StrokeType.ROUNDED_RECTANGLE -> {
+            val r = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else 16f) / safeScale
             clipPath.addRoundRect(left, top, right, bottom, r, r, android.graphics.Path.Direction.CW)
         }
         StrokeType.DIAMOND -> {
@@ -627,23 +650,22 @@ fun DrawScope.renderStroke(
                 val p2 = pointsList.last()
                 val left = minOf(p1.x, p2.x)
                 val top = minOf(p1.y, p2.y)
-                val width = kotlin.math.abs(p2.x - p1.x)
-                val height = kotlin.math.abs(p2.y - p1.y)
-                val radius = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else 4f) / safeScale
+                val rawWidth = kotlin.math.abs(p2.x - p1.x)
+                val rawHeight = kotlin.math.abs(p2.y - p1.y)
+                val width = if (stroke.strokeType == StrokeType.SQUARE) minOf(rawWidth, rawHeight) else rawWidth
+                val height = if (stroke.strokeType == StrokeType.SQUARE) minOf(rawWidth, rawHeight) else rawHeight
                 if (stroke.fillColor != 0) {
-                    drawRoundRect(
+                    drawRect(
                         color = Color(stroke.fillColor),
                         topLeft = Offset(left, top),
-                        size = Size(width, height),
-                        cornerRadius = CornerRadius(radius, radius)
+                        size = Size(width, height)
                     )
                 }
-                drawRoundRect(
+                drawRect(
                     color = strokeColor,
                     topLeft = Offset(left, top),
                     size = Size(width, height),
-                    cornerRadius = CornerRadius(radius, radius),
-                    style = DrawStroke(width = strokeWidth)
+                    style = DrawStroke(width = strokeWidth, cap = StrokeCap.Square, join = StrokeJoin.Miter)
                 )
                 if (stroke.imageUri.isNotBlank()) {
                     val bmp = decodeMediaBitmap(context, stroke.imageUri)
@@ -728,11 +750,12 @@ fun DrawScope.renderStroke(
             }
         }
         StrokeType.TRIANGLE -> {
-            if (pointsList.size >= 3) {
+            val triPoints = getTriangleVertices(stroke)
+            if (triPoints.size >= 3) {
                 val triangle = Path().apply {
-                    moveTo(pointsList[0].x, pointsList[0].y)
-                    lineTo(pointsList[1].x, pointsList[1].y)
-                    lineTo(pointsList[2].x, pointsList[2].y)
+                    moveTo(triPoints[0].x, triPoints[0].y)
+                    lineTo(triPoints[1].x, triPoints[1].y)
+                    lineTo(triPoints[2].x, triPoints[2].y)
                     close()
                 }
                 if (stroke.fillColor != 0) {
@@ -854,9 +877,10 @@ fun DrawScope.renderStroke(
                 }
             }
         }
-        StrokeType.CUBE, StrokeType.CYLINDER, StrokeType.CONE, StrokeType.PYRAMID -> {
+        StrokeType.CUBE, StrokeType.CUBOID, StrokeType.CYLINDER, StrokeType.CONE, StrokeType.PYRAMID, StrokeType.PRISM, StrokeType.SPHERE -> {
             if (pointsList.size >= 2) {
-                drawIsometricSolid(stroke.strokeType, strokeColor, pointsList.first(), pointsList.last(), strokeWidth)
+                val effFill = if (stroke.fillColor != 0) Color(stroke.fillColor) else Color.Transparent
+                drawIsometricSolid(stroke.strokeType, strokeColor, pointsList.first(), pointsList.last(), strokeWidth, effFill)
             }
         }
         StrokeType.CONNECTOR -> {
@@ -1120,6 +1144,10 @@ fun DrawScope.renderStroke(
             }
             drawText("­ƒöÆ", lockCenter.x, lockCenter.y + 4f / safeScale, p)
         }
+    }
+
+    if (stroke.showDimensions) {
+        renderDimensions(stroke, safeScale)
     }
 }
 
@@ -1438,8 +1466,13 @@ fun CanvasScreen(
     val translatorEngine = remember { OnDeviceTranslatorEngine() }
     val coroutineScope = rememberCoroutineScope()
 
+    LaunchedEffect(state.isDarkTheme) {
+        TopToast.setDarkThemeOverride(state.isDarkTheme)
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            TopToast.setDarkThemeOverride(null)
             translatorEngine.close()
         }
     }
@@ -1466,6 +1499,15 @@ fun CanvasScreen(
     val liveInk = remember { LiveInk() }
     val eraserSession = remember { EraserSession() }
     var boardStage by remember { mutableStateOf<BoardStageView?>(null) }
+    val boardMoveMedia = remember(viewModel) {
+        { id: String, dx: Float, dy: Float -> viewModel.moveStroke(id, Offset(dx, dy)) }
+    }
+    val boardCloseMedia = remember(viewModel) {
+        { id: String -> viewModel.deleteStroke(id) }
+    }
+    val boardStageReady = remember {
+        { stage: BoardStageView -> boardStage = stage }
+    }
     var shadeFromTop by remember { mutableStateOf(true) }
     var shadeEdge by remember { mutableFloatStateOf(0.4f) }
     var curtainState by remember { mutableStateOf(CurtainUiState()) }
@@ -2041,6 +2083,12 @@ fun CanvasScreen(
                 }
                 .pointerInput(
                     state.currentTool,
+                    state.activeShapeType,
+                    state.shapeBorderColor,
+                    state.shapeFillColor,
+                    state.shapeCornerRadius,
+                    state.shapeOpacity,
+                    state.showShapeDimensions,
                     state.selectedColor,
                     state.secondaryColor,
                     state.strokeWidth,
@@ -2130,7 +2178,7 @@ fun CanvasScreen(
                         var prevPosition = down.position
                         var shapePoints = listOf(downWorld)
                         val stylusDraw = down.isStylusPointer()
-                        val isShapeActive = state.currentTool == WhiteboardTool.SHAPE || state.currentTool in setOf(
+                        val isShapeActive = latestState.currentTool == WhiteboardTool.SHAPE || latestState.currentTool in setOf(
                             WhiteboardTool.RECTANGLE,
                             WhiteboardTool.CIRCLE,
                             WhiteboardTool.DIAMOND,
@@ -2237,7 +2285,7 @@ fun CanvasScreen(
                             val live = ArrayList<Stroke>(activeTracks.size + finishedMultiStrokes.size)
                             live.addAll(finishedMultiStrokes)
                             for (track in activeTracks.values) {
-                                live.add(track.toStroke())
+                                live.add(track.toLiveStroke())
                             }
                             boardStage?.setLiveStrokes(live)
                         }
@@ -2515,7 +2563,8 @@ fun CanvasScreen(
                                 colorValue = strokeColor,
                                 strokeWidth = strokeWidth,
                                 isHighlighter = activeTool == WhiteboardTool.HIGHLIGHTER,
-                                strokeType = if (activeTool == WhiteboardTool.HIGHLIGHTER) StrokeType.HIGHLIGHTER else StrokeType.LINE
+                                strokeType = if (activeTool == WhiteboardTool.HIGHLIGHTER) StrokeType.HIGHLIGHTER else StrokeType.LINE,
+                                showDimensions = state.showShapeDimensions
                             )
                             shapePoints = newStroke.points
                             viewModel.startStroke(newStroke)
@@ -2815,18 +2864,19 @@ fun CanvasScreen(
                                     WhiteboardTool.CYLINDER -> StrokeType.CYLINDER
                                     WhiteboardTool.CONE -> StrokeType.CONE
                                     WhiteboardTool.PYRAMID -> StrokeType.PYRAMID
-                                    WhiteboardTool.SHAPE -> state.activeShapeType
+                                    WhiteboardTool.SHAPE -> latestState.activeShapeType
                                     else -> StrokeType.PEN
                                 }
+                                val supportsRadius = ALL_SHAPES.firstOrNull { it.strokeType == sType }?.supportsRadius == true
                                 val newStroke = Stroke(
                                     points = listOf(downWorld, downWorld),
-                                    colorValue = if (activeTool == WhiteboardTool.SHAPE) state.shapeBorderColor else activeInkColor,
-                                    fillColor = if (activeTool == WhiteboardTool.SHAPE) state.shapeFillColor else state.fillColor,
-                                    strokeWidth = if (activeTool == WhiteboardTool.SHAPE) state.strokeWidth else activeInkWidth,
+                                    colorValue = if (activeTool == WhiteboardTool.SHAPE) latestState.shapeBorderColor else activeInkColor,
+                                    fillColor = if (activeTool == WhiteboardTool.SHAPE) latestState.shapeFillColor else latestState.fillColor,
+                                    strokeWidth = if (activeTool == WhiteboardTool.SHAPE) latestState.strokeWidth else activeInkWidth,
                                     strokeType = sType,
-                                    opacity = if (activeTool == WhiteboardTool.SHAPE) state.shapeOpacity else 1f,
-                                    cornerRadius = if (activeTool == WhiteboardTool.SHAPE) state.shapeCornerRadius else 0f,
-                                    showDimensions = if (activeTool == WhiteboardTool.SHAPE) state.showShapeDimensions else false
+                                    opacity = if (activeTool == WhiteboardTool.SHAPE) latestState.shapeOpacity else 1f,
+                                    cornerRadius = if (activeTool == WhiteboardTool.SHAPE && supportsRadius) latestState.shapeCornerRadius else 0f,
+                                    showDimensions = latestState.showShapeDimensions
                                 )
                                 shapePoints = newStroke.points
                                 viewModel.startStroke(newStroke)
@@ -3022,6 +3072,7 @@ fun CanvasScreen(
 
                             if (writingNow) {
                                 val gap = inkSampleGapPx(state.inkSampleGapMm, xdpi, canvasScale)
+                                var liveChanged = false
                                 for (change in event.changes) {
                                     if (change.pressed) {
                                         if (change.rejectedPalm(stylusDrawing = anyStylusPressed)) {
@@ -3032,6 +3083,7 @@ fun CanvasScreen(
                                         if (track == null) {
                                             track = inkTrackFor(change)
                                             activeTracks[change.id.value] = track
+                                            liveChanged = true
                                         } else {
                                             val pressure = if (track.isStylus) stylusPressure(change.pressure) else change.inkPressure()
                                             change.historical.forEach { sample ->
@@ -3040,14 +3092,14 @@ fun CanvasScreen(
                                                     scale = canvasScale,
                                                     offset = Offset(canvasOffsetX, canvasOffsetY)
                                                 )
-                                                track.addPoint(sampleWorld, pressure, gap)
+                                                if (track.addPoint(sampleWorld, pressure, gap)) liveChanged = true
                                             }
                                             val curWorld = CanvasTransform.screenToWorld(
                                                 screenPoint = change.position,
                                                 scale = canvasScale,
                                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                                             )
-                                            track.addPoint(curWorld, pressure, gap)
+                                            if (track.addPoint(curWorld, pressure, gap)) liveChanged = true
                                         }
                                         prevPosition = change.position
                                         change.consume()
@@ -3055,11 +3107,12 @@ fun CanvasScreen(
                                         val lifted = activeTracks.remove(change.id.value)
                                         if (lifted != null && lifted.points.size >= 1) {
                                             finishedMultiStrokes.add(lifted.toFinalStroke())
+                                            liveChanged = true
                                         }
                                         change.consume()
                                     }
                                 }
-                                publishWritingLive()
+                                if (liveChanged) publishWritingLive()
                             } else {
                                 val change = if (erasingByHand) {
                                     realPressed.firstOrNull { !it.isStylusPointer() && !it.isMousePointer() }
@@ -3473,11 +3526,23 @@ fun CanvasScreen(
                                             WhiteboardTool.CYLINDER -> StrokeType.CYLINDER
                                             WhiteboardTool.CONE -> StrokeType.CONE
                                             WhiteboardTool.PYRAMID -> StrokeType.PYRAMID
-                                            WhiteboardTool.SHAPE -> state.activeShapeType
+                                            WhiteboardTool.SHAPE -> latestState.activeShapeType
                                             else -> StrokeType.PEN
                                         }
                                         val endPoint = if (sType in lockedAspect) lockToSquare(downWorld, curWorld) else curWorld
-                                        shapePoints = listOf(downWorld, endPoint)
+                                        shapePoints = if (sType == StrokeType.TRIANGLE) {
+                                            val left = minOf(downWorld.x, endPoint.x)
+                                            val right = maxOf(downWorld.x, endPoint.x)
+                                            val top = minOf(downWorld.y, endPoint.y)
+                                            val bottom = maxOf(downWorld.y, endPoint.y)
+                                            listOf(
+                                                Offset((left + right) / 2f, top),
+                                                Offset(right, bottom),
+                                                Offset(left, bottom)
+                                            )
+                                        } else {
+                                            listOf(downWorld, endPoint)
+                                        }
                                         viewModel.updateStroke(shapePoints)
                                     }
                                     prevPosition = change.position
@@ -4109,54 +4174,40 @@ fun CanvasScreen(
                     customBackgroundColor = state.customBackgroundColor
                 )
             }
-            AndroidView(
-                factory = { context ->
-                    BoardStageView(context).also {
-                        it.onMoveMedia = { id, dx, dy ->
-                            viewModel.moveStroke(id, Offset(dx, dy))
-                        }
-                        it.onCloseMedia = { id ->
-                            viewModel.deleteStroke(id)
-                        }
-                        boardStage = it
-                    }
-                },
-                update = { stage ->
-                    stage.onMoveMedia = { id, dx, dy ->
-                        viewModel.moveStroke(id, Offset(dx, dy))
-                    }
-                    stage.onCloseMedia = { id ->
-                        viewModel.deleteStroke(id)
-                    }
-                    val page = state
-                    stage.syncPage(
-                        strokes = if (eraserSession.active) eraserSession.strokes else page.strokes,
-                        background = page.canvasBackground,
-                        showGrid = page.showGrid,
-                        dark = page.isDarkCanvas,
-                        scale = page.scale,
-                        offsetX = page.offsetX,
-                        offsetY = page.offsetY,
-                        selected = page.selectedStrokeIds,
-                        customBackgroundUri = page.pageCustomBackgroundUris.getOrElse(page.pageIndex) { "" },
-                        pageIndex = page.pageIndex,
-                        hasLassoSelection = lassoSelectionPath != null,
-                        customBackgroundColor = page.customBackgroundColor,
-                        editingTextId = page.editingTextId
-                    )
-                    stage.currentStroke = page.currentStroke
-                    val document = page.document
-                    stage.setDocumentPage(
-                        pageBitmap,
-                        document?.pageWidth ?: 0f,
-                        document?.pageHeight ?: 0f
-                    )
-                    stage.setDocumentFrame(page.documentFrameX, page.documentFrameY, page.documentFrameScale)
-                    // frosted bounds removed for performance
-                },
-                modifier = Modifier.fillMaxSize()
+            BoardStageAndroidView(
+                strokes = if (eraserSession.active) eraserSession.strokes else state.strokes,
+                background = state.canvasBackground,
+                showGrid = state.showGrid,
+                dark = state.isDarkCanvas,
+                scale = canvasScale,
+                offsetX = canvasOffsetX,
+                offsetY = canvasOffsetY,
+                selected = state.selectedStrokeIds,
+                customBackgroundUri = state.pageCustomBackgroundUris.getOrElse(state.pageIndex) { "" },
+                pageIndex = state.pageIndex,
+                hasLassoSelection = lassoSelectionPath != null,
+                customBackgroundColor = state.customBackgroundColor,
+                editingTextId = state.editingTextId,
+                currentStroke = state.currentStroke,
+                pageBitmap = pageBitmap,
+                documentWidth = state.document?.pageWidth ?: 0f,
+                documentHeight = state.document?.pageHeight ?: 0f,
+                documentFrameX = state.documentFrameX,
+                documentFrameY = state.documentFrameY,
+                documentFrameScale = state.documentFrameScale,
+                onMoveMedia = boardMoveMedia,
+                onCloseMedia = boardCloseMedia,
+                onReady = boardStageReady
             )
-            Canvas(
+            val showInkOverlay = state.currentTool == WhiteboardTool.SPOTLIGHT ||
+                lassoPoints.size >= 2 ||
+                (lassoSelectionPath != null && state.selectedStrokeIds.isNotEmpty()) ||
+                lineConnectionSourceNodeId != null ||
+                rulerLivePreview != null ||
+                mathTools.isNotEmpty() ||
+                mathGhost != null ||
+                mathReadout != null
+            if (showInkOverlay) Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -6820,7 +6871,7 @@ fun CanvasScreen(
                                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                                             )
                                             viewModel.addImage(image, centerWorld)
-                                            android.widget.Toast.makeText(context, "Image copied to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Image copied to canvas!", Toast.LENGTH_SHORT).show()
                                             showImageSearch = false
                                         }
                                     })
@@ -6869,10 +6920,10 @@ fun CanvasScreen(
                                             offset = Offset(canvasOffsetX, canvasOffsetY)
                                         )
                                         viewModel.addImage(clip, centerWorld)
-                                        android.widget.Toast.makeText(context, "Pasted from clipboard!", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Pasted from clipboard!", Toast.LENGTH_SHORT).show()
                                         showImageSearch = false
                                     } else {
-                                        android.widget.Toast.makeText(context, "No image link found in clipboard", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "No image link found in clipboard", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -6999,7 +7050,7 @@ fun CanvasScreen(
                                         offset = Offset(canvasOffsetX, canvasOffsetY)
                                     )
                                     viewModel.addYouTube(trimmed, centerWorld)
-                                    android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                     showYouTubeDialog = false
                                 } else {
                                     youtubeSearchTerm = trimmed
@@ -7021,7 +7072,7 @@ fun CanvasScreen(
                                             offset = Offset(canvasOffsetX, canvasOffsetY)
                                         )
                                         viewModel.addYouTube(trimmed, centerWorld)
-                                        android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                         showYouTubeDialog = false
                                     } else {
                                         youtubeSearchTerm = trimmed
@@ -7094,7 +7145,7 @@ fun CanvasScreen(
                                                     offset = Offset(canvasOffsetX, canvasOffsetY)
                                                 )
                                                 viewModel.addYouTube(url, centerWorld)
-                                                android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                                 showYouTubeDialog = false
                                             }
                                         },
@@ -7106,7 +7157,7 @@ fun CanvasScreen(
                                                     offset = Offset(canvasOffsetX, canvasOffsetY)
                                                 )
                                                 viewModel.addYouTube(url, centerWorld)
-                                                android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                                 showYouTubeDialog = false
                                                 true
                                             } else false
@@ -7157,10 +7208,10 @@ fun CanvasScreen(
                                             offset = Offset(canvasOffsetX, canvasOffsetY)
                                         )
                                         viewModel.addYouTube(clip, centerWorld)
-                                        android.widget.Toast.makeText(context, "Pasted YouTube video from clipboard!", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Pasted YouTube video from clipboard!", Toast.LENGTH_SHORT).show()
                                         showYouTubeDialog = false
                                     } else {
-                                        android.widget.Toast.makeText(context, "No YouTube video link found in clipboard", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "No YouTube video link found in clipboard", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -7739,6 +7790,7 @@ fun CanvasScreen(
             }
         }
     }
+
     }
 }
 
