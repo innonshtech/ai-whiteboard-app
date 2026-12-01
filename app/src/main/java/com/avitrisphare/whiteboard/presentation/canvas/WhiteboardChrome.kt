@@ -3789,13 +3789,13 @@ private fun PageThumbnail(
                 var minY = Float.POSITIVE_INFINITY
                 var maxX = Float.NEGATIVE_INFINITY
                 var maxY = Float.NEGATIVE_INFINITY
-                strokes.forEach { stroke ->
-                    stroke.points.forEach { point ->
-                        if (point.x < minX) minX = point.x
-                        if (point.y < minY) minY = point.y
-                        if (point.x > maxX) maxX = point.x
-                        if (point.y > maxY) maxY = point.y
-                    }
+                val startIndex = (strokes.size - 180).coerceAtLeast(0)
+                for (index in startIndex until strokes.size) {
+                    val b = strokes[index].bounds
+                    if (b.left < minX) minX = b.left
+                    if (b.top < minY) minY = b.top
+                    if (b.right > maxX) maxX = b.right
+                    if (b.bottom > maxY) maxY = b.bottom
                 }
                 if (minX == Float.POSITIVE_INFINITY) return@Canvas
                 val spanX = (maxX - minX).coerceAtLeast(1f)
@@ -3803,14 +3803,23 @@ private fun PageThumbnail(
                 val scale = minOf(size.width / spanX, size.height / spanY) * 0.8f
                 val ox = (size.width - spanX * scale) / 2f - minX * scale
                 val oy = (size.height - spanY * scale) / 2f - minY * scale
-                strokes.forEach { stroke ->
-                    if (stroke.points.size < 2) return@forEach
+                for (index in startIndex until strokes.size) {
+                    val stroke = strokes[index]
+                    if (stroke.points.size < 2) continue
                     val path = Path()
-                    val first = stroke.points.first()
+                    val pts = stroke.points
+                    val step = (pts.size / 20).coerceAtLeast(1)
+                    val first = pts.first()
                     path.moveTo(first.x * scale + ox, first.y * scale + oy)
-                    for (i in 1 until stroke.points.size) {
-                        val point = stroke.points[i]
+                    var i = step
+                    while (i < pts.size) {
+                        val point = pts[i]
                         path.lineTo(point.x * scale + ox, point.y * scale + oy)
+                        i += step
+                    }
+                    if ((pts.size - 1) % step != 0) {
+                        val last = pts.last()
+                        path.lineTo(last.x * scale + ox, last.y * scale + oy)
                     }
                     val strokeColor = if (!dark && CanvasInkTheme.isLightInk(stroke.colorValue)) {
                         Color(CanvasInkTheme.lightSurfaceInkArgb)

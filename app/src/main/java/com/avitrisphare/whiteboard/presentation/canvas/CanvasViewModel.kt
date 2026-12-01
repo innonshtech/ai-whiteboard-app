@@ -4526,8 +4526,12 @@ class CanvasViewModel @Inject constructor(
             } else stroke
         }
         _state.update { s ->
+            val updated = s.strokes + finalStrokes
+            if (activePage in pages.indices) {
+                pages[activePage] = updated
+            }
             s.copy(
-                strokes = s.strokes + finalStrokes,
+                strokes = updated,
                 currentStroke = null,
                 canUndo = true,
                 canRedo = false

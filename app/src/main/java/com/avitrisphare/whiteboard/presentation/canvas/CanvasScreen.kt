@@ -304,27 +304,46 @@ private class PointerInkTrack(
         pressures.add(initialPressure)
     }
 
-    fun addPoint(world: Offset, pressure: Float, gap: Float) {
-        val last = points.lastOrNull()
+    fun addPoint(world: Offset, pressure: Float, gap: Float): Boolean {
+            val last = points.lastOrNull()
         if (last != null) {
             val dx = world.x - last.x
             val dy = world.y - last.y
-            if (dx * dx + dy * dy < gap * gap) return
+            val adaptiveGap = when {
+                points.size > 800 -> gap * 2.2f
+                points.size > 350 -> gap * 1.5f
+                else -> gap
+            }
+            if (dx * dx + dy * dy < adaptiveGap * adaptiveGap) return false
         }
         points.add(world)
         pressures.add(pressure)
+        return true
     }
 
-    fun toStroke(): Stroke {
-        val width = if (isStylus && pressures.isNotEmpty()) {
+    fun toStroke(): Stroke = toLiveStroke(
+        copyPoints = true,
+        width = if (isStylus && pressures.isNotEmpty()) {
             stylusPressureWidth(baseWidth, pressures.last())
         } else {
             baseWidth
         }
+    )
+
+    fun toLiveStroke(): Stroke = toLiveStroke(
+        copyPoints = false,
+        width = if (isStylus && pressures.isNotEmpty()) {
+            stylusPressureWidth(baseWidth, pressures.last())
+        } else {
+            baseWidth
+        }
+    )
+
+    private fun toLiveStroke(copyPoints: Boolean, width: Float): Stroke {
         return Stroke(
             id = strokeId,
-            points = ArrayList(points),
-            pointPressures = ArrayList(pressures),
+            points = if (copyPoints) ArrayList(points) else points,
+            pointPressures = if (copyPoints) ArrayList(pressures) else pressures,
             colorValue = color,
             strokeWidth = width,
             strokeType = strokeType,
@@ -1480,6 +1499,15 @@ fun CanvasScreen(
     val liveInk = remember { LiveInk() }
     val eraserSession = remember { EraserSession() }
     var boardStage by remember { mutableStateOf<BoardStageView?>(null) }
+    val boardMoveMedia = remember(viewModel) {
+        { id: String, dx: Float, dy: Float -> viewModel.moveStroke(id, Offset(dx, dy)) }
+    }
+    val boardCloseMedia = remember(viewModel) {
+        { id: String -> viewModel.deleteStroke(id) }
+    }
+    val boardStageReady = remember {
+        { stage: BoardStageView -> boardStage = stage }
+    }
     var shadeFromTop by remember { mutableStateOf(true) }
     var shadeEdge by remember { mutableFloatStateOf(0.4f) }
     var curtainState by remember { mutableStateOf(CurtainUiState()) }
@@ -2257,7 +2285,7 @@ fun CanvasScreen(
                             val live = ArrayList<Stroke>(activeTracks.size + finishedMultiStrokes.size)
                             live.addAll(finishedMultiStrokes)
                             for (track in activeTracks.values) {
-                                live.add(track.toStroke())
+                                live.add(track.toLiveStroke())
                             }
                             boardStage?.setLiveStrokes(live)
                         }
@@ -3044,6 +3072,7 @@ fun CanvasScreen(
 
                             if (writingNow) {
                                 val gap = inkSampleGapPx(state.inkSampleGapMm, xdpi, canvasScale)
+                                var liveChanged = false
                                 for (change in event.changes) {
                                     if (change.pressed) {
                                         if (change.rejectedPalm(stylusDrawing = anyStylusPressed)) {
@@ -3054,6 +3083,7 @@ fun CanvasScreen(
                                         if (track == null) {
                                             track = inkTrackFor(change)
                                             activeTracks[change.id.value] = track
+                                            liveChanged = true
                                         } else {
                                             val pressure = if (track.isStylus) stylusPressure(change.pressure) else change.inkPressure()
                                             change.historical.forEach { sample ->
@@ -3062,14 +3092,14 @@ fun CanvasScreen(
                                                     scale = canvasScale,
                                                     offset = Offset(canvasOffsetX, canvasOffsetY)
                                                 )
-                                                track.addPoint(sampleWorld, pressure, gap)
+                                                if (track.addPoint(sampleWorld, pressure, gap)) liveChanged = true
                                             }
                                             val curWorld = CanvasTransform.screenToWorld(
                                                 screenPoint = change.position,
                                                 scale = canvasScale,
                                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                                             )
-                                            track.addPoint(curWorld, pressure, gap)
+                                            if (track.addPoint(curWorld, pressure, gap)) liveChanged = true
                                         }
                                         prevPosition = change.position
                                         change.consume()
@@ -3077,11 +3107,12 @@ fun CanvasScreen(
                                         val lifted = activeTracks.remove(change.id.value)
                                         if (lifted != null && lifted.points.size >= 1) {
                                             finishedMultiStrokes.add(lifted.toFinalStroke())
+                                            liveChanged = true
                                         }
                                         change.consume()
                                     }
                                 }
-                                publishWritingLive()
+                                if (liveChanged) publishWritingLive()
                             } else {
                                 val change = if (erasingByHand) {
                                     realPressed.firstOrNull { !it.isStylusPointer() && !it.isMousePointer() }
@@ -4143,54 +4174,40 @@ fun CanvasScreen(
                     customBackgroundColor = state.customBackgroundColor
                 )
             }
-            AndroidView(
-                factory = { context ->
-                    BoardStageView(context).also {
-                        it.onMoveMedia = { id, dx, dy ->
-                            viewModel.moveStroke(id, Offset(dx, dy))
-                        }
-                        it.onCloseMedia = { id ->
-                            viewModel.deleteStroke(id)
-                        }
-                        boardStage = it
-                    }
-                },
-                update = { stage ->
-                    stage.onMoveMedia = { id, dx, dy ->
-                        viewModel.moveStroke(id, Offset(dx, dy))
-                    }
-                    stage.onCloseMedia = { id ->
-                        viewModel.deleteStroke(id)
-                    }
-                    val page = state
-                    stage.syncPage(
-                        strokes = if (eraserSession.active) eraserSession.strokes else page.strokes,
-                        background = page.canvasBackground,
-                        showGrid = page.showGrid,
-                        dark = page.isDarkCanvas,
-                        scale = page.scale,
-                        offsetX = page.offsetX,
-                        offsetY = page.offsetY,
-                        selected = page.selectedStrokeIds,
-                        customBackgroundUri = page.pageCustomBackgroundUris.getOrElse(page.pageIndex) { "" },
-                        pageIndex = page.pageIndex,
-                        hasLassoSelection = lassoSelectionPath != null,
-                        customBackgroundColor = page.customBackgroundColor,
-                        editingTextId = page.editingTextId
-                    )
-                    stage.currentStroke = page.currentStroke
-                    val document = page.document
-                    stage.setDocumentPage(
-                        pageBitmap,
-                        document?.pageWidth ?: 0f,
-                        document?.pageHeight ?: 0f
-                    )
-                    stage.setDocumentFrame(page.documentFrameX, page.documentFrameY, page.documentFrameScale)
-                    // frosted bounds removed for performance
-                },
-                modifier = Modifier.fillMaxSize()
+            BoardStageAndroidView(
+                strokes = if (eraserSession.active) eraserSession.strokes else state.strokes,
+                background = state.canvasBackground,
+                showGrid = state.showGrid,
+                dark = state.isDarkCanvas,
+                scale = canvasScale,
+                offsetX = canvasOffsetX,
+                offsetY = canvasOffsetY,
+                selected = state.selectedStrokeIds,
+                customBackgroundUri = state.pageCustomBackgroundUris.getOrElse(state.pageIndex) { "" },
+                pageIndex = state.pageIndex,
+                hasLassoSelection = lassoSelectionPath != null,
+                customBackgroundColor = state.customBackgroundColor,
+                editingTextId = state.editingTextId,
+                currentStroke = state.currentStroke,
+                pageBitmap = pageBitmap,
+                documentWidth = state.document?.pageWidth ?: 0f,
+                documentHeight = state.document?.pageHeight ?: 0f,
+                documentFrameX = state.documentFrameX,
+                documentFrameY = state.documentFrameY,
+                documentFrameScale = state.documentFrameScale,
+                onMoveMedia = boardMoveMedia,
+                onCloseMedia = boardCloseMedia,
+                onReady = boardStageReady
             )
-            Canvas(
+            val showInkOverlay = state.currentTool == WhiteboardTool.SPOTLIGHT ||
+                lassoPoints.size >= 2 ||
+                (lassoSelectionPath != null && state.selectedStrokeIds.isNotEmpty()) ||
+                lineConnectionSourceNodeId != null ||
+                rulerLivePreview != null ||
+                mathTools.isNotEmpty() ||
+                mathGhost != null ||
+                mathReadout != null
+            if (showInkOverlay) Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
