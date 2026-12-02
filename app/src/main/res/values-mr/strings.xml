@@ -221,6 +221,8 @@
     <string name="theme_title">थीम</string>
     <string name="theme_dark">डार्क थीम</string>
     <string name="theme_light">लाइट थीम</string>
+    <string name="navbar_left">डावा नेव्हबार</string>
+    <string name="navbar_bottom">तळाचा नेव्हबार</string>
     <string name="theme_black_board">ब्लॅक बोर्ड</string>
     <string name="toast_color_swapped">रंग बदलला</string>
     <string name="toast_saved">जतन केले</string>

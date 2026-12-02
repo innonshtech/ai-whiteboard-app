@@ -221,6 +221,8 @@
     <string name="theme_title">Theme</string>
     <string name="theme_dark">Dark Theme</string>
     <string name="theme_light">Light Theme</string>
+    <string name="navbar_left">Left Navbar</string>
+    <string name="navbar_bottom">Bottom Navbar</string>
     <string name="theme_black_board">Black Board</string>
     <string name="toast_color_swapped">Color swapped</string>
     <string name="toast_saved">Saved</string>
