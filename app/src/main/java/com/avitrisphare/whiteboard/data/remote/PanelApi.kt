@@ -62,11 +62,23 @@ class PanelApi(
         post("/api/v1/auth/logout", "{}", accessToken)
     }
 
-    suspend fun checkTeacherSession(accessToken: String): Boolean {
-        if (accessToken.isBlank()) return false
+    enum class SessionCheckResult {
+        Valid,
+        Unauthorized,
+        NetworkError
+    }
+
+    suspend fun checkTeacherSession(accessToken: String): SessionCheckResult {
+        if (accessToken.isBlank()) return SessionCheckResult.Unauthorized
         return when (val http = get("/api/v1/users/me", accessToken)) {
-            is HttpResult.Body -> true
-            is HttpResult.Failed -> false
+            is HttpResult.Body -> SessionCheckResult.Valid
+            is HttpResult.Failed -> {
+                if (http.code == 401 || http.code == 403) {
+                    SessionCheckResult.Unauthorized
+                } else {
+                    SessionCheckResult.NetworkError
+                }
+            }
         }
     }
 
@@ -165,7 +177,7 @@ class PanelApi(
             httpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"))
+                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"), response.code)
                 } else {
                     HttpResult.Body(text)
                 }
@@ -179,7 +191,7 @@ class PanelApi(
 
     private sealed class HttpResult {
         data class Body(val json: String) : HttpResult()
-        data class Failed(val message: String) : HttpResult()
+        data class Failed(val message: String, val code: Int? = null) : HttpResult()
     }
 
     private companion object {

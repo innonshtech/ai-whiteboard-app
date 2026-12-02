@@ -112,6 +112,12 @@ enum class EraserMode {
 
 const val TOOLBAR_ORDER_KEY = "toolbar_tool_order_v4"
 const val TOOLBAR_HIDDEN_KEY = "toolbar_hidden_tools_v4"
+const val NAVBAR_POSITION_KEY = "navbar_position"
+
+enum class NavbarPosition {
+    BOTTOM,
+    LEFT
+}
 
 val DEFAULT_TOOLBAR_TOOLS: List<String> = listOf(
     "select",
@@ -231,6 +237,7 @@ data class CanvasState(
     val saveToast: String? = null,
     val toolbarToolOrder: List<String> = DEFAULT_TOOLBAR_TOOLS,
     val hiddenToolbarTools: Set<String> = emptySet(),
+    val navbarPosition: NavbarPosition = NavbarPosition.BOTTOM,
     val showCloseSplitDialog: Boolean = false,
     val pageEpoch: Long = 0L,
     val mathTools: List<PlacedMathTool> = emptyList(),
@@ -421,6 +428,8 @@ class CanvasViewModel @Inject constructor(
             DEFAULT_TOOLBAR_TOOLS
         }
         val savedHidden = (prefs.getStringSet(TOOLBAR_HIDDEN_KEY, emptySet()) ?: emptySet()) - "snip"
+        val savedNavbarPos = prefs.getString(NAVBAR_POSITION_KEY, NavbarPosition.BOTTOM.name)
+        val navbarPos = NavbarPosition.entries.firstOrNull { it.name == savedNavbarPos } ?: NavbarPosition.BOTTOM
         _state.update {
             it.copy(
                 isDrawToShapeEnabled = enabled,
@@ -428,7 +437,8 @@ class CanvasViewModel @Inject constructor(
                 smartWriteLanguageTag = prefs.getString(SMART_WRITE_LANG_KEY, "en") ?: "en",
                 smartWriteIntervalMs = interval,
                 toolbarToolOrder = savedOrder,
-                hiddenToolbarTools = savedHidden
+                hiddenToolbarTools = savedHidden,
+                navbarPosition = navbarPos
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -4526,12 +4536,8 @@ class CanvasViewModel @Inject constructor(
             } else stroke
         }
         _state.update { s ->
-            val updated = s.strokes + finalStrokes
-            if (activePage in pages.indices) {
-                pages[activePage] = updated
-            }
             s.copy(
-                strokes = updated,
+                strokes = s.strokes + finalStrokes,
                 currentStroke = null,
                 canUndo = true,
                 canRedo = false
@@ -5692,6 +5698,23 @@ class CanvasViewModel @Inject constructor(
             .remove(TOOLBAR_ORDER_KEY)
             .remove(TOOLBAR_HIDDEN_KEY)
             .apply()
+    }
+
+    fun setNavbarPosition(position: NavbarPosition) {
+        _state.update { it.copy(navbarPosition = position) }
+        context.getSharedPreferences(SHAPE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(NAVBAR_POSITION_KEY, position.name)
+            .apply()
+    }
+
+    fun toggleNavbarPosition() {
+        val next = if (_state.value.navbarPosition == NavbarPosition.BOTTOM) {
+            NavbarPosition.LEFT
+        } else {
+            NavbarPosition.BOTTOM
+        }
+        setNavbarPosition(next)
     }
 }
 

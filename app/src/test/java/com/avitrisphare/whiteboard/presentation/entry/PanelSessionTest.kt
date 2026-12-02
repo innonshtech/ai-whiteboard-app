@@ -29,4 +29,14 @@ class PanelSessionTest {
         assertEquals("Priya Sharma", displayNameFromEmail("priya.sharma@dps.edu"))
         assertEquals("Teacher", displayNameFromEmail("@dps.edu"))
     }
+
+    @Test
+    fun licenseTimestampExpiryHandlesPastBoundaryAndFuture() {
+        val now = java.time.Instant.parse("2026-12-01T10:00:00Z")
+        assertTrue(isLicenseTimestampExpired("2026-12-01T09:59:59Z", now))
+        assertTrue(isLicenseTimestampExpired("2026-12-01T10:00:00Z", now))
+        assertFalse(isLicenseTimestampExpired("2026-12-01T10:00:01Z", now))
+        assertFalse(isLicenseTimestampExpired(null, now))
+        assertFalse(isLicenseTimestampExpired("not-a-timestamp", now))
+    }
 }
