@@ -1,6 +1,7 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.window.DialogProperties
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
@@ -117,6 +118,8 @@ import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Videocam
+import com.avitrisphare.whiteboard.presentation.live.LiveClassPanel
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Lock
@@ -1360,9 +1363,14 @@ fun CanvasScreen(
     panelSession: com.avitrisphare.whiteboard.presentation.entry.PanelSessionStore? = null,
     initialImportUri: Uri? = null,
     currentLanguage: AppLanguage = AppLanguage.ENGLISH,
-    onLanguageChange: (AppLanguage) -> Unit = {}
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    onOpenLiveClass: () -> Unit = {},
+    liveClassroomName: String = "",
+    liveSubjectName: String = ""
 ) {
     val context = LocalContext.current
+    val liveViewModel: com.avitrisphare.whiteboard.presentation.live.LiveClassViewModel = hiltViewModel()
+    val liveClassState by liveViewModel.state.collectAsState()
 
     LaunchedEffect(noteId, initialImportUri) {
         android.util.Log.i("GSH_DEBUG", "CanvasScreen LaunchedEffect noteId=$noteId, initialImportUri=$initialImportUri")
@@ -1413,6 +1421,7 @@ fun CanvasScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showAiPanel by remember { mutableStateOf(false) }
     var showLiveCollabDialog by remember { mutableStateOf(false) }
+    var showLiveClass by remember { mutableStateOf(false) }
     var showMindmapTemplateDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -6503,6 +6512,19 @@ fun CanvasScreen(
                                 modifier = Modifier.padding(vertical = 8.dp)
                             )
                             SidebarMenuItem(
+                                icon = Icons.Default.Videocam,
+                                label = if (liveClassState.active) "Live Class Stage" else "Live class",
+                                isDark = isDark,
+                                onClick = {
+                                    showSidebar = false
+                                    if (panelSession != null || liveClassState.active) {
+                                        onOpenLiveClass()
+                                    } else {
+                                        showLiveClass = true
+                                    }
+                                }
+                            )
+                            SidebarMenuItem(
                                 icon = Icons.Default.Logout,
                                 label = stringResource(R.string.tool_exit),
                                 iconTint = Color(0xFFEF4444),
@@ -6518,12 +6540,23 @@ fun CanvasScreen(
             }
         }
 
+        com.avitrisphare.whiteboard.presentation.live.CanvasLiveOverlay(
+            classroomName = liveClassroomName,
+            subjectName = liveSubjectName,
+            onExpandStage = onOpenLiveClass,
+            viewModel = liveViewModel
+        )
+
         if (state.isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
                 color = LocalAvitriSphareColors.current.brand
             )
         }
+    }
+
+    if (showLiveClass) {
+        LiveClassPanel(onClose = { showLiveClass = false })
     }
 
     if (showLiveCollabDialog) {

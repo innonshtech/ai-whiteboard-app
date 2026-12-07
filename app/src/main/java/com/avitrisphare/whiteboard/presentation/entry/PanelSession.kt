@@ -143,6 +143,14 @@ class PanelSessionStore(context: Context) {
             .apply()
     }
 
+    fun schoolId(): String = prefs.getString(KEY_SCHOOL_ID, null) ?: "school"
+
+    fun replaceCredentials(accessToken: String, refreshToken: String?) {
+        val editor = prefs.edit().putString(KEY_ACCESS, accessToken)
+        if (!refreshToken.isNullOrBlank()) editor.putString(KEY_REFRESH, refreshToken)
+        editor.apply()
+    }
+
     fun logout() {
         prefs.edit()
             .remove(KEY_TEACHER_ID)

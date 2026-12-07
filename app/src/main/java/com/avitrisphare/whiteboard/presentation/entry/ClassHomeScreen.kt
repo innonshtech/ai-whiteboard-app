@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,12 +39,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
@@ -69,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
+import com.avitrisphare.whiteboard.data.remote.ActiveLiveSessionInfo
 import com.avitrisphare.whiteboard.data.remote.ClassBriefing
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.domain.model.Note
@@ -96,6 +104,11 @@ fun ClassHomeScreen(
     onOpenHomework: () -> Unit = {},
     onOpenDoubts: () -> Unit = {},
     onOpenTestsGrading: () -> Unit = {},
+    onOpenLiveClass: () -> Unit = {},
+    onConfirmStartLiveClass: (micOn: Boolean, camOn: Boolean, resumeSessionId: String?) -> Unit = { _, _, _ -> },
+    isLiveClassActive: Boolean = false,
+    activeLiveSession: ActiveLiveSessionInfo? = null,
+    seatCap: Int = 40,
     onUpdateBoard: (noteId: String, newTitle: String, newSubtitle: String, newTag: String) -> Unit = { _, _, _, _ -> },
     currentLanguage: AppLanguage = AppLanguage.ENGLISH,
     onLanguageChange: (AppLanguage) -> Unit = {}
@@ -110,6 +123,9 @@ fun ClassHomeScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var boardSearchQuery by remember { mutableStateOf("") }
     var editingBoard by remember { mutableStateOf<Note?>(null) }
+    var showStartLiveConfirm by remember { mutableStateOf(false) }
+    var confirmMicOn by remember { mutableStateOf(true) }
+    var confirmCamOn by remember { mutableStateOf(true) }
 
     Box(
         modifier = Modifier
@@ -316,100 +332,71 @@ fun ClassHomeScreen(
             }
 
             // ==========================================
-            // 3. PRIMARY HERO CTA: OPEN WHITEBOARD
+            // 3. PRIMARY HERO CTA: OPEN WHITEBOARD + LIVE CLASS
             // ==========================================
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFFF26A1B),
-                                Color(0xFF2E2466)
-                            )
-                        )
-                    )
-                    .clickable(onClick = onOpenWhiteboard)
-                    .padding(horizontal = 24.dp, vertical = 22.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.20f))
-                            .border(1.5.dp, Color.White.copy(alpha = 0.40f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Draw,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-
-                    Spacer(Modifier.width(18.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.open_whiteboard),
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 21.sp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.24f))
-                                    .padding(horizontal = 9.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.badge_interactive),
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${stringResource(R.string.continue_today_board)} · $classroomName $subject",
-                            color = Color.White.copy(alpha = 0.90f),
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(Modifier.width(16.dp))
-
-                    // Launch Board Action Button
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val wideHero = maxWidth >= 720.dp
+                if (wideHero) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White)
-                            .padding(horizontal = 20.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Text(
-                            text = stringResource(R.string.launch_board),
-                            color = Color(0xFF0F172A),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                        OpenWhiteboardHeroCard(
+                            classroomName = classroomName,
+                            subject = subject,
+                            onOpenWhiteboard = onOpenWhiteboard,
+                            modifier = Modifier
+                                .weight(0.55f)
+                                .fillMaxHeight()
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.ArrowForward,
-                            contentDescription = null,
-                            tint = Color(0xFF0F172A),
-                            modifier = Modifier.size(16.dp)
+                        LiveClassHeroCard(
+                            isLiveActive = isLiveClassActive,
+                            activeLiveSession = activeLiveSession,
+                            seatCap = seatCap,
+                            onStartLiveClick = {
+                                if (isLiveClassActive) {
+                                    onOpenLiveClass()
+                                } else {
+                                    confirmMicOn = true
+                                    confirmCamOn = true
+                                    showStartLiveConfirm = true
+                                }
+                            },
+                            onSetupLobbyClick = onOpenLiveClass,
+                            modifier = Modifier
+                                .weight(0.45f)
+                                .fillMaxHeight()
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        OpenWhiteboardHeroCard(
+                            classroomName = classroomName,
+                            subject = subject,
+                            onOpenWhiteboard = onOpenWhiteboard,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LiveClassHeroCard(
+                            isLiveActive = isLiveClassActive,
+                            activeLiveSession = activeLiveSession,
+                            seatCap = seatCap,
+                            onStartLiveClick = {
+                                if (isLiveClassActive) {
+                                    onOpenLiveClass()
+                                } else {
+                                    confirmMicOn = true
+                                    confirmCamOn = true
+                                    showStartLiveConfirm = true
+                                }
+                            },
+                            onSetupLobbyClick = onOpenLiveClass,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -819,6 +806,125 @@ Spacer(Modifier.height(12.dp))
                 },
                 dismissButton = {
                     TextButton(onClick = { editingBoard = null }) {
+                        Text("Cancel", color = Color(0xFF64748B))
+                    }
+                },
+                containerColor = Color.White,
+                shape = RoundedCornerShape(20.dp)
+            )
+        }
+
+        if (showStartLiveConfirm) {
+            val activeSession = activeLiveSession
+            AlertDialog(
+                onDismissRequest = { showStartLiveConfirm = false },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFFFF7ED)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Podcasts,
+                                contentDescription = null,
+                                tint = Color(0xFFF26A1B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = if (activeSession != null) "Join / Resume Live Class?" else "Confirm Live Class Details",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = Color(0xFF0F172A)
+                        )
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFFF8FAFC))
+                                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(14.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ConfirmDetailRow("School", schoolName.ifBlank { "AvitriSphare School" })
+                            ConfirmDetailRow("Classroom", classroomName.ifBlank { "Classroom" })
+                            ConfirmDetailRow("Subject", subject.ifBlank { "General Class" })
+                            ConfirmDetailRow("Teacher", teacher.name.ifBlank { "Teacher" })
+                            ConfirmDetailRow("Seat Capacity", "Max $seatCap Students")
+                            ConfirmDetailRow(
+                                "Session Status",
+                                if (activeSession != null) {
+                                    "Active session (${activeSession.studentCount} students connected)"
+                                } else {
+                                    "New Whiteboard Live (WebRTC) class"
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Start with Microphone On", fontSize = 13.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.Medium)
+                            Switch(
+                                checked = confirmMicOn,
+                                onCheckedChange = { confirmMicOn = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFFF26A1B))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Start with Camera On", fontSize = 13.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.Medium)
+                            Switch(
+                                checked = confirmCamOn,
+                                onCheckedChange = { confirmCamOn = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFFF26A1B))
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                showStartLiveConfirm = false
+                                onOpenLiveClass()
+                            }
+                        ) {
+                            Text("Setup Lobby", color = Color(0xFF2E2466), fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = {
+                                showStartLiveConfirm = false
+                                onConfirmStartLiveClass(confirmMicOn, confirmCamOn, activeSession?.sessionId)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF26A1B))
+                        ) {
+                            Text(
+                                text = if (activeSession != null) "Confirm & Join Live" else "Confirm & Start Live",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showStartLiveConfirm = false }) {
                         Text("Cancel", color = Color(0xFF64748B))
                     }
                 },
@@ -1296,6 +1402,303 @@ private fun BoardCard(
                         .size(7.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF10B981))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFF64748B),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = value,
+            color = Color(0xFF0F172A),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun OpenWhiteboardHeroCard(
+    classroomName: String,
+    subject: String,
+    onOpenWhiteboard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFFF26A1B),
+                        Color(0xFF2E2466)
+                    )
+                )
+            )
+            .clickable(onClick = onOpenWhiteboard)
+            .padding(horizontal = 22.dp, vertical = 20.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.20f))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.40f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Draw,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(16.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.open_whiteboard),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.24f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.badge_interactive),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${stringResource(R.string.continue_today_board)} · $classroomName $subject",
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.launch_board),
+                        color = Color(0xFF0F172A),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.ArrowForward,
+                        contentDescription = null,
+                        tint = Color(0xFF0F172A),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveClassHeroCard(
+    isLiveActive: Boolean,
+    activeLiveSession: ActiveLiveSessionInfo?,
+    seatCap: Int,
+    onStartLiveClick: () -> Unit,
+    onSetupLobbyClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasActiveSession = isLiveActive || activeLiveSession != null
+    val activeCount = activeLiveSession?.studentCount ?: 0
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White)
+            .border(1.5.dp, Color(0xFFFDBA74), RoundedCornerShape(20.dp))
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (hasActiveSession) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFFFEE2E2))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFDC2626))
+                    )
+                    Text(
+                        text = if (isLiveActive) "Broadcasting Live" else "Live Session Active · $activeCount Students",
+                        color = Color(0xFFB91C1C),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFFFFF7ED))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF26A1B))
+                    )
+                    Text(
+                        text = "Ready to Start",
+                        color = Color(0xFFBA4A00),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Text(
+                text = "Max $seatCap Seats",
+                color = Color(0xFF64748B),
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Podcasts,
+                    contentDescription = null,
+                    tint = Color(0xFFF26A1B),
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Live Class (WebRTC)",
+                    color = Color(0xFF0F172A),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            }
+            Text(
+                text = "Broadcast board, HD camera & student audio",
+                color = Color(0xFF64748B),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFFF26A1B))
+                    .clickable(onClick = onStartLiveClick)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Videocam,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (hasActiveSession) "Join / Resume Live" else "Start Live Class",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
+                    .clickable(onClick = onSetupLobbyClick)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = null,
+                    tint = Color(0xFF64748B),
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Setup Lobby",
+                    color = Color(0xFF0F172A),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
                 )
             }
         }
