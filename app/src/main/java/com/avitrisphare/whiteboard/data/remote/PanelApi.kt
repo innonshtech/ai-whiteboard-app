@@ -107,21 +107,25 @@ class PanelApi(
     suspend fun loadClassBriefing(
         accessToken: String,
         classroomId: String?,
-        classroomName: String
+        classroomName: String,
+        licenseKey: String? = null
     ): ClassBriefing {
         if (accessToken.isBlank()) return ClassBriefing.unavailable()
-        val lessonsPath = classroomId
-            ?.takeIf { it.isNotBlank() }
-            ?.let { "/api/v1/classrooms/$it/lessons" }
-        val homeworkPath = classroomId
-            ?.takeIf { it.isNotBlank() }
+        val validClassroomId = classroomId?.takeIf { it.isNotBlank() }
+        val lessonsPath = validClassroomId?.let { "/api/v1/classrooms/$it/lessons" }
+        val rosterPath = validClassroomId?.let { "/api/v1/attendance/classes/$it/students" }
+        val homeworkPath = validClassroomId
             ?.let { "/api/v1/homework?classroomId=$it" }
             ?: "/api/v1/homework"
+        val licenseHeaders = licenseKey?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Panel-License" to it) }
+            ?: emptyMap()
         return try {
             coroutineScope {
                 val classes = async { authedJson("/api/v1/me/classes", accessToken) }
                 val lessons = async { lessonsPath?.let { authedJson(it, accessToken) } }
                 val attendance = async { authedJson("/api/v1/attendance/classes", accessToken) }
+                val roster = async { rosterPath?.let { authedJson(it, accessToken, licenseHeaders) } }
                 val homework = async { authedJson(homeworkPath, accessToken) }
                 buildClassBriefing(
                     classroomId = classroomId,
@@ -129,7 +133,8 @@ class PanelApi(
                     classesJson = classes.await(),
                     lessonsJson = lessons.await(),
                     attendanceJson = attendance.await(),
-                    homeworkJson = homework.await()
+                    homeworkJson = homework.await(),
+                    rosterJson = roster.await()
                 )
             }
         } catch (_: Exception) {
@@ -137,16 +142,83 @@ class PanelApi(
         }
     }
 
-    private suspend fun authedJson(path: String, bearer: String): String? {
-        return when (val http = get(path, bearer)) {
+    suspend fun getAttendanceClasses(accessToken: String): ApiCall<List<PanelAttendanceClass>> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        return when (val http = get("/api/v1/attendance/classes", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseAttendanceClasses(http.json)
+        }
+    }
+
+    suspend fun getClassAttendanceRoster(
+        accessToken: String,
+        classroomId: String,
+        date: String? = null,
+        licenseKey: String? = null
+    ): ApiCall<PanelClassRoster> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        if (classroomId.isBlank()) return ApiCall.Err("No classroom is linked to this panel.")
+        val query = date?.takeIf { it.isNotBlank() }?.let { "?date=$it" }.orEmpty()
+        val extra = licenseKey?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Panel-License" to it) }
+            ?: emptyMap()
+        return when (val http = get("/api/v1/attendance/classes/$classroomId/students$query", accessToken, extra)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseClassRoster(http.json)
+        }
+    }
+
+    suspend fun markAttendance(
+        accessToken: String,
+        classroomId: String,
+        date: String,
+        records: List<PanelAttendanceRecordInput>,
+        licenseKey: String? = null
+    ): ApiCall<PanelMarkAttendanceResult> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        if (classroomId.isBlank()) return ApiCall.Err("No classroom is linked to this panel.")
+        val body = gson.toJson(
+            mapOf(
+                "classroomId" to classroomId,
+                "date" to date,
+                "records" to records.map { rec ->
+                    buildMap<String, Any?> {
+                        put("studentId", rec.studentId)
+                        put("status", rec.status)
+                        put("remarks", rec.remarks)
+                        put("source", rec.source)
+                    }
+                }
+            )
+        )
+        val extra = licenseKey?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Panel-License" to it) }
+            ?: emptyMap()
+        return when (val http = post("/api/v1/attendance/mark", body, accessToken, extraHeaders = extra)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseMarkAttendanceResult(http.json)
+        }
+    }
+
+    private suspend fun authedJson(
+        path: String,
+        bearer: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String? {
+        return when (val http = get(path, bearer, extraHeaders)) {
             is HttpResult.Body -> http.json
             is HttpResult.Failed -> null
         }
     }
 
-    private suspend fun get(path: String, bearer: String? = null): HttpResult {
+    private suspend fun get(
+        path: String,
+        bearer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): HttpResult {
         val builder = Request.Builder().url(baseUrl + path).get()
         if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         return exchange(builder.build())
     }
 
@@ -154,12 +226,14 @@ class PanelApi(
         path: String,
         json: String,
         bearer: String? = null,
-        callTimeoutMs: Long? = null
+        callTimeoutMs: Long? = null,
+        extraHeaders: Map<String, String> = emptyMap()
     ): HttpResult {
         val builder = Request.Builder()
             .url(baseUrl + path)
             .post(json.toRequestBody(JSON))
         if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         val httpClient = if (callTimeoutMs == null) {
             client
         } else {

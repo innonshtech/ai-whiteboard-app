@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -274,6 +275,7 @@ class AvitriSphareActivity : ComponentActivity() {
             var start by remember { mutableStateOf<String?>(null) }
             var isLocked by remember { mutableStateOf(false) }
             var activeLicenseKey by remember { mutableStateOf<String?>(null) }
+            var briefingRefreshTick by remember { mutableIntStateOf(0) }
             var pendingImport by remember { mutableStateOf(externalImportUri.value ?: intent?.data?.toString()) }
             val scope = rememberCoroutineScope()
 
@@ -679,12 +681,13 @@ class AvitriSphareActivity : ComponentActivity() {
                                 val boardTitle = listOf(classroomName, subject)
                                     .filter { it.isNotBlank() }
                                     .joinToString(" ")
-                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName) {
+                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName, briefingRefreshTick) {
                                     liveClassCoordinator.checkActiveSession()
                                     briefing = panelApi.loadClassBriefing(
                                         signedIn.accessToken,
                                         classroomId,
-                                        classroomName
+                                        classroomName,
+                                        activeLicenseKey
                                     )
                                 }
                                 ClassHomeScreen(
@@ -852,8 +855,17 @@ class AvitriSphareActivity : ComponentActivity() {
                                     teacher = signedIn,
                                     schoolName = schoolName,
                                     classroomName = classroomName,
+                                    classroomId = classroomId,
+                                    licenseKey = activeLicenseKey,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    },
+                                    onAttendanceSubmitted = { _, _ ->
+                                        briefingRefreshTick++
+                                    }
                                 )
                             }
                         }

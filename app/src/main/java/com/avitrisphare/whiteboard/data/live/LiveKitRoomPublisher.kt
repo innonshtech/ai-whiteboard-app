@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Publishes the panel as `teacher-<id>:board`.
@@ -29,6 +31,7 @@ class LiveKitRoomPublisher(private val appContext: Context) {
     private var room: Room? = null
     private var previewTrack: LocalVideoTrack? = null
     private var eventsJob: Job? = null
+    private val connectLock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val camera = MutableStateFlow<VideoTrack?>(null)
     val cameraTrack: StateFlow<VideoTrack?> = camera
@@ -80,19 +83,27 @@ class LiveKitRoomPublisher(private val appContext: Context) {
     }
 
     suspend fun connect(url: String, token: String) {
-        stopLocalPreview()
-        val next = ensureRoom()
-        eventsJob?.cancel()
-        eventsJob = scope.launch {
-            next.events.events.collect { event ->
-                if (event is RoomEvent.ActiveSpeakersChanged) {
-                    activeSpeakers.value = event.speakers.mapNotNull { participant ->
-                        participant.name?.takeIf { it.isNotBlank() } ?: participant.identity?.value
+        connectLock.withLock {
+            stopLocalPreview()
+            releaseRoom()
+            val next = ensureRoom()
+            eventsJob?.cancel()
+            eventsJob = scope.launch {
+                next.events.events.collect { event ->
+                    if (event is RoomEvent.ActiveSpeakersChanged) {
+                        activeSpeakers.value = event.speakers.mapNotNull { participant ->
+                            participant.name?.takeIf { it.isNotBlank() } ?: participant.identity?.value
+                        }
                     }
                 }
             }
+            try {
+                next.connect(url, token)
+            } catch (err: Exception) {
+                releaseRoom()
+                throw err
+            }
         }
-        next.connect(url, token)
     }
 
     suspend fun setMicrophone(enabled: Boolean) {
@@ -147,20 +158,27 @@ class LiveKitRoomPublisher(private val appContext: Context) {
     }
 
     suspend fun disconnect() {
-        stopLocalPreview()
+        connectLock.withLock {
+            stopLocalPreview()
+            releaseRoom()
+        }
+    }
+
+    private suspend fun releaseRoom() {
         eventsJob?.cancel()
         eventsJob = null
         activeSpeakers.value = emptyList()
         camera.value = null
         val current = room
         room = null
+        if (current == null) return
         try {
-            current?.disconnect()
+            current.disconnect()
         } catch (_: Exception) {
             // The room may already be closed.
         }
         try {
-            current?.release()
+            current.release()
         } catch (_: Exception) {
             // Release is best-effort after disconnect.
         }

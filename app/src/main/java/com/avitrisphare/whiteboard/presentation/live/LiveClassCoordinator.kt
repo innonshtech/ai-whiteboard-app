@@ -287,6 +287,9 @@ class LiveClassCoordinator @Inject constructor(
                 }
                 onStarted()
             } catch (err: Exception) {
+                sockets.close()
+                publisher.disconnect()
+                LiveClassForegroundService.stop(appContext)
                 ui.update {
                     it.copy(
                         busy = false,

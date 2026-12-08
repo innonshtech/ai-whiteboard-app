@@ -409,6 +409,8 @@ fun ClassHomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val isAttendanceMarked = briefing.attendance.contains("present", ignoreCase = true) ||
+                    briefing.attendance.equals("Marked", ignoreCase = true)
                 ActionTile(
                     icon = Icons.Default.FactCheck,
                     iconColor = Color(0xFFEA580C),
@@ -417,8 +419,8 @@ fun ClassHomeScreen(
                     title = stringResource(R.string.mark_attendance),
                     subtitle = stringResource(R.string.action_attendance_sub),
                     statusText = briefing.attendance.ifBlank { stringResource(R.string.status_not_marked) },
-                    statusBg = if (briefing.attendance.contains("Marked", ignoreCase = true)) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
-                    statusTextColor = if (briefing.attendance.contains("Marked", ignoreCase = true)) Color(0xFF15803D) else Color(0xFFB45309),
+                    statusBg = if (isAttendanceMarked) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
+                    statusTextColor = if (isAttendanceMarked) Color(0xFF15803D) else Color(0xFFB45309),
                     onClick = onOpenAttendance,
                     modifier = Modifier.weight(1f)
                 )

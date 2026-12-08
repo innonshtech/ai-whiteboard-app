@@ -183,4 +183,72 @@ class PanelJsonTest {
         )
         assertFalse(result is ApiCall.Ok)
     }
+
+    @Test
+    fun parseClassRosterHandlesEmptyAndPopulatedStudents() {
+        val empty = parseClassRoster(
+            """
+            {
+              "classroomId": "room-1",
+              "className": "Class 5th, Div B",
+              "subject": "Physics",
+              "date": "2026-12-07",
+              "isLocked": false,
+              "isPanelSynced": false,
+              "summary": { "total": 0, "present": 0, "unmarked": 0 },
+              "students": []
+            }
+            """.trimIndent()
+        ) as ApiCall.Ok
+        assertEquals("room-1", empty.value.classroomId)
+        assertTrue(empty.value.students.isEmpty())
+
+        val populated = parseClassRoster(
+            """
+            {
+              "classroomId": "room-1",
+              "className": "Class 5th, Div B",
+              "subject": "Physics",
+              "date": "2026-12-07",
+              "students": [
+                {
+                  "id": "s1",
+                  "name": "Aarav",
+                  "rollNumber": "01",
+                  "isApprovedLeave": false,
+                  "attendance": null
+                },
+                {
+                  "id": "s2",
+                  "name": "Diya",
+                  "rollNumber": "02",
+                  "isApprovedLeave": false,
+                  "attendance": { "status": "ABSENT", "remarks": "Fever" }
+                }
+              ]
+            }
+            """.trimIndent()
+        ) as ApiCall.Ok
+        assertEquals(2, populated.value.students.size)
+        assertEquals(PanelAttendanceStatus.PRESENT, populated.value.students[0].status)
+        assertFalse(populated.value.students[0].isMarkedOnServer)
+        assertEquals(PanelAttendanceStatus.ABSENT, populated.value.students[1].status)
+        assertTrue(populated.value.students[1].isMarkedOnServer)
+        assertEquals("Fever", populated.value.students[1].remarks)
+    }
+
+    @Test
+    fun classBriefingUsesRosterSummaryFallbackWhenAttendanceClassesMissing() {
+        val brief = buildClassBriefing(
+            classroomId = "room-1",
+            classroomName = "Class 5th, Div B",
+            classesJson = null,
+            lessonsJson = null,
+            attendanceJson = """{"classes":[]}""",
+            homeworkJson = null,
+            rosterJson = """{"subject":"Physics","summary":{"total":10,"present":8,"unmarked":0}}"""
+        )
+        assertEquals("Physics", brief.subject)
+        assertEquals("8 of 10 present", brief.attendance)
+    }
 }
