@@ -51,7 +51,10 @@ data class ClassBriefing(
     val subject: String?,
     val attendance: String,
     val lastLesson: String,
-    val homework: String
+    val homework: String,
+    val timetableStatus: String = "Class schedule",
+    val doubtsStatus: String = "Class queries",
+    val assessmentsStatus: String = "Scores & grading"
 ) {
     companion object {
         fun waiting() = ClassBriefing(null, "Checking…", "Checking…", "Checking…")
@@ -205,6 +208,9 @@ fun buildClassBriefing(
     lessonsJson: String?,
     attendanceJson: String?,
     homeworkJson: String?,
+    timetableJson: String? = null,
+    doubtsJson: String? = null,
+    assessmentsJson: String? = null,
     nowMillis: Long = System.currentTimeMillis()
 ): ClassBriefing {
     val classes = jsonObjects(classesJson, "items")
@@ -269,11 +275,54 @@ fun buildClassBriefing(
         else -> "$toReview to review"
     }
 
+    val todayName = java.text.SimpleDateFormat("EEEE", java.util.Locale.ENGLISH)
+        .format(java.util.Date(nowMillis))
+    val allPeriods = jsonObjects(timetableJson)
+    val todayPeriods = allPeriods.filter { p ->
+        val dayMatches = p.str("day").equals(todayName, ignoreCase = true)
+        val roomOk = classroomId == null ||
+            p.str("classroomId") == classroomId ||
+            p.str("className").equals(classroomName, ignoreCase = true) ||
+            (p.bool("isSubstitute") == true)
+        dayMatches && roomOk
+    }
+    val timetableLabel = when {
+        timetableJson == null -> "Class schedule"
+        todayPeriods.isEmpty() -> "No periods today"
+        todayPeriods.size == 1 -> "1 period today"
+        else -> "${todayPeriods.size} periods today"
+    }
+
+    val doubts = jsonObjects(doubtsJson, "data")
+    val openDoubts = doubts.count { !it.str("status").equals("RESOLVED", ignoreCase = true) }
+    val doubtsLabel = when {
+        doubtsJson == null -> "Class queries"
+        openDoubts == 0 -> "All resolved"
+        openDoubts == 1 -> "1 open doubt"
+        else -> "$openDoubts open doubts"
+    }
+
+    val assessments = jsonObjects(assessmentsJson, "data").filter { a ->
+        classroomId == null ||
+            a.str("classroomId") == classroomId ||
+            a.str("classroomName").equals(classroomName, ignoreCase = true)
+    }
+    val publishedCount = assessments.count { it.str("status").equals("PUBLISHED", ignoreCase = true) }
+    val assessmentsLabel = when {
+        assessmentsJson == null -> "Scores & grading"
+        assessments.isEmpty() -> "No tests yet"
+        publishedCount > 0 -> "${assessments.size} tests · $publishedCount published"
+        else -> "${assessments.size} scheduled"
+    }
+
     return ClassBriefing(
         subject = subject,
         attendance = attendanceLabel,
         lastLesson = lastLesson,
-        homework = homeworkLabel
+        homework = homeworkLabel,
+        timetableStatus = timetableLabel,
+        doubtsStatus = doubtsLabel,
+        assessmentsStatus = assessmentsLabel
     )
 }
 
@@ -373,4 +422,367 @@ private fun JsonObject.int(name: String): Int? {
     } catch (_: Exception) {
         null
     }
+}
+
+private fun JsonObject.dbl(name: String): Double? {
+    val value = get(name) ?: return null
+    if (value.isJsonNull || !value.isJsonPrimitive) return null
+    return try {
+        value.asDouble
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun JsonObject.bool(name: String): Boolean? {
+    val value = get(name) ?: return null
+    if (value.isJsonNull || !value.isJsonPrimitive) return null
+    return try {
+        value.asBoolean
+    } catch (_: Exception) {
+        null
+    }
+}
+
+// ── Attendance, Timetable, Assessments & Doubts payloads ────────────────────
+
+data class RemoteAttendanceClass(
+    val id: String,
+    val name: String,
+    val subject: String?,
+    val totalStudents: Int,
+    val todayMarkedCount: Int,
+    val todayPresentCount: Int
+)
+
+data class RemoteAttendanceStudent(
+    val id: String,
+    val rollNumber: String,
+    val name: String,
+    val status: String?,
+    val remarks: String?,
+    val source: String?,
+    val attendancePercentage: Int,
+    val isLowAttendance: Boolean,
+    val isApprovedLeave: Boolean
+)
+
+data class RemoteAttendanceRoster(
+    val classroomId: String,
+    val className: String,
+    val subject: String?,
+    val date: String,
+    val isPanelSynced: Boolean,
+    val isLocked: Boolean,
+    val isCorrectionApproved: Boolean,
+    val students: List<RemoteAttendanceStudent>
+)
+
+data class RemoteMarkAttendanceResult(
+    val success: Boolean,
+    val count: Int,
+    val absentCount: Int,
+    val guardianAlertCount: Int
+)
+
+data class RemoteTimetablePeriod(
+    val id: String,
+    val classroomId: String,
+    val day: String,
+    val periodNumber: Int,
+    val startTime: String,
+    val endTime: String,
+    val subject: String,
+    val className: String,
+    val roomNumber: String,
+    val teacherName: String = "",
+    val topic: String? = null,
+    val isSubstitute: Boolean = false,
+    val substituteForTeacher: String? = null
+)
+
+data class RemoteCalendarEvent(
+    val id: String,
+    val title: String,
+    val date: String,
+    val startTime: String?,
+    val endTime: String?,
+    val type: String
+)
+
+data class RemoteAssessmentSummary(
+    val id: String,
+    val classroomId: String,
+    val classroomName: String,
+    val name: String,
+    val subject: String,
+    val type: String,
+    val date: String,
+    val totalMarks: Int,
+    val status: String,
+    val publishedAt: String?,
+    val totalStudents: Int,
+    val marksEnteredCount: Int,
+    val averagePercentage: Int?
+)
+
+data class RemoteStudentMark(
+    val studentId: String,
+    val studentName: String,
+    val rollNumber: String,
+    val marksObtained: Double?,
+    val isAbsent: Boolean,
+    val remarks: String?,
+    val letterGrade: String?
+)
+
+data class RemoteAssessmentDetail(
+    val id: String,
+    val classroomId: String,
+    val classroomName: String,
+    val name: String,
+    val subject: String,
+    val type: String,
+    val date: String,
+    val totalMarks: Int,
+    val passingMarks: Int,
+    val status: String,
+    val publishedAt: String?,
+    val isEditable: Boolean,
+    val hoursRemainingToEdit: Int?,
+    val students: List<RemoteStudentMark>
+)
+
+data class RemoteDoubtThread(
+    val id: String,
+    val studentName: String,
+    val studentRoll: String,
+    val classroomName: String,
+    val subject: String,
+    val chapterTag: String,
+    val question: String,
+    val attachmentName: String?,
+    val timeAgo: String,
+    val isResolved: Boolean,
+    val isOverdue: Boolean,
+    val teacherReply: String?
+)
+
+fun parseAttendanceClasses(json: String): List<RemoteAttendanceClass> {
+    return jsonObjects(json, "classes").mapNotNull { obj ->
+        val id = obj.str("id") ?: return@mapNotNull null
+        RemoteAttendanceClass(
+            id = id,
+            name = obj.str("name") ?: "Class",
+            subject = obj.str("subject"),
+            totalStudents = obj.int("totalStudents") ?: 0,
+            todayMarkedCount = obj.int("todayMarkedCount") ?: 0,
+            todayPresentCount = obj.int("todayPresentCount") ?: 0
+        )
+    }
+}
+
+fun parseAttendanceRoster(json: String): ApiCall<RemoteAttendanceRoster> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val classroomId = root.str("classroomId") ?: return ApiCall.Err("Missing classroomId")
+        val arr = root.getAsJsonArray("students")
+        val students = arr?.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            val o = el.asJsonObject
+            val id = o.str("id") ?: return@mapNotNull null
+            val att = o.obj("attendance")
+            RemoteAttendanceStudent(
+                id = id,
+                rollNumber = o.str("rollNumber") ?: "-",
+                name = o.str("name") ?: "Student",
+                status = att?.str("status"),
+                remarks = att?.str("remarks"),
+                source = att?.str("source"),
+                attendancePercentage = o.int("attendancePercentage") ?: 100,
+                isLowAttendance = o.bool("isLowAttendance") ?: false,
+                isApprovedLeave = o.bool("isApprovedLeave") ?: false
+            )
+        } ?: emptyList()
+        ApiCall.Ok(
+            RemoteAttendanceRoster(
+                classroomId = classroomId,
+                className = root.str("className") ?: "Class",
+                subject = root.str("subject"),
+                date = root.str("date").orEmpty(),
+                isPanelSynced = root.bool("isPanelSynced") ?: false,
+                isLocked = root.bool("isLocked") ?: false,
+                isCorrectionApproved = root.bool("isCorrectionApproved") ?: false,
+                students = students
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Could not parse attendance roster")
+    }
+}
+
+fun parseMarkAttendanceResult(json: String): ApiCall<RemoteMarkAttendanceResult> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        ApiCall.Ok(
+            RemoteMarkAttendanceResult(
+                success = root.bool("success") ?: true,
+                count = root.int("count") ?: 0,
+                absentCount = root.int("absentCount") ?: 0,
+                guardianAlertCount = root.int("guardianAlertCount") ?: 0
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Invalid attendance save response")
+    }
+}
+
+fun parseTimetablePeriods(json: String): List<RemoteTimetablePeriod> {
+    return jsonObjects(json).mapNotNull { o ->
+        val id = o.str("id") ?: return@mapNotNull null
+        RemoteTimetablePeriod(
+            id = id,
+            classroomId = o.str("classroomId").orEmpty(),
+            day = o.str("day") ?: "Monday",
+            periodNumber = o.int("periodNumber") ?: 1,
+            startTime = o.str("startTime") ?: "",
+            endTime = o.str("endTime") ?: "",
+            subject = o.str("subject") ?: "Class",
+            className = o.str("className") ?: "Class",
+            roomNumber = o.str("roomNumber") ?: "—",
+            teacherName = o.str("teacherName").orEmpty(),
+            topic = o.str("topic"),
+            isSubstitute = o.bool("isSubstitute") ?: false,
+            substituteForTeacher = o.str("substituteForTeacher")
+        )
+    }
+}
+
+fun parseCalendarEvents(json: String): List<RemoteCalendarEvent> {
+    return jsonObjects(json).mapNotNull { o ->
+        val id = o.str("id") ?: return@mapNotNull null
+        RemoteCalendarEvent(
+            id = id,
+            title = o.str("title") ?: "Event",
+            date = o.str("date").orEmpty(),
+            startTime = o.str("startTime"),
+            endTime = o.str("endTime"),
+            type = o.str("type") ?: "EVENT"
+        )
+    }
+}
+
+fun parseAssessmentsList(json: String): List<RemoteAssessmentSummary> {
+    return jsonObjects(json, "data").mapNotNull { o ->
+        val id = o.str("id") ?: return@mapNotNull null
+        RemoteAssessmentSummary(
+            id = id,
+            classroomId = o.str("classroomId").orEmpty(),
+            classroomName = o.str("classroomName") ?: "Class",
+            name = o.str("name") ?: o.str("title") ?: "Assessment",
+            subject = o.str("subject") ?: "General",
+            type = o.str("type") ?: "UNIT_TEST",
+            date = o.str("date").orEmpty(),
+            totalMarks = o.int("totalMarks") ?: 50,
+            status = o.str("status") ?: "SCHEDULED",
+            publishedAt = o.str("publishedAt"),
+            totalStudents = o.int("totalStudents") ?: 0,
+            marksEnteredCount = o.int("marksEnteredCount") ?: 0,
+            averagePercentage = o.int("averagePercentage")
+        )
+    }
+}
+
+fun parseAssessmentDetail(json: String): ApiCall<RemoteAssessmentDetail> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val data = root.obj("data") ?: root
+        val id = data.str("id") ?: return ApiCall.Err("Missing assessment id")
+        val totalMarks = data.int("totalMarks") ?: 50
+        val students = data.getAsJsonArray("students")?.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            val s = el.asJsonObject
+            val sid = s.str("studentId") ?: return@mapNotNull null
+            RemoteStudentMark(
+                studentId = sid,
+                studentName = s.str("studentName") ?: "Student",
+                rollNumber = s.str("rollNumber") ?: "-",
+                marksObtained = s.dbl("marksObtained"),
+                isAbsent = s.bool("isAbsent") ?: false,
+                remarks = s.str("remarks"),
+                letterGrade = s.str("letterGrade")
+            )
+        } ?: emptyList()
+        ApiCall.Ok(
+            RemoteAssessmentDetail(
+                id = id,
+                classroomId = data.str("classroomId").orEmpty(),
+                classroomName = data.str("classroomName") ?: "Class",
+                name = data.str("name") ?: data.str("title") ?: "Assessment",
+                subject = data.str("subject") ?: "General",
+                type = data.str("type") ?: "UNIT_TEST",
+                date = data.str("date").orEmpty(),
+                totalMarks = totalMarks,
+                passingMarks = data.int("passingMarks") ?: (totalMarks * 40 / 100),
+                status = data.str("status") ?: "SCHEDULED",
+                publishedAt = data.str("publishedAt"),
+                isEditable = data.bool("isEditable") ?: true,
+                hoursRemainingToEdit = data.int("hoursRemainingToEdit"),
+                students = students
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Could not parse assessment details")
+    }
+}
+
+fun parseDoubtsList(json: String): List<RemoteDoubtThread> {
+    return jsonObjects(json, "data").mapNotNull { o ->
+        parseSingleDoubtObject(o)
+    }
+}
+
+fun parseDoubtMutation(json: String): ApiCall<RemoteDoubtThread> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val target = root.obj("doubt") ?: root.obj("data") ?: root
+        val parsed = parseSingleDoubtObject(target)
+            ?: return ApiCall.Err("Malformed doubt thread response")
+        ApiCall.Ok(parsed)
+    } catch (_: Exception) {
+        ApiCall.Err("Could not parse doubt response")
+    }
+}
+
+private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
+    val id = o.str("id") ?: return null
+    val messages = o.getAsJsonArray("messages")
+    val teacherReply = messages
+        ?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
+        ?.lastOrNull { m ->
+            m.str("senderRole").equals("teacher", ignoreCase = true) ||
+                m.str("senderRole").equals("TEACHER", ignoreCase = true)
+        }
+        ?.str("text")
+    val attachments = o.getAsJsonArray("attachments")
+    val attachmentName = attachments
+        ?.firstOrNull()
+        ?.takeIf { it.isJsonObject }
+        ?.asJsonObject
+        ?.let { it.str("name") ?: it.str("url") }
+    val status = o.str("status") ?: "OPEN"
+    return RemoteDoubtThread(
+        id = id,
+        studentName = o.str("studentName") ?: "Student",
+        studentRoll = o.str("studentRoll").orEmpty(),
+        classroomName = o.str("classroomName").orEmpty(),
+        subject = o.str("subject") ?: "General",
+        chapterTag = o.str("chapterTag") ?: o.str("topic") ?: "General",
+        question = o.str("question").orEmpty(),
+        attachmentName = attachmentName,
+        timeAgo = o.str("timeAgo") ?: o.str("createdAt").orEmpty(),
+        isResolved = status.equals("RESOLVED", ignoreCase = true),
+        isOverdue = o.bool("isOverdue") ?: false,
+        teacherReply = teacherReply
+    )
 }

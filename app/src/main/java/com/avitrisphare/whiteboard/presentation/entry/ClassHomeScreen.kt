@@ -422,6 +422,8 @@ fun ClassHomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val attMarked = briefing.attendance.contains("Marked", ignoreCase = true) ||
+                    briefing.attendance.contains("present", ignoreCase = true)
                 ActionTile(
                     icon = Icons.Default.FactCheck,
                     iconColor = Color(0xFFEA580C),
@@ -430,8 +432,8 @@ fun ClassHomeScreen(
                     title = stringResource(R.string.mark_attendance),
                     subtitle = stringResource(R.string.action_attendance_sub),
                     statusText = briefing.attendance.ifBlank { stringResource(R.string.status_not_marked) },
-                    statusBg = if (briefing.attendance.contains("Marked", ignoreCase = true)) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
-                    statusTextColor = if (briefing.attendance.contains("Marked", ignoreCase = true)) Color(0xFF15803D) else Color(0xFFB45309),
+                    statusBg = if (attMarked) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
+                    statusTextColor = if (attMarked) Color(0xFF15803D) else Color(0xFFB45309),
                     onClick = onOpenAttendance,
                     modifier = Modifier.weight(1f)
                 )
@@ -443,7 +445,7 @@ fun ClassHomeScreen(
                     containerBorder = Color(0xFFEDE9FE),
                     title = stringResource(R.string.weekly_timetable),
                     subtitle = stringResource(R.string.action_timetable_sub),
-                    statusText = stringResource(R.string.status_class_schedule),
+                    statusText = briefing.timetableStatus.ifBlank { stringResource(R.string.status_class_schedule) },
                     statusBg = Color(0xFFF5F3FF),
                     statusTextColor = Color(0xFF7C3AED),
                     onClick = onOpenTimetable,
@@ -476,7 +478,7 @@ fun ClassHomeScreen(
                     containerBorder = Color(0xFFE0F2FE),
                     title = stringResource(R.string.student_doubts),
                     subtitle = stringResource(R.string.action_doubts_sub),
-                    statusText = stringResource(R.string.status_class_queries),
+                    statusText = briefing.doubtsStatus.ifBlank { stringResource(R.string.status_class_queries) },
                     statusBg = Color(0xFFF0F9FF),
                     statusTextColor = Color(0xFF0284C7),
                     onClick = onOpenDoubts,
@@ -529,6 +531,22 @@ fun ClassHomeScreen(
                         fontSize = 13.sp
                     )
                 }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFFF7ED))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = briefing.assessmentsStatus,
+                        color = Color(0xFFEA580C),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(Modifier.width(8.dp))
 
                 Icon(
                     imageVector = Icons.Default.ChevronRight,

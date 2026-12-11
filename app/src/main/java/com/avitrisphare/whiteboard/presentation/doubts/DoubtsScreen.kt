@@ -27,14 +27,18 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
@@ -79,6 +85,7 @@ fun DoubtsScreen(
     schoolName: String,
     classroomName: String,
     subject: String,
+    panelApi: PanelApi? = null,
     onBack: () -> Unit,
     onSolveOnWhiteboard: (title: String, question: String) -> Unit
 ) {
@@ -91,62 +98,50 @@ fun DoubtsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("ALL") }
 
-    val doubts = remember {
-        mutableStateListOf(
-            StudentDoubt(
-                id = "doubt-1",
-                studentName = "Aarav Sharma",
-                studentRoll = "10A-01",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                chapterTag = "Chapter 9: Laws of Motion",
-                question = "Sir, in problem 4 from page 128, when two masses are connected by a light inextensible string over a frictionless pulley, why is the tension considered constant throughout? Attached my calculation photo.",
-                hasAttachment = true,
-                attachmentName = "pulley_calculation_steps.jpg",
-                timeAgo = "2h ago",
-                isResolved = false,
-                isOverdue = false
-            ),
-            StudentDoubt(
-                id = "doubt-2",
-                studentName = "Priya Patel",
-                studentRoll = "10A-18",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                chapterTag = "Chapter 10: Light & Reflection",
-                question = "How do we determine if the image formed by a concave mirror is virtual vs real when object is positioned between Focus (F) and Pole (P)? Does magnification formula sign convention change?",
-                hasAttachment = false,
-                timeAgo = "5h ago",
-                isResolved = false,
-                isOverdue = false
-            ),
-            StudentDoubt(
-                id = "doubt-3",
-                studentName = "Dev Patel",
-                studentRoll = "10A-03",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                chapterTag = "Chapter 12: Electricity",
-                question = "In parallel circuits, why does total resistance decrease as more resistors are added? Can we solve an example with 3 parallel resistors on the whiteboard?",
-                hasAttachment = false,
-                timeAgo = "1d ago",
-                isResolved = true,
-                teacherReply = "Because each parallel branch offers an independent path for current! Total conductance G = 1/R1 + 1/R2 + 1/R3 increases, so overall resistance drops."
-            ),
-            StudentDoubt(
-                id = "doubt-4",
-                studentName = "Rhea Sengupta",
-                studentRoll = "10A-12",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                chapterTag = "Chapter 13: Magnetic Effects",
-                question = "Could you please explain Fleming's Left-Hand Rule vs Right-Hand Rule again? I am confusing motor effect with generator induction during practice questions.",
-                hasAttachment = true,
-                attachmentName = "hand_rule_diagram_notes.png",
-                timeAgo = "2d ago",
-                isResolved = false,
-                isOverdue = true
-            )
-        )
+    val doubts = remember { mutableStateListOf<StudentDoubt>() }
+    var selectedDoubtId by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(panelApi != null) }
+    var isSubmittingReply by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(teacher.accessToken, reloadNonce) {
+        if (panelApi == null) {
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        loadError = null
+        when (val res = panelApi.loadDoubts(teacher.accessToken)) {
+            is ApiCall.Ok -> {
+                doubts.clear()
+                doubts.addAll(
+                    res.value.map { d ->
+                        StudentDoubt(
+                            id = d.id,
+                            studentName = d.studentName,
+                            studentRoll = d.studentRoll.ifBlank { "-" },
+                            classroomName = d.classroomName.ifBlank { classroomName },
+                            chapterTag = d.chapterTag,
+                            question = d.question,
+                            hasAttachment = !d.attachmentName.isNullOrBlank(),
+                            attachmentName = d.attachmentName,
+                            timeAgo = d.timeAgo.take(10),
+                            isResolved = d.isResolved,
+                            isOverdue = d.isOverdue,
+                            teacherReply = d.teacherReply
+                        )
+                    }
+                )
+                if (selectedDoubtId == null || doubts.none { it.id == selectedDoubtId }) {
+                    selectedDoubtId = doubts.firstOrNull()?.id
+                }
+            }
+            is ApiCall.Err -> loadError = res.message
+        }
+        isLoading = false
     }
 
-    var selectedDoubtId by remember { mutableStateOf(doubts.firstOrNull()?.id) }
     val currentDoubt = remember(selectedDoubtId, doubts.toList()) { doubts.find { it.id == selectedDoubtId } }
     var replyText by remember { mutableStateOf("") }
 
@@ -251,6 +246,24 @@ fun DoubtsScreen(
                     }
 
                     // Doubts List
+                    if (isLoading) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color(0xFF0284C7))
+                        }
+                    } else if (loadError != null && doubts.isEmpty()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(loadError!!, color = Color(0xFFDC2626), fontSize = 12.sp)
+                                TextButton(onClick = { reloadNonce++ }) {
+                                    Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                }
+                            }
+                        }
+                    } else if (filteredDoubts.isEmpty()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("No student doubts found.", color = Color(0xFF64748B), fontSize = 13.sp)
+                        }
+                    } else {
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
@@ -327,6 +340,7 @@ fun DoubtsScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
 
@@ -547,19 +561,32 @@ fun DoubtsScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
                                             .background(Color(0xFF2563EB))
-                                            .clickable {
-                                                if (replyText.isNotBlank()) {
+                                            .clickable(enabled = !isSubmittingReply) {
+                                                val text = replyText.trim()
+                                                if (text.isBlank()) return@clickable
+                                                if (panelApi == null) {
                                                     val idx = doubts.indexOfFirst { it.id == currentDoubt.id }
                                                     if (idx != -1) {
-                                                        doubts[idx] = doubts[idx].copy(
-                                                            teacherReply = replyText.trim(),
-                                                            isResolved = true
-                                                        )
+                                                        doubts[idx] = doubts[idx].copy(teacherReply = text, isResolved = true)
                                                     }
                                                     replyText = ""
-                                                    scope.launch {
-                                                        snackbar.showSnackbar("Doubt answered and synced with ${currentDoubt.studentName}!")
+                                                    return@clickable
+                                                }
+                                                isSubmittingReply = true
+                                                scope.launch {
+                                                    when (val res = panelApi.replyToDoubt(teacher.accessToken, currentDoubt.id, text)) {
+                                                        is ApiCall.Ok -> {
+                                                            panelApi.resolveDoubt(teacher.accessToken, currentDoubt.id)
+                                                            val idx = doubts.indexOfFirst { it.id == currentDoubt.id }
+                                                            if (idx != -1) {
+                                                                doubts[idx] = doubts[idx].copy(teacherReply = text, isResolved = true)
+                                                            }
+                                                            replyText = ""
+                                                            snackbar.showSnackbar("Doubt answered & synced with Teacher & Student apps!")
+                                                        }
+                                                        is ApiCall.Err -> snackbar.showSnackbar(res.message)
                                                     }
+                                                    isSubmittingReply = false
                                                 }
                                             }
                                             .padding(horizontal = 16.dp, vertical = 8.dp),

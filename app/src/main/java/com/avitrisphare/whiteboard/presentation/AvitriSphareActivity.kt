@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -521,6 +522,7 @@ class AvitriSphareActivity : ComponentActivity() {
                             )
                         }
                     } else Box(modifier = Modifier.fillMaxSize()) {
+                        var briefingRefreshNonce by remember { mutableIntStateOf(0) }
                         NavHost(
                             navController = navController,
                             startDestination = destination
@@ -673,7 +675,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                 val boardTitle = listOf(classroomName, subject)
                                     .filter { it.isNotBlank() }
                                     .joinToString(" ")
-                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName) {
+                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName, briefingRefreshNonce) {
                                     briefing = panelApi.loadClassBriefing(
                                         signedIn.accessToken,
                                         classroomId,
@@ -759,7 +761,13 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    classroomId = classroomId,
+                                    panelLicenseKey = activeLicenseKey,
+                                    onBack = {
+                                        briefingRefreshNonce++
+                                        navController.popBackStack()
+                                    }
                                 )
                             }
                         }
@@ -773,7 +781,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() },
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshNonce++
+                                        navController.popBackStack()
+                                    },
                                     onLaunchClassBoard = { clsName, subName ->
                                         val targetTitle = listOf(clsName, subName).filter { it.isNotBlank() }.joinToString(" ")
                                         CoroutineScope(Dispatchers.Main).launch {
@@ -812,7 +824,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() },
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshNonce++
+                                        navController.popBackStack()
+                                    },
                                     onSolveOnWhiteboard = { chapter, _ ->
                                         val boardName = "$classroomName Doubt: $chapter"
                                         CoroutineScope(Dispatchers.Main).launch {
@@ -837,7 +853,12 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    classroomId = classroomId,
+                                    onBack = {
+                                        briefingRefreshNonce++
+                                        navController.popBackStack()
+                                    }
                                 )
                             }
                         }

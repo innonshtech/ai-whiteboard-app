@@ -25,11 +25,16 @@ import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,9 +47,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +89,7 @@ fun TimetableScreen(
     schoolName: String,
     classroomName: String,
     subject: String,
+    panelApi: PanelApi? = null,
     onBack: () -> Unit,
     onLaunchClassBoard: (className: String, subject: String) -> Unit
 ) {
@@ -87,56 +97,87 @@ fun TimetableScreen(
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
     }
     val currentDayName = remember {
-        SimpleDateFormat("EEEE", Locale.getDefault()).format(Date())
+        SimpleDateFormat("EEEE", Locale.ENGLISH).format(Date())
     }
 
+    val daysOfWeek = remember {
+        listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+    }
     var selectedView by remember { mutableStateOf("TODAY") }
     var selectedDayTab by remember {
-        mutableStateOf(if (currentDayName in listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")) currentDayName else "Monday")
+        mutableStateOf(daysOfWeek.firstOrNull { it.equals(currentDayName, ignoreCase = true) } ?: "Monday")
     }
 
-    val daysOfWeek = remember { listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday") }
+    val allPeriods = remember { mutableStateListOf<TimetablePeriod>() }
+    val upcomingEvents = remember { mutableStateListOf<AcademicEvent>() }
+    var isLoading by remember { mutableStateOf(panelApi != null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
 
-    val allPeriods = remember {
-        listOf(
-            TimetablePeriod("p-mon-1", "Monday", 1, "08:30 AM", "09:15 AM", "Physics Theory", "Class 10-A", "Room 204"),
-            TimetablePeriod("p-mon-2", "Monday", 2, "09:20 AM", "10:05 AM", "Physics Lab", "Class 10-A", "Physics Lab 1"),
-            TimetablePeriod("p-mon-3", "Monday", 3, "10:20 AM", "11:05 AM", "General Science", "Class 8-B", "Room 108", isSubstitute = true, substituteNotes = "Covering for Mr. R. Sharma"),
-            TimetablePeriod("p-mon-4", "Monday", 4, "11:10 AM", "11:55 AM", "Physics Problem Solving", "Class 10-B", "Room 206"),
-            TimetablePeriod("p-mon-5", "Monday", 5, "12:40 PM", "01:25 PM", "Practical Demonstration", "Class 9-A", "Room 102"),
-
-            TimetablePeriod("p-tue-1", "Tuesday", 1, "08:30 AM", "09:15 AM", "Physics", "Class 10-B", "Room 206"),
-            TimetablePeriod("p-tue-2", "Tuesday", 2, "09:20 AM", "10:05 AM", "Physics", "Class 9-A", "Room 102"),
-            TimetablePeriod("p-tue-3", "Tuesday", 3, "10:20 AM", "11:05 AM", "Science Olympiad Prep", "Class 10-A", "AV Room 2"),
-            TimetablePeriod("p-tue-4", "Tuesday", 4, "11:10 AM", "11:55 AM", "Physics Lab", "Class 10-B", "Physics Lab 1"),
-
-            TimetablePeriod("p-wed-1", "Wednesday", 1, "08:30 AM", "09:15 AM", "Physics Theory", "Class 10-A", "Room 204"),
-            TimetablePeriod("p-wed-2", "Wednesday", 2, "09:20 AM", "10:05 AM", "Electricity & Magnetism", "Class 10-A", "Room 204"),
-            TimetablePeriod("p-wed-3", "Wednesday", 3, "10:20 AM", "11:05 AM", "Foundation Physics", "Class 9-B", "Room 105"),
-            TimetablePeriod("p-wed-4", "Wednesday", 4, "11:10 AM", "11:55 AM", "Remedial Coaching", "Class 10-B", "Room 206"),
-
-            TimetablePeriod("p-thu-1", "Thursday", 1, "08:30 AM", "09:15 AM", "Physics Theory", "Class 10-A", "Room 204", isCurrent = true),
-            TimetablePeriod("p-thu-2", "Thursday", 2, "09:20 AM", "10:05 AM", "Physics", "Class 10-B", "Room 206"),
-            TimetablePeriod("p-thu-3", "Thursday", 3, "10:20 AM", "11:05 AM", "Science Olympiad Guidance", "Class 10-A", "AV Room 2"),
-            TimetablePeriod("p-thu-4", "Thursday", 4, "11:10 AM", "11:55 AM", "Chemistry Practical", "Class 9-A", "Chemistry Lab", isSubstitute = true, substituteNotes = "Acid and Base titration demo"),
-
-            TimetablePeriod("p-fri-1", "Friday", 1, "08:30 AM", "09:15 AM", "Physics Weekly Revision", "Class 10-A", "Room 204"),
-            TimetablePeriod("p-fri-2", "Friday", 2, "09:20 AM", "10:05 AM", "Physics Weekly Revision", "Class 10-B", "Room 206"),
-            TimetablePeriod("p-fri-3", "Friday", 3, "10:20 AM", "11:05 AM", "Conceptual Test", "Class 9-A", "Room 102"),
-            TimetablePeriod("p-fri-4", "Friday", 4, "11:10 AM", "11:55 AM", "Interactive Simulations", "Class 10-A", "Physics Lab 1")
-        )
+    LaunchedEffect(teacher.accessToken, reloadNonce) {
+        if (panelApi == null) {
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        loadError = null
+        coroutineScope {
+            val ttDeferred = async { panelApi.loadTeacherTimetable(teacher.accessToken) }
+            val evDeferred = async { panelApi.loadCalendarEvents(teacher.accessToken) }
+            when (val tt = ttDeferred.await()) {
+                is ApiCall.Ok -> {
+                    allPeriods.clear()
+                    allPeriods.addAll(
+                        tt.value.map { p ->
+                            TimetablePeriod(
+                                id = p.id,
+                                day = p.day,
+                                periodNumber = p.periodNumber,
+                                startTime = p.startTime,
+                                endTime = p.endTime,
+                                subject = p.subject,
+                                className = p.className,
+                                roomNumber = p.roomNumber,
+                                isSubstitute = p.isSubstitute,
+                                substituteNotes = p.substituteForTeacher ?: p.topic
+                            )
+                        }
+                    )
+                }
+                is ApiCall.Err -> loadError = tt.message
+            }
+            when (val ev = evDeferred.await()) {
+                is ApiCall.Ok -> {
+                    upcomingEvents.clear()
+                    upcomingEvents.addAll(
+                        ev.value.take(6).map { e ->
+                            val c = when (e.type.uppercase()) {
+                                "EXAM", "PRACTICAL" -> Color(0xFFEA580C)
+                                "PTM" -> Color(0xFF7C3AED)
+                                "HOLIDAY" -> Color(0xFF059669)
+                                else -> Color(0xFF2563EB)
+                            }
+                            AcademicEvent(
+                                id = e.id,
+                                title = e.title,
+                                date = e.date.take(10),
+                                time = listOfNotNull(e.startTime, e.endTime).filter { it.isNotBlank() }.joinToString(" - ").ifBlank { e.type },
+                                type = e.type,
+                                color = c
+                            )
+                        }
+                    )
+                }
+                is ApiCall.Err -> Unit
+            }
+        }
+        isLoading = false
     }
 
-    val upcomingEvents = remember {
-        listOf(
-            AcademicEvent("ev-1", "Parent-Teacher Meeting (PTM)", "Saturday, 31 Oct", "09:00 AM - 01:00 PM", "PTM", Color(0xFF7C3AED)),
-            AcademicEvent("ev-2", "Physics Lab Practical Assessment", "Tuesday, 3 Nov", "10:00 AM - 12:00 PM", "EXAM", Color(0xFFEA580C)),
-            AcademicEvent("ev-3", "Faculty Curriculum Review", "Friday, 6 Nov", "03:00 PM - 04:00 PM", "MEETING", Color(0xFF2563EB))
-        )
-    }
-
-    val dayPeriods = remember(selectedDayTab, allPeriods) {
-        allPeriods.filter { it.day.equals(selectedDayTab, ignoreCase = true) }
+    val dayPeriods = remember(selectedDayTab, allPeriods.toList()) {
+        allPeriods
+            .filter { it.day.equals(selectedDayTab, ignoreCase = true) }
+            .sortedBy { it.periodNumber }
     }
 
     Box(
@@ -256,7 +297,7 @@ fun TimetableScreen(
                 } else {
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "5-Day Master Matrix · All Teaching Periods",
+                        text = "6-Day Master Matrix · Synced with School Admin",
                         color = Color(0xFF64748B),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -265,7 +306,25 @@ fun TimetableScreen(
             }
 
             // 3. MAIN CONTENT
-            if (selectedView == "TODAY") {
+            if (isLoading) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = Color(0xFF7C3AED))
+                        Spacer(Modifier.height(10.dp))
+                        Text("Loading weekly timetable from school server…", color = Color(0xFF64748B), fontSize = 13.sp)
+                    }
+                }
+            } else if (loadError != null && allPeriods.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(loadError!!, color = Color(0xFFDC2626), fontSize = 13.sp)
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = { reloadNonce++ }) {
+                            Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                        }
+                    }
+                }
+            } else if (selectedView == "TODAY") {
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -279,13 +338,31 @@ fun TimetableScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        dayPeriods.forEach { period ->
-                            DailyPeriodCard(
-                                period = period,
-                                onLaunchBoard = {
-                                    onLaunchClassBoard(period.className, period.subject)
-                                }
-                            )
+                        if (dayPeriods.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(14.dp))
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No periods scheduled for $selectedDayTab. School Admin can publish timetable periods here.",
+                                    color = Color(0xFF64748B),
+                                    fontSize = 13.sp
+                                )
+                            }
+                        } else {
+                            dayPeriods.forEach { period ->
+                                DailyPeriodCard(
+                                    period = period,
+                                    onLaunchBoard = {
+                                        onLaunchClassBoard(period.className, period.subject)
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -408,8 +485,8 @@ fun TimetableScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     daysOfWeek.forEach { day ->
-                        val gridPeriods = remember(day, allPeriods) {
-                            allPeriods.filter { it.day.equals(day, ignoreCase = true) }
+                        val gridPeriods = remember(day, allPeriods.toList()) {
+                            allPeriods.filter { it.day.equals(day, ignoreCase = true) }.sortedBy { it.periodNumber }
                         }
                         val isToday = currentDayName.equals(day, ignoreCase = true)
 
