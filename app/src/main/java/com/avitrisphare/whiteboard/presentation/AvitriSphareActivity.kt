@@ -879,7 +879,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() },
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    },
                                     onLaunchClassBoard = { clsName, subName ->
                                         val targetTitle = listOf(clsName, subName).filter { it.isNotBlank() }.joinToString(" ")
                                         CoroutineScope(Dispatchers.Main).launch {
@@ -918,7 +922,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() },
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    },
                                     onSolveOnWhiteboard = { chapter, _ ->
                                         val boardName = "$classroomName Doubt: $chapter"
                                         CoroutineScope(Dispatchers.Main).launch {
@@ -943,7 +951,12 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    classroomId = classroomId,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    }
                                 )
                             }
                         }

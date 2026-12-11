@@ -26,6 +26,7 @@ android {
 
         // Default to deployed EC2 API. Can be overridden in bloom/local.properties via api.base.url.
         def apiBaseUrl = "http://13.203.229.124:3000"
+        // def apiBaseUrl = "http://192.168.1.14:3000"
         def localPropsFile = rootProject.file("local.properties")
         if (localPropsFile.exists()) {
             def localProps = new Properties()
@@ -64,7 +65,8 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField "boolean", "DEMO_MODE", "true"
+            // buildConfigField "boolean", "DEMO_MODE", "true"
+            buildConfigField "boolean", "DEMO_MODE", "false"
         }
         release {
             signingConfig signingConfigs.debug

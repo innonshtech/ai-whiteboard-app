@@ -410,7 +410,7 @@ fun ClassHomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 val isAttendanceMarked = briefing.attendance.contains("present", ignoreCase = true) ||
-                    briefing.attendance.equals("Marked", ignoreCase = true)
+                    briefing.attendance.contains("Marked", ignoreCase = true)
                 ActionTile(
                     icon = Icons.Default.FactCheck,
                     iconColor = Color(0xFFEA580C),
@@ -432,7 +432,7 @@ fun ClassHomeScreen(
                     containerBorder = Color(0xFFEDE9FE),
                     title = stringResource(R.string.weekly_timetable),
                     subtitle = stringResource(R.string.action_timetable_sub),
-                    statusText = stringResource(R.string.status_class_schedule),
+                    statusText = briefing.timetableStatus.ifBlank { stringResource(R.string.status_class_schedule) },
                     statusBg = Color(0xFFF5F3FF),
                     statusTextColor = Color(0xFF7C3AED),
                     onClick = onOpenTimetable,
@@ -465,7 +465,7 @@ fun ClassHomeScreen(
                     containerBorder = Color(0xFFE0F2FE),
                     title = stringResource(R.string.student_doubts),
                     subtitle = stringResource(R.string.action_doubts_sub),
-                    statusText = stringResource(R.string.status_class_queries),
+                    statusText = briefing.doubtsStatus.ifBlank { stringResource(R.string.status_class_queries) },
                     statusBg = Color(0xFFF0F9FF),
                     statusTextColor = Color(0xFF0284C7),
                     onClick = onOpenDoubts,
@@ -518,6 +518,22 @@ fun ClassHomeScreen(
                         fontSize = 13.sp
                     )
                 }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFFF7ED))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = briefing.assessmentsStatus,
+                        color = Color(0xFFEA580C),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(Modifier.width(8.dp))
 
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
