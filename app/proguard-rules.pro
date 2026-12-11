@@ -30,6 +30,16 @@
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlin.**
 
+# LiveKit / WebRTC
+-keep class io.livekit.** { *; }
+-keep class livekit.org.webrtc.** { *; }
+-keep class org.webrtc.** { *; }
+-keep class com.twilio.audioswitch.** { *; }
+-dontwarn io.livekit.**
+-dontwarn livekit.org.webrtc.**
+-dontwarn org.webrtc.**
+-dontwarn com.twilio.audioswitch.**
+
 # OkHttp & Okio
 -dontwarn okhttp3.**
 -dontwarn okio.**

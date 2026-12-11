@@ -28,10 +28,13 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -50,15 +53,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.PanelAttendanceRecordInput
+import com.avitrisphare.whiteboard.data.remote.PanelAttendanceStatus
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
@@ -81,7 +88,8 @@ data class AttendanceStudent(
     val name: String,
     val presence: StudentPresence,
     val remarks: String? = null,
-    val isApprovedLeave: Boolean = false
+    val isApprovedLeave: Boolean = false,
+    val attendancePercentage: Int = 100
 )
 
 @Composable
@@ -89,33 +97,32 @@ fun AttendanceScreen(
     teacher: PanelTeacher,
     schoolName: String,
     classroomName: String,
+    classroomId: String?,
+    licenseKey: String?,
     subject: String,
-    panelApi: PanelApi? = null,
-    classroomId: String? = null,
-    panelLicenseKey: String? = null,
+    panelApi: PanelApi,
     onBack: () -> Unit,
     onAttendanceSubmitted: (presentCount: Int, totalCount: Int) -> Unit = { _, _ -> }
 ) {
     val todayDate = remember {
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
     }
-    val todayApiDate = remember {
+    val todayIso = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     val roster = remember { mutableStateListOf<AttendanceStudent>() }
+
+    var isLoading by remember { mutableStateOf(true) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     var resolvedClassroomId by remember { mutableStateOf(classroomId) }
-    var resolvedClassName by remember { mutableStateOf(classroomName) }
+    var resolvedClassroomName by remember { mutableStateOf(classroomName) }
     var resolvedSubject by remember { mutableStateOf(subject) }
-    var isLoading by remember { mutableStateOf(panelApi != null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var reloadNonce by remember { mutableIntStateOf(0) }
-    var isSaving by remember { mutableStateOf(false) }
     var isLocked by remember { mutableStateOf(false) }
-    var showCorrectionDialog by remember { mutableStateOf(false) }
-    var correctionReason by remember { mutableStateOf("") }
+    var reloadTick by remember { mutableIntStateOf(0) }
 
     var searchQuery by remember { mutableStateOf("") }
     var filterPresence by remember { mutableStateOf<StudentPresence?>(null) }
@@ -123,49 +130,76 @@ fun AttendanceScreen(
     var remarksText by remember { mutableStateOf("") }
     var hasChanges by remember { mutableStateOf(false) }
 
-    LaunchedEffect(teacher.accessToken, classroomId, classroomName, reloadNonce) {
-        if (panelApi == null) {
+    LaunchedEffect(teacher.accessToken, classroomId, classroomName, reloadTick) {
+        isLoading = true
+        errorMessage = null
+
+        var targetClassId = classroomId?.takeIf { it.isNotBlank() }
+        if (targetClassId == null) {
+            when (val classesRes = panelApi.getAttendanceClasses(teacher.accessToken)) {
+                is ApiCall.Ok -> {
+                    val matched = classesRes.value.firstOrNull {
+                        it.name.equals(classroomName, ignoreCase = true)
+                    } ?: classesRes.value.firstOrNull()
+                    targetClassId = matched?.id
+                }
+                is ApiCall.Err -> {
+                    roster.clear()
+                    errorMessage = classesRes.message
+                    isLoading = false
+                    return@LaunchedEffect
+                }
+            }
+        }
+
+        if (targetClassId.isNullOrBlank()) {
+            roster.clear()
+            resolvedClassroomId = null
+            hasChanges = false
             isLoading = false
             return@LaunchedEffect
         }
-        isLoading = true
-        loadError = null
-        when (val res = panelApi.loadAttendanceRoster(
-            accessToken = teacher.accessToken,
-            classroomId = classroomId,
-            classroomName = classroomName,
-            date = todayApiDate,
-            panelLicenseKey = panelLicenseKey
-        )) {
+
+        when (
+            val rosterRes = panelApi.getClassAttendanceRoster(
+                accessToken = teacher.accessToken,
+                classroomId = targetClassId,
+                date = todayIso,
+                licenseKey = licenseKey
+            )
+        ) {
             is ApiCall.Ok -> {
-                val r = res.value
-                resolvedClassroomId = r.classroomId
-                resolvedClassName = r.className.ifBlank { classroomName }
-                if (!r.subject.isNullOrBlank()) resolvedSubject = r.subject
-                isLocked = r.isLocked
+                val data = rosterRes.value
+                resolvedClassroomId = data.classroomId
+                resolvedClassroomName = data.className.ifBlank { classroomName }
+                resolvedSubject = data.subject?.takeIf { it.isNotBlank() } ?: subject
+                isLocked = data.isLocked
                 roster.clear()
                 roster.addAll(
-                    r.students.map { s ->
-                        val p = when (s.status?.uppercase()) {
-                            "ABSENT" -> StudentPresence.ABSENT
-                            "LATE" -> StudentPresence.LATE
-                            "LEAVE" -> StudentPresence.LEAVE
-                            else -> StudentPresence.PRESENT
+                    data.students.map { s ->
+                        val presence = when (s.status) {
+                            PanelAttendanceStatus.PRESENT -> StudentPresence.PRESENT
+                            PanelAttendanceStatus.ABSENT -> StudentPresence.ABSENT
+                            PanelAttendanceStatus.LATE -> StudentPresence.LATE
+                            PanelAttendanceStatus.LEAVE -> StudentPresence.LEAVE
                         }
                         AttendanceStudent(
                             id = s.id,
                             rollNumber = s.rollNumber,
                             name = s.name,
-                            presence = p,
+                            presence = presence,
                             remarks = s.remarks,
-                            isApprovedLeave = s.isApprovedLeave
+                            isApprovedLeave = s.isApprovedLeave,
+                            attendancePercentage = s.attendancePercentage
                         )
                     }
                 )
-                hasChanges = false
+                hasChanges = data.students.isNotEmpty() && data.students.any { !it.isMarkedOnServer && !it.isApprovedLeave }
             }
             is ApiCall.Err -> {
-                loadError = res.message
+                roster.clear()
+                errorMessage = rosterRes.message
+                hasChanges = false
             }
         }
         isLoading = false
@@ -175,8 +209,7 @@ fun AttendanceScreen(
     val presentCount = roster.count { it.presence == StudentPresence.PRESENT }
     val absentCount = roster.count { it.presence == StudentPresence.ABSENT }
     val lateCount = roster.count { it.presence == StudentPresence.LATE }
-    val leaveCount = roster.count { it.presence == StudentPresence.LEAVE }
-    val attendancePct = if (totalCount > 0) ((presentCount + leaveCount + lateCount * 0.5) / totalCount * 100).toInt() else 0
+    val attendancePct = if (totalCount > 0) ((presentCount + lateCount * 0.5) / totalCount * 100).toInt() else 0
 
     val filteredList = remember(roster.toList(), searchQuery, filterPresence) {
         roster.filter { s ->
@@ -202,12 +235,37 @@ fun AttendanceScreen(
             // 1. TOP HEADER (Zero hardware shadows for 60fps)
             IFPScreenHeader(
                 title = "Mark Attendance",
-                subtitle = "Period 1 · $todayDate",
+                subtitle = "Today · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
                 schoolName = schoolName,
-                classroomName = resolvedClassName.ifBlank { "Class" },
-                subject = resolvedSubject.ifBlank { "Class" }
+                classroomName = resolvedClassroomName.ifBlank { "Classroom" },
+                subject = resolvedSubject.ifBlank { "Class" },
+                actions = {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFFF1F5F9))
+                            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
+                            .clickable(enabled = !isLoading && !isSubmitting) { reloadTick++ }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh",
+                            tint = Color(0xFF334155),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Refresh",
+                            color = Color(0xFF334155),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
             )
 
             // 2. METRICS ROW
@@ -357,9 +415,11 @@ fun AttendanceScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFDCFCE7))
                         .border(1.dp, Color(0xFFBBF7D0), RoundedCornerShape(8.dp))
-                        .clickable {
+                        .clickable(enabled = !isLoading && !isLocked && roster.isNotEmpty()) {
                             roster.indices.forEach { i ->
-                                roster[i] = roster[i].copy(presence = StudentPresence.PRESENT)
+                                if (!roster[i].isApprovedLeave) {
+                                    roster[i] = roster[i].copy(presence = StudentPresence.PRESENT)
+                                }
                             }
                             hasChanges = true
                         }
@@ -386,9 +446,11 @@ fun AttendanceScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFF1F5F9))
                         .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))
-                        .clickable {
+                        .clickable(enabled = !isLoading && !isLocked && roster.isNotEmpty()) {
                             roster.indices.forEach { i ->
-                                roster[i] = roster[i].copy(presence = StudentPresence.ABSENT)
+                                if (!roster[i].isApprovedLeave) {
+                                    roster[i] = roster[i].copy(presence = StudentPresence.ABSENT)
+                                }
                             }
                             hasChanges = true
                         }
@@ -404,72 +466,156 @@ fun AttendanceScreen(
                 }
             }
 
-            // 4. ROSTER GRID (2 Columns for wide IFP screens)
-            if (isLoading) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color(0xFFEA580C))
-                        Spacer(Modifier.height(10.dp))
-                        Text("Loading class roster from school server…", color = Color(0xFF64748B), fontSize = 13.sp)
-                    }
-                }
-            } else if (loadError != null && roster.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(loadError!!, color = Color(0xFFDC2626), fontSize = 13.sp)
-                        Spacer(Modifier.height(10.dp))
-                        TextButton(onClick = { reloadNonce++ }) {
-                            Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+            // 4. ROSTER GRID / EMPTY / LOADING / ERROR
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when {
+                    isLoading -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = Color(0xFFEA580C))
+                            Text(
+                                text = "Loading students for ${resolvedClassroomName.ifBlank { "classroom" }}…",
+                                color = Color(0xFF475569),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
-                }
-            } else if (filteredList.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No students enrolled in this classroom yet.", color = Color(0xFF64748B), fontSize = 14.sp)
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filteredList, key = { it.id }, contentType = { "student" }) { student ->
-                        StudentAttendanceCard(
-                            student = student,
-                            onPresenceChange = { newPresence ->
-                                if (!isLocked && !student.isApprovedLeave) {
-                                    val idx = roster.indexOfFirst { it.id == student.id }
-                                    if (idx != -1) {
-                                        roster[idx] = roster[idx].copy(presence = newPresence)
-                                        hasChanges = true
-                                    }
-                                }
-                            },
-                            onEditRemarks = {
-                                if (!isLocked) {
-                                    editingRemarksStudent = student
-                                    remarksText = student.remarks ?: ""
-                                }
+                    errorMessage != null -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 28.dp, vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PersonOff,
+                                contentDescription = null,
+                                tint = Color(0xFFDC2626),
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                text = "Could not load student roster",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                color = Color(0xFF64748B),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Button(
+                                onClick = { reloadTick++ },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text("Retry", fontWeight = FontWeight.Bold)
                             }
-                        )
+                        }
+                    }
+                    roster.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 32.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.People,
+                                contentDescription = null,
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier.size(38.dp)
+                            )
+                            Text(
+                                text = "No students",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                            Text(
+                                text = "No students are enrolled in ${resolvedClassroomName.ifBlank { "this classroom" }} yet.",
+                                color = Color(0xFF64748B),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            TextButton(onClick = { reloadTick++ }) {
+                                Text("Refresh", fontWeight = FontWeight.Bold, color = Color(0xFFEA580C))
+                            }
+                        }
+                    }
+                    filteredList.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "No matching students",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                            TextButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    filterPresence = null
+                                }
+                            ) {
+                                Text("Clear filters", color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(filteredList, key = { it.id }, contentType = { "student" }) { student ->
+                                StudentAttendanceCard(
+                                    student = student,
+                                    isLocked = isLocked || student.isApprovedLeave,
+                                    onPresenceChange = { newPresence ->
+                                        val idx = roster.indexOfFirst { it.id == student.id }
+                                        if (idx != -1 && !roster[idx].isApprovedLeave) {
+                                            roster[idx] = roster[idx].copy(presence = newPresence)
+                                            hasChanges = true
+                                        }
+                                    },
+                                    onEditRemarks = {
+                                        editingRemarksStudent = student
+                                        remarksText = student.remarks ?: ""
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             // 5. STICKY FOOTER ACTION BAR
+            val canSubmit = !isLoading && !isSubmitting && !isLocked && roster.isNotEmpty() && !resolvedClassroomId.isNullOrBlank()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -481,19 +627,27 @@ fun AttendanceScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "$presentCount of $totalCount students marked present ($attendancePct%)",
+                        text = if (totalCount == 0) {
+                            "No students in this classroom"
+                        } else {
+                            "$presentCount of $totalCount students marked present ($attendancePct%)"
+                        },
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF0F172A),
                         fontSize = 13.sp
                     )
                     Text(
                         text = when {
-                            isLocked -> "Attendance locked (>24h). Request admin correction to edit."
-                            hasChanges -> "Unsaved changes — submit to sync Teacher App & School Admin"
-                            else -> "Synced with Teacher App & School Admin"
+                            isLoading -> "Fetching live roster…"
+                            errorMessage != null -> "Unable to sync with school server"
+                            totalCount == 0 -> "Enroll students in Admin to take attendance"
+                            isLocked -> "Attendance for this date is locked"
+                            hasChanges -> "Unsaved attendance records on this panel"
+                            else -> "Records synced to Teacher, Student & Admin portals"
                         },
                         color = when {
-                            isLocked -> Color(0xFFDC2626)
+                            errorMessage != null -> Color(0xFFDC2626)
+                            totalCount == 0 || isLoading -> Color(0xFF64748B)
                             hasChanges -> Color(0xFFD97706)
                             else -> Color(0xFF16A34A)
                         },
@@ -504,67 +658,68 @@ fun AttendanceScreen(
                 // Submit Attendance Button
                 Row(
                     modifier = Modifier
+                        .alpha(if (canSubmit) 1f else 0.45f)
                         .clip(RoundedCornerShape(999.dp))
                         .background(EntryGradient)
-                        .clickable(enabled = !isSaving && roster.isNotEmpty()) {
-                            if (isLocked) {
-                                showCorrectionDialog = true
-                                return@clickable
-                            }
-                            val targetClassroomId = resolvedClassroomId
-                            if (panelApi == null || targetClassroomId.isNullOrBlank()) {
-                                hasChanges = false
-                                onAttendanceSubmitted(presentCount, totalCount)
-                                scope.launch { snackbar.showSnackbar("Attendance saved ($presentCount/$totalCount Present)") }
-                                return@clickable
-                            }
-                            isSaving = true
-                            scope.launch {
-                                val recordsPayload = roster.map { st ->
-                                    mapOf(
-                                        "studentId" to st.id,
-                                        "status" to st.presence.name,
-                                        "remarks" to st.remarks,
-                                        "source" to "PANEL_SYNC"
+                        .clickable(enabled = canSubmit) {
+                            val activeClassId = resolvedClassroomId ?: return@clickable
+                            val recordsToSubmit = roster
+                                .filter { !it.isApprovedLeave }
+                                .map { s ->
+                                    PanelAttendanceRecordInput(
+                                        studentId = s.id,
+                                        status = when (s.presence) {
+                                            StudentPresence.PRESENT -> "PRESENT"
+                                            StudentPresence.ABSENT -> "ABSENT"
+                                            StudentPresence.LATE -> "LATE"
+                                            StudentPresence.LEAVE -> "LEAVE"
+                                        },
+                                        remarks = s.remarks?.trim()?.ifBlank { null },
+                                        source = "PANEL_SYNC"
                                     )
                                 }
-                                when (val res = panelApi.markAttendance(
+                            isSubmitting = true
+                            scope.launch {
+                                val res = panelApi.markAttendance(
                                     accessToken = teacher.accessToken,
-                                    classroomId = targetClassroomId,
-                                    date = todayApiDate,
-                                    records = recordsPayload,
-                                    panelLicenseKey = panelLicenseKey
-                                )) {
+                                    classroomId = activeClassId,
+                                    date = todayIso,
+                                    records = recordsToSubmit,
+                                    licenseKey = licenseKey
+                                )
+                                isSubmitting = false
+                                when (res) {
                                     is ApiCall.Ok -> {
                                         hasChanges = false
                                         onAttendanceSubmitted(presentCount, totalCount)
-                                        val alerts = res.value.guardianAlertCount
-                                        val suffix = if (alerts > 0) " · $alerts guardian alert(s)" else ""
-                                        snackbar.showSnackbar("Synced with Teacher & Admin ($presentCount/$totalCount Present)$suffix")
+                                        snackbar.showSnackbar("Attendance synced! ($presentCount/$totalCount Present)")
                                     }
                                     is ApiCall.Err -> {
                                         snackbar.showSnackbar(res.message)
                                     }
                                 }
-                                isSaving = false
                             }
                         }
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.DoneAll,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.DoneAll,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = when {
-                            isSaving -> "Syncing…"
-                            isLocked -> "Request Correction"
-                            else -> "Submit Attendance"
-                        },
+                        text = if (isSubmitting) "Syncing…" else "Submit Attendance",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -632,65 +787,13 @@ fun AttendanceScreen(
                 shape = RoundedCornerShape(18.dp)
             )
         }
-        // Correction Request Dialog when locked
-        if (showCorrectionDialog) {
-            AlertDialog(
-                onDismissRequest = { showCorrectionDialog = false },
-                title = {
-                    Text("Request Attendance Correction", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                },
-                text = {
-                    Column {
-                        Text(
-                            text = "Send a correction request to your School Administrator for $todayApiDate:",
-                            color = Color(0xFF64748B),
-                            fontSize = 13.sp
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = correctionReason,
-                            onValueChange = { correctionReason = it },
-                            placeholder = { Text("Reason for correction…") },
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = 3
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            val cid = resolvedClassroomId
-                            val msg = correctionReason.trim()
-                            if (panelApi != null && !cid.isNullOrBlank() && msg.length >= 3) {
-                                scope.launch {
-                                    when (val res = panelApi.requestAttendanceCorrection(teacher.accessToken, cid, todayApiDate, msg)) {
-                                        is ApiCall.Ok -> snackbar.showSnackbar(res.value)
-                                        is ApiCall.Err -> snackbar.showSnackbar(res.message)
-                                    }
-                                }
-                            }
-                            showCorrectionDialog = false
-                            correctionReason = ""
-                        }
-                    ) {
-                        Text("Send Request", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCorrectionDialog = false }) {
-                        Text("Cancel", color = Color(0xFF64748B))
-                    }
-                },
-                containerColor = Color.White,
-                shape = RoundedCornerShape(18.dp)
-            )
-        }
     }
 }
 
 @Composable
 private fun StudentAttendanceCard(
     student: AttendanceStudent,
+    isLocked: Boolean = false,
     onPresenceChange: (StudentPresence) -> Unit,
     onEditRemarks: () -> Unit
 ) {
@@ -713,7 +816,7 @@ private fun StudentAttendanceCard(
                         StudentPresence.PRESENT -> Color(0xFFDCFCE7)
                         StudentPresence.ABSENT -> Color(0xFFFEE2E2)
                         StudentPresence.LATE -> Color(0xFFFEF3C7)
-                        StudentPresence.LEAVE -> Color(0xFFF5F3FF)
+                        StudentPresence.LEAVE -> Color(0xFFE0E7FF)
                     }
                 ),
             contentAlignment = Alignment.Center
@@ -726,7 +829,7 @@ private fun StudentAttendanceCard(
                     StudentPresence.PRESENT -> Color(0xFF15803D)
                     StudentPresence.ABSENT -> Color(0xFFDC2626)
                     StudentPresence.LATE -> Color(0xFFB45309)
-                    StudentPresence.LEAVE -> Color(0xFF7C3AED)
+                    StudentPresence.LEAVE -> Color(0xFF4338CA)
                 }
             )
         }
@@ -750,6 +853,15 @@ private fun StudentAttendanceCard(
                     color = Color(0xFF64748B),
                     fontSize = 12.sp
                 )
+                if (student.isApprovedLeave) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "• On Leave",
+                        color = Color(0xFF4338CA),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 if (!student.remarks.isNullOrBlank()) {
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -769,7 +881,7 @@ private fun StudentAttendanceCard(
                 .size(32.dp)
                 .clip(CircleShape)
                 .background(if (!student.remarks.isNullOrBlank()) Color(0xFFFEF3C7) else Color(0xFFF1F5F9))
-                .clickable(onClick = onEditRemarks),
+                .clickable(enabled = !isLocked, onClick = onEditRemarks),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -785,6 +897,7 @@ private fun StudentAttendanceCard(
         // P / A / L Segmented Controls (High-contrast, large touch targets, zero lag)
         Row(
             modifier = Modifier
+                .alpha(if (isLocked) 0.55f else 1f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFFF1F5F9))
                 .padding(2.dp),
@@ -794,28 +907,23 @@ private fun StudentAttendanceCard(
                 label = "P",
                 isSelected = student.presence == StudentPresence.PRESENT,
                 activeBg = Color(0xFF16A34A),
+                enabled = !isLocked,
                 onClick = { onPresenceChange(StudentPresence.PRESENT) }
             )
             PresenceToggleChip(
                 label = "A",
                 isSelected = student.presence == StudentPresence.ABSENT,
                 activeBg = Color(0xFFDC2626),
+                enabled = !isLocked,
                 onClick = { onPresenceChange(StudentPresence.ABSENT) }
             )
             PresenceToggleChip(
                 label = "L",
                 isSelected = student.presence == StudentPresence.LATE,
                 activeBg = Color(0xFFD97706),
+                enabled = !isLocked,
                 onClick = { onPresenceChange(StudentPresence.LATE) }
             )
-            if (student.presence == StudentPresence.LEAVE || student.isApprovedLeave) {
-                PresenceToggleChip(
-                    label = "LV",
-                    isSelected = student.presence == StudentPresence.LEAVE,
-                    activeBg = Color(0xFF7C3AED),
-                    onClick = {}
-                )
-            }
         }
     }
 }
@@ -825,6 +933,7 @@ private fun PresenceToggleChip(
     label: String,
     isSelected: Boolean,
     activeBg: Color,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Box(
@@ -832,7 +941,7 @@ private fun PresenceToggleChip(
             .size(34.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(if (isSelected) activeBg else Color.Transparent)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(

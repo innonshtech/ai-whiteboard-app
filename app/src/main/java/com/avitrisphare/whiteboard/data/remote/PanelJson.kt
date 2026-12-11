@@ -211,7 +211,8 @@ fun buildClassBriefing(
     timetableJson: String? = null,
     doubtsJson: String? = null,
     assessmentsJson: String? = null,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    rosterJson: String? = null
 ): ClassBriefing {
     val classes = jsonObjects(classesJson, "items")
     val match = classes.firstOrNull { room ->
@@ -220,7 +221,7 @@ fun buildClassBriefing(
         (classroomId != null && id == classroomId) ||
             name.equals(classroomName, ignoreCase = true)
     }
-    val subject = match?.str("subject")?.takeIf { it.isNotBlank() }
+    var subject = match?.str("subject")?.takeIf { it.isNotBlank() }
 
     val attendanceRooms = jsonObjects(attendanceJson, "classes")
     val attendance = attendanceRooms.firstOrNull { room ->
@@ -229,13 +230,36 @@ fun buildClassBriefing(
         (classroomId != null && id == classroomId) ||
             name.equals(classroomName, ignoreCase = true)
     }
-    val attendanceLabel = when {
+    var attendanceLabel = when {
         attendance == null -> "Not marked"
         (attendance.int("todayMarkedCount") ?: 0) <= 0 -> "Not marked"
         else -> {
             val present = attendance.int("todayPresentCount") ?: 0
             val total = attendance.int("totalStudents") ?: 0
             if (total > 0) "$present of $total present" else "Marked"
+        }
+    }
+
+    if (attendance == null && !rosterJson.isNullOrBlank()) {
+        try {
+            val root = JsonParser.parseString(rosterJson).asJsonObject
+            if (subject.isNullOrBlank()) {
+                subject = root.str("subject")?.takeIf { it.isNotBlank() }
+            }
+            val summary = root.obj("summary")
+            if (summary != null) {
+                val total = summary.int("total") ?: 0
+                val present = summary.int("present") ?: 0
+                val unmarked = summary.int("unmarked") ?: total
+                val marked = (total - unmarked).coerceAtLeast(0)
+                attendanceLabel = when {
+                    marked <= 0 -> "Not marked"
+                    total > 0 -> "$present of $total present"
+                    else -> "Marked"
+                }
+            }
+        } catch (_: Exception) {
+            // keep default label
         }
     }
 
@@ -345,6 +369,149 @@ private fun jsonObjects(json: String?, vararg keys: String): List<JsonObject> {
         }
     } catch (_: Exception) {
         emptyList()
+    }
+}
+
+// ── Attendance ───────────────────────────────────────────────────────────────
+
+enum class PanelAttendanceStatus {
+    PRESENT,
+    ABSENT,
+    LATE,
+    LEAVE
+}
+
+data class PanelAttendanceClass(
+    val id: String,
+    val name: String,
+    val subject: String?,
+    val totalStudents: Int,
+    val todayMarkedCount: Int,
+    val todayPresentCount: Int
+)
+
+data class PanelAttendanceStudent(
+    val id: String,
+    val rollNumber: String,
+    val name: String,
+    val status: PanelAttendanceStatus,
+    val isMarkedOnServer: Boolean,
+    val isApprovedLeave: Boolean,
+    val remarks: String?,
+    val attendancePercentage: Int
+)
+
+data class PanelClassRoster(
+    val classroomId: String,
+    val className: String,
+    val branchName: String,
+    val subject: String?,
+    val date: String,
+    val isLocked: Boolean,
+    val isPanelSynced: Boolean,
+    val students: List<PanelAttendanceStudent>
+)
+
+data class PanelAttendanceRecordInput(
+    val studentId: String,
+    val status: String,
+    val remarks: String? = null,
+    val source: String = "PANEL_SYNC"
+)
+
+data class PanelMarkAttendanceResult(
+    val success: Boolean,
+    val count: Int,
+    val absentCount: Int,
+    val guardianAlertCount: Int
+)
+
+fun parseAttendanceClasses(json: String): ApiCall<List<PanelAttendanceClass>> {
+    return try {
+        val list = jsonObjects(json, "classes").mapNotNull { obj ->
+            val id = obj.str("id") ?: return@mapNotNull null
+            PanelAttendanceClass(
+                id = id,
+                name = obj.str("name") ?: "Class",
+                subject = obj.str("subject")?.takeIf { it.isNotBlank() },
+                totalStudents = obj.int("totalStudents") ?: 0,
+                todayMarkedCount = obj.int("todayMarkedCount") ?: 0,
+                todayPresentCount = obj.int("todayPresentCount") ?: 0
+            )
+        }
+        ApiCall.Ok(list)
+    } catch (_: Exception) {
+        ApiCall.Err("Could not parse classroom list")
+    }
+}
+
+fun parseClassRoster(json: String): ApiCall<PanelClassRoster> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val classroomId = root.str("classroomId")
+            ?: return ApiCall.Err("Classroom ID missing in server response")
+        val studentsArray = root.getAsJsonArray("students")
+        val students = mutableListOf<PanelAttendanceStudent>()
+        if (studentsArray != null) {
+            for (el in studentsArray) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val id = obj.str("id") ?: continue
+                val attendanceObj = obj.obj("attendance")
+                val isApprovedLeave = obj.get("isApprovedLeave")?.takeIf { !it.isJsonNull }?.asBoolean == true
+                val rawStatus = attendanceObj?.str("status")?.uppercase()
+                val status = when (rawStatus) {
+                    "ABSENT" -> PanelAttendanceStatus.ABSENT
+                    "LATE" -> PanelAttendanceStatus.LATE
+                    "LEAVE" -> PanelAttendanceStatus.LEAVE
+                    "PRESENT" -> PanelAttendanceStatus.PRESENT
+                    else -> if (isApprovedLeave) PanelAttendanceStatus.LEAVE else PanelAttendanceStatus.PRESENT
+                }
+                val isMarkedOnServer = attendanceObj != null && !isApprovedLeave
+                students.add(
+                    PanelAttendanceStudent(
+                        id = id,
+                        rollNumber = obj.str("rollNumber") ?: "-",
+                        name = obj.str("name") ?: "Student",
+                        status = status,
+                        isMarkedOnServer = isMarkedOnServer,
+                        isApprovedLeave = isApprovedLeave,
+                        remarks = attendanceObj?.str("remarks"),
+                        attendancePercentage = obj.int("attendancePercentage") ?: 100
+                    )
+                )
+            }
+        }
+        ApiCall.Ok(
+            PanelClassRoster(
+                classroomId = classroomId,
+                className = root.str("className") ?: "Classroom",
+                branchName = root.str("branchName").orEmpty(),
+                subject = root.str("subject")?.takeIf { it.isNotBlank() },
+                date = root.str("date").orEmpty(),
+                isLocked = root.get("isLocked")?.takeIf { !it.isJsonNull }?.asBoolean == true,
+                isPanelSynced = root.get("isPanelSynced")?.takeIf { !it.isJsonNull }?.asBoolean == true,
+                students = students
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Malformed attendance roster from server")
+    }
+}
+
+fun parseMarkAttendanceResult(json: String): ApiCall<PanelMarkAttendanceResult> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        ApiCall.Ok(
+            PanelMarkAttendanceResult(
+                success = root.get("success")?.takeIf { !it.isJsonNull }?.asBoolean ?: true,
+                count = root.int("count") ?: 0,
+                absentCount = root.int("absentCount") ?: 0,
+                guardianAlertCount = root.int("guardianAlertCount") ?: 0
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Malformed attendance submit response")
     }
 }
 
@@ -568,20 +735,6 @@ data class RemoteDoubtThread(
     val teacherReply: String?
 )
 
-fun parseAttendanceClasses(json: String): List<RemoteAttendanceClass> {
-    return jsonObjects(json, "classes").mapNotNull { obj ->
-        val id = obj.str("id") ?: return@mapNotNull null
-        RemoteAttendanceClass(
-            id = id,
-            name = obj.str("name") ?: "Class",
-            subject = obj.str("subject"),
-            totalStudents = obj.int("totalStudents") ?: 0,
-            todayMarkedCount = obj.int("todayMarkedCount") ?: 0,
-            todayPresentCount = obj.int("todayPresentCount") ?: 0
-        )
-    }
-}
-
 fun parseAttendanceRoster(json: String): ApiCall<RemoteAttendanceRoster> {
     return try {
         val root = JsonParser.parseString(json).asJsonObject
@@ -618,22 +771,6 @@ fun parseAttendanceRoster(json: String): ApiCall<RemoteAttendanceRoster> {
         )
     } catch (_: Exception) {
         ApiCall.Err("Could not parse attendance roster")
-    }
-}
-
-fun parseMarkAttendanceResult(json: String): ApiCall<RemoteMarkAttendanceResult> {
-    return try {
-        val root = JsonParser.parseString(json).asJsonObject
-        ApiCall.Ok(
-            RemoteMarkAttendanceResult(
-                success = root.bool("success") ?: true,
-                count = root.int("count") ?: 0,
-                absentCount = root.int("absentCount") ?: 0,
-                guardianAlertCount = root.int("guardianAlertCount") ?: 0
-            )
-        )
-    } catch (_: Exception) {
-        ApiCall.Err("Invalid attendance save response")
     }
 }
 

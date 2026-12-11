@@ -10,6 +10,7 @@ plugins {
 repositories {
     google()
     mavenCentral()
+    maven { url 'https://jitpack.io' }
 }
 
 android {
@@ -90,6 +91,10 @@ android {
         buildConfig true
     }
 
+    packagingOptions {
+        pickFirst 'lib/**/libc++_shared.so'
+    }
+
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
     }
@@ -137,6 +142,7 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.10.1'
     implementation 'com.google.zxing:core:3.5.3'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'io.livekit:livekit-android:2.12.1'
     implementation 'androidx.input:input-motionprediction:1.0.0'
     implementation 'androidx.datastore:datastore-preferences:1.0.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'

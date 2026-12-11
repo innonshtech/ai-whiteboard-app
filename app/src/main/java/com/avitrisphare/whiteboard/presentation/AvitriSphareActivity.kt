@@ -46,6 +46,8 @@ import com.avitrisphare.whiteboard.presentation.timetable.TimetableScreen
 import com.avitrisphare.whiteboard.presentation.homework.HomeworkScreen
 import com.avitrisphare.whiteboard.presentation.doubts.DoubtsScreen
 import com.avitrisphare.whiteboard.presentation.grading.TestsGradingScreen
+import com.avitrisphare.whiteboard.presentation.live.LiveClassCoordinator
+import com.avitrisphare.whiteboard.presentation.live.LiveClassScreen
 import com.avitrisphare.whiteboard.presentation.entry.LicenseActivationScreen
 import com.avitrisphare.whiteboard.presentation.entry.PanelSessionStore
 import com.avitrisphare.whiteboard.presentation.entry.QrLoginScreen
@@ -88,6 +90,9 @@ class AvitriSphareActivity : ComponentActivity() {
 
     @Inject
     lateinit var panelApi: PanelApi
+
+    @Inject
+    lateinit var liveClassCoordinator: LiveClassCoordinator
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("gyoash_panel", Context.MODE_PRIVATE)
@@ -270,6 +275,7 @@ class AvitriSphareActivity : ComponentActivity() {
             var start by remember { mutableStateOf<String?>(null) }
             var isLocked by remember { mutableStateOf(false) }
             var activeLicenseKey by remember { mutableStateOf<String?>(null) }
+            var briefingRefreshTick by remember { mutableIntStateOf(0) }
             var pendingImport by remember { mutableStateOf(externalImportUri.value ?: intent?.data?.toString()) }
             val scope = rememberCoroutineScope()
 
@@ -522,7 +528,6 @@ class AvitriSphareActivity : ComponentActivity() {
                             )
                         }
                     } else Box(modifier = Modifier.fillMaxSize()) {
-                        var briefingRefreshNonce by remember { mutableIntStateOf(0) }
                         NavHost(
                             navController = navController,
                             startDestination = destination
@@ -670,16 +675,19 @@ class AvitriSphareActivity : ComponentActivity() {
                                 }
                             } else {
                                 val notes by noteRepository.getAllNotes().collectAsState(initial = emptyList())
+                                val liveState by liveClassCoordinator.state.collectAsState()
                                 var briefing by remember { mutableStateOf(ClassBriefing.waiting()) }
                                 val subject = briefing.subject?.takeIf { it.isNotBlank() } ?: signedIn.subject
                                 val boardTitle = listOf(classroomName, subject)
                                     .filter { it.isNotBlank() }
                                     .joinToString(" ")
-                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName, briefingRefreshNonce) {
+                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName, briefingRefreshTick) {
+                                    liveClassCoordinator.checkActiveSession()
                                     briefing = panelApi.loadClassBriefing(
                                         signedIn.accessToken,
                                         classroomId,
-                                        classroomName
+                                        classroomName,
+                                        activeLicenseKey
                                     )
                                 }
                                 ClassHomeScreen(
@@ -724,6 +732,16 @@ class AvitriSphareActivity : ComponentActivity() {
                                     onOpenHomework = { navController.navigate("homework") },
                                     onOpenDoubts = { navController.navigate("doubts") },
                                     onOpenTestsGrading = { navController.navigate("tests_grading") },
+                                    onOpenLiveClass = { navController.navigate("live_class") },
+                                    onConfirmStartLiveClass = { micOn, camOn, resumeId ->
+                                        val encodedResume = resumeId?.let { android.net.Uri.encode(it) } ?: ""
+                                        navController.navigate(
+                                            "live_class?autoStart=true&mic=$micOn&cam=$camOn&resumeId=$encodedResume"
+                                        )
+                                    },
+                                    isLiveClassActive = liveState.active,
+                                    activeLiveSession = liveState.activeServerSession,
+                                    seatCap = liveState.seatCap,
                                     onUpdateBoard = { noteId, newTitle, newSubtitle, newTag ->
                                         scope.launch(Dispatchers.IO) {
                                             val existing = noteRepository.getNoteById(noteId)
@@ -742,12 +760,89 @@ class AvitriSphareActivity : ComponentActivity() {
                                     onLogout = {
                                         val token = signedIn.accessToken
                                         scope.launch { panelApi.logout(token) }
+                                        liveClassCoordinator.endClass()
                                         session.logout()
                                         teacher = null
                                         navController.navigate("qr") {
                                             popUpTo(0) { inclusive = true }
                                         }
                                     }
+                                )
+                            }
+                        }
+                        composable(
+                            route = "live_class?autoStart={autoStart}&mic={mic}&cam={cam}&resumeId={resumeId}",
+                            arguments = listOf(
+                                navArgument("autoStart") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                },
+                                navArgument("mic") {
+                                    type = NavType.BoolType
+                                    defaultValue = true
+                                },
+                                navArgument("cam") {
+                                    type = NavType.BoolType
+                                    defaultValue = true
+                                },
+                                navArgument("resumeId") {
+                                    type = NavType.StringType
+                                    defaultValue = ""
+                                }
+                            )
+                        ) { backStackEntry ->
+                            val signedIn = teacher
+                            if (signedIn == null) {
+                                LaunchedEffect(Unit) { navController.navigate("qr") { popUpTo(0) } }
+                            } else {
+                                val autoStart = backStackEntry.arguments?.getBoolean("autoStart") ?: false
+                                val initialMicOn = backStackEntry.arguments?.getBoolean("mic") ?: true
+                                val initialCamOn = backStackEntry.arguments?.getBoolean("cam") ?: true
+                                val resumeIdArg = backStackEntry.arguments?.getString("resumeId").orEmpty().ifBlank { null }
+                                val notes by noteRepository.getAllNotes().collectAsState(initial = emptyList())
+                                val subject = signedIn.subject
+                                val boardTitle = listOf(classroomName, subject)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" ")
+                                LiveClassScreen(
+                                    teacher = signedIn,
+                                    schoolName = schoolName,
+                                    classroomName = classroomName,
+                                    subject = subject,
+                                    autoStart = autoStart,
+                                    initialMicOn = initialMicOn,
+                                    initialCamOn = initialCamOn,
+                                    resumeSessionId = resumeIdArg,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenWhiteboard = {
+                                        val latest = notes
+                                            .filter { it.title == boardTitle }
+                                            .maxByOrNull { it.updatedAt }
+                                        if (latest != null) {
+                                            navController.navigate("canvas/${latest.id}")
+                                        } else {
+                                            CoroutineScope(Dispatchers.Main).launch {
+                                                val note = Note(
+                                                    id = UUID.randomUUID().toString(),
+                                                    title = boardTitle.ifBlank { "Untitled" }
+                                                )
+                                                noteRepository.insertNote(note)
+                                                navController.navigate("canvas/${note.id}")
+                                            }
+                                        }
+                                    },
+                                    onLogout = {
+                                        val token = signedIn.accessToken
+                                        scope.launch { panelApi.logout(token) }
+                                        liveClassCoordinator.endClass()
+                                        session.logout()
+                                        teacher = null
+                                        navController.navigate("qr") {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    },
+                                    currentLanguage = currentLanguage,
+                                    onLanguageChange = onLanguageChange
                                 )
                             }
                         }
@@ -760,13 +855,16 @@ class AvitriSphareActivity : ComponentActivity() {
                                     teacher = signedIn,
                                     schoolName = schoolName,
                                     classroomName = classroomName,
+                                    classroomId = classroomId,
+                                    licenseKey = activeLicenseKey,
                                     subject = signedIn.subject,
                                     panelApi = panelApi,
-                                    classroomId = classroomId,
-                                    panelLicenseKey = activeLicenseKey,
                                     onBack = {
-                                        briefingRefreshNonce++
+                                        briefingRefreshTick++
                                         navController.popBackStack()
+                                    },
+                                    onAttendanceSubmitted = { _, _ ->
+                                        briefingRefreshTick++
                                     }
                                 )
                             }
@@ -783,7 +881,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                     subject = signedIn.subject,
                                     panelApi = panelApi,
                                     onBack = {
-                                        briefingRefreshNonce++
+                                        briefingRefreshTick++
                                         navController.popBackStack()
                                     },
                                     onLaunchClassBoard = { clsName, subName ->
@@ -826,7 +924,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                     subject = signedIn.subject,
                                     panelApi = panelApi,
                                     onBack = {
-                                        briefingRefreshNonce++
+                                        briefingRefreshTick++
                                         navController.popBackStack()
                                     },
                                     onSolveOnWhiteboard = { chapter, _ ->
@@ -856,7 +954,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                     panelApi = panelApi,
                                     classroomId = classroomId,
                                     onBack = {
-                                        briefingRefreshNonce++
+                                        briefingRefreshTick++
                                         navController.popBackStack()
                                     }
                                 )
@@ -902,8 +1000,14 @@ class AvitriSphareActivity : ComponentActivity() {
                                 onNavigateBack = {
                                     navController.popBackStack()
                                 },
+                                panelSession = session,
                                 currentLanguage = currentLanguage,
-                                onLanguageChange = onLanguageChange
+                                onLanguageChange = onLanguageChange,
+                                onOpenLiveClass = {
+                                    navController.navigate("live_class") { launchSingleTop = true }
+                                },
+                                liveClassroomName = classroomName,
+                                liveSubjectName = teacher?.subject.orEmpty()
                             )
                         }
 
@@ -938,7 +1042,12 @@ class AvitriSphareActivity : ComponentActivity() {
                                 panelSession = session,
                                 initialImportUri = importUriStr?.let { android.net.Uri.parse(it) },
                                 currentLanguage = currentLanguage,
-                                onLanguageChange = onLanguageChange
+                                onLanguageChange = onLanguageChange,
+                                onOpenLiveClass = {
+                                    navController.navigate("live_class") { launchSingleTop = true }
+                                },
+                                liveClassroomName = classroomName,
+                                liveSubjectName = teacher?.subject.orEmpty()
                             )
                         }
                     }
