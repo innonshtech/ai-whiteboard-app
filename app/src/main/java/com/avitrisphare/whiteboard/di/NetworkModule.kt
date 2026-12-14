@@ -7,6 +7,7 @@ import com.avitrisphare.whiteboard.data.live.LiveKitRoomPublisher
 import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
 import com.avitrisphare.whiteboard.data.remote.LiveClassApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.ThreeDModelsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -50,4 +51,9 @@ object NetworkModule {
     @Singleton
     fun provideAiTeacherApi(client: OkHttpClient): AiTeacherApi =
         AiTeacherApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideThreeDModelsApi(client: OkHttpClient): ThreeDModelsApi =
+        ThreeDModelsApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
 }

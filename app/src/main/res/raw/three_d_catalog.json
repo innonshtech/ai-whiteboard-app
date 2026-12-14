@@ -1,0 +1,483 @@
+[
+  {
+    "id": "solar-system",
+    "title": "Solar System",
+    "category": "Astronomy",
+    "description": "Explore the Sun and eight planets with a guided orbital animation.",
+    "version": 1,
+    "fileBase": "solar_system",
+    "glbFile": "solar_system.glb",
+    "thumbnailFile": "thumbnails/solar_system.png",
+    "fileSizeBytes": 582520,
+    "checksumSha256": "26ce69fd144d6701be3ac9a3ba9f4494aa5dacd25cdb74082354e843e1189943",
+    "supportsAnimation": true,
+    "defaultAnimation": "Orbit",
+    "supportedAnimations": [
+      "Orbit"
+    ],
+    "parts": [
+      {
+        "partId": "solar-system-sun",
+        "nodeName": "Sun",
+        "label": "Sun",
+        "description": "The star at the centre of the Solar System. It holds 99.8% of the system's mass.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "sortOrder": 0
+      },
+      {
+        "partId": "solar-system-mercury",
+        "nodeName": "Mercury",
+        "label": "Mercury",
+        "description": "The smallest planet and the closest to the Sun. A year lasts 88 Earth days.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.19107,
+          "y": 0.0591,
+          "z": 0.06
+        },
+        "sortOrder": 1
+      },
+      {
+        "partId": "solar-system-venus",
+        "nodeName": "Venus",
+        "label": "Venus",
+        "description": "The hottest planet, wrapped in a dense carbon-dioxide atmosphere.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.0749,
+          "y": 0.2698,
+          "z": -0.05
+        },
+        "sortOrder": 2
+      },
+      {
+        "partId": "solar-system-earth",
+        "nodeName": "Earth",
+        "label": "Earth",
+        "description": "The only known planet with liquid surface water and life.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.27284,
+          "y": 0.24992,
+          "z": 0.04
+        },
+        "sortOrder": 3
+      },
+      {
+        "partId": "solar-system-mars",
+        "nodeName": "Mars",
+        "label": "Mars",
+        "description": "The red planet, home to the largest volcano in the Solar System.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.43134,
+          "y": -0.18666,
+          "z": -0.03
+        },
+        "sortOrder": 4
+      },
+      {
+        "partId": "solar-system-jupiter",
+        "nodeName": "Jupiter",
+        "label": "Jupiter",
+        "description": "The largest planet, a gas giant with a centuries-old storm.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.06729,
+          "y": -0.59621,
+          "z": 0.05
+        },
+        "sortOrder": 5
+      },
+      {
+        "partId": "solar-system-saturn",
+        "nodeName": "Saturn",
+        "label": "Saturn",
+        "description": "Famous for its bright rings made of ice and rock particles.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.53499,
+          "y": -0.48185,
+          "z": -0.04
+        },
+        "sortOrder": 6
+      },
+      {
+        "partId": "solar-system-uranus",
+        "nodeName": "Uranus",
+        "label": "Uranus",
+        "description": "An ice giant that rotates on its side.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.54119,
+          "y": 0.61605,
+          "z": 0.03
+        },
+        "sortOrder": 7
+      },
+      {
+        "partId": "solar-system-neptune",
+        "nodeName": "Neptune",
+        "label": "Neptune",
+        "description": "The farthest planet, with the strongest winds in the Solar System.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.41497,
+          "y": 0.79863,
+          "z": -0.02
+        },
+        "sortOrder": 8
+      }
+    ]
+  },
+  {
+    "id": "human-body",
+    "title": "Human Body",
+    "category": "Biology",
+    "description": "Inspect the major organs and organ systems of the human body.",
+    "version": 1,
+    "fileBase": "human_body",
+    "glbFile": "human_body.glb",
+    "thumbnailFile": "thumbnails/human_body.png",
+    "fileSizeBytes": 282184,
+    "checksumSha256": "1b95b95c070daa86d07e29d35930fa562a76623d1f7cf91bf31c046d4c0cd1e8",
+    "supportsAnimation": false,
+    "defaultAnimation": null,
+    "supportedAnimations": [],
+    "parts": [
+      {
+        "partId": "human-body-brain",
+        "nodeName": "Brain",
+        "label": "Brain",
+        "description": "Control centre of the nervous system. It coordinates thought, memory, movement and the body's organs.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.0,
+          "y": 0.48,
+          "z": 0.02
+        },
+        "sortOrder": 0
+      },
+      {
+        "partId": "human-body-lungs",
+        "nodeName": "Lungs",
+        "label": "Lungs",
+        "description": "A pair of spongy organs that exchange oxygen and carbon dioxide with the blood.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.0,
+          "y": 0.2,
+          "z": 0.0
+        },
+        "sortOrder": 1
+      },
+      {
+        "partId": "human-body-heart",
+        "nodeName": "Heart",
+        "label": "Heart",
+        "description": "A muscular pump that circulates blood through the pulmonary and systemic circuits.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.035,
+          "y": 0.145,
+          "z": 0.055
+        },
+        "sortOrder": 2
+      },
+      {
+        "partId": "human-body-liver",
+        "nodeName": "Liver",
+        "label": "Liver",
+        "description": "The body's chemical factory: it processes nutrients, stores energy and breaks down toxins.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.085,
+          "y": 0.015,
+          "z": 0.045
+        },
+        "sortOrder": 3
+      },
+      {
+        "partId": "human-body-stomach",
+        "nodeName": "Stomach",
+        "label": "Stomach",
+        "description": "A muscular sac that mixes food with acid and digestive enzymes.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.075,
+          "y": 0.015,
+          "z": 0.05
+        },
+        "sortOrder": 4
+      },
+      {
+        "partId": "human-body-intestines",
+        "nodeName": "Intestines",
+        "label": "Intestines",
+        "description": "The small and large intestines absorb nutrients and water from digested food.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.0,
+          "y": -0.14,
+          "z": 0.04
+        },
+        "sortOrder": 5
+      }
+    ]
+  },
+  {
+    "id": "dna-double-helix",
+    "title": "DNA Double Helix",
+    "category": "Biology",
+    "description": "Twist, inspect and unzip a DNA double helix during replication.",
+    "version": 1,
+    "fileBase": "dna",
+    "glbFile": "dna.glb",
+    "thumbnailFile": "thumbnails/dna.png",
+    "fileSizeBytes": 208484,
+    "checksumSha256": "5849a39e6b4cb76398bfa06c87bb53936dae3861c6e54508d668377f23ab6963",
+    "supportsAnimation": true,
+    "defaultAnimation": "Replication",
+    "supportedAnimations": [
+      "Replication"
+    ],
+    "parts": [
+      {
+        "partId": "dna-backbone-a",
+        "nodeName": "BackboneA",
+        "label": "Sugar-phosphate backbone",
+        "description": "The alternating sugar and phosphate chain that gives DNA its structural frame.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.22,
+          "y": -0.575,
+          "z": 0.0
+        },
+        "sortOrder": 0
+      },
+      {
+        "partId": "dna-backbone-b",
+        "nodeName": "BackboneB",
+        "label": "Complementary backbone",
+        "description": "The second sugar-phosphate chain running in the opposite direction.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.22,
+          "y": -0.575,
+          "z": 0.0
+        },
+        "sortOrder": 1
+      },
+      {
+        "partId": "dna-adenine",
+        "nodeName": "Adenine",
+        "label": "Adenine (A)",
+        "description": "A purine base that pairs with thymine using two hydrogen bonds.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.12404,
+          "y": -0.37636,
+          "z": 0.09851
+        },
+        "sortOrder": 2
+      },
+      {
+        "partId": "dna-thymine",
+        "nodeName": "Thymine",
+        "label": "Thymine (T)",
+        "description": "A pyrimidine base that pairs with adenine.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.12404,
+          "y": -0.37636,
+          "z": -0.09851
+        },
+        "sortOrder": 3
+      },
+      {
+        "partId": "dna-guanine",
+        "nodeName": "Guanine",
+        "label": "Guanine (G)",
+        "description": "A purine base that pairs with cytosine using three hydrogen bonds.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.06785,
+          "y": -0.30109,
+          "z": 0.14313
+        },
+        "sortOrder": 4
+      },
+      {
+        "partId": "dna-cytosine",
+        "nodeName": "Cytosine",
+        "label": "Cytosine (C)",
+        "description": "A pyrimidine base that pairs with guanine.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.06785,
+          "y": -0.30109,
+          "z": -0.14313
+        },
+        "sortOrder": 5
+      }
+    ]
+  },
+  {
+    "id": "water-molecule",
+    "title": "Water Molecule",
+    "category": "Chemistry",
+    "description": "Inspect the bent geometry and polar bonds of H\u2082O.",
+    "version": 1,
+    "fileBase": "water_molecule",
+    "glbFile": "water_molecule.glb",
+    "thumbnailFile": "thumbnails/water_molecule.png",
+    "fileSizeBytes": 98776,
+    "checksumSha256": "59561be5ab7c232862184c4b5faccc5375d08beccf641a71ec11da1b73e6bb53",
+    "supportsAnimation": false,
+    "defaultAnimation": null,
+    "supportedAnimations": [],
+    "parts": [
+      {
+        "partId": "water-oxygen",
+        "nodeName": "Oxygen",
+        "label": "Oxygen",
+        "description": "The central oxygen atom. Its two lone pairs make water polar and give it a bent shape.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "sortOrder": 0
+      },
+      {
+        "partId": "water-hydrogen-1",
+        "nodeName": "Hydrogen1",
+        "label": "Hydrogen 1",
+        "description": "One of the two hydrogen atoms. The O\u2013H bond is strongly polar.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.23721,
+          "y": 0.18367,
+          "z": 0.0
+        },
+        "sortOrder": 1
+      },
+      {
+        "partId": "water-hydrogen-2",
+        "nodeName": "Hydrogen2",
+        "label": "Hydrogen 2",
+        "description": "The second hydrogen atom, completing the familiar V-shaped water molecule.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.23721,
+          "y": 0.18367,
+          "z": 0.0
+        },
+        "sortOrder": 2
+      }
+    ]
+  },
+  {
+    "id": "human-heart",
+    "title": "Human Heart",
+    "category": "Biology",
+    "description": "Explore the four chambers and great vessels while the heart pumps.",
+    "version": 1,
+    "fileBase": "human_heart",
+    "glbFile": "human_heart.glb",
+    "thumbnailFile": "thumbnails/human_heart.png",
+    "fileSizeBytes": 152380,
+    "checksumSha256": "53de0057f04445c7ad21aa50d11aabd7eba489e4aa85bd7777119b99b97afa52",
+    "supportsAnimation": true,
+    "defaultAnimation": "Pumping",
+    "supportedAnimations": [
+      "Pumping"
+    ],
+    "parts": [
+      {
+        "partId": "human-heart-leftventricle",
+        "nodeName": "LeftVentricle",
+        "label": "Left ventricle",
+        "description": "The thick-walled chamber that pumps oxygenated blood into the aorta.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.1,
+          "y": -0.13,
+          "z": 0.0
+        },
+        "sortOrder": 0
+      },
+      {
+        "partId": "human-heart-rightventricle",
+        "nodeName": "RightVentricle",
+        "label": "Right ventricle",
+        "description": "Pumps deoxygenated blood to the lungs through the pulmonary artery.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.1,
+          "y": -0.11,
+          "z": 0.0
+        },
+        "sortOrder": 1
+      },
+      {
+        "partId": "human-heart-leftatrium",
+        "nodeName": "LeftAtrium",
+        "label": "Left atrium",
+        "description": "Receives oxygen-rich blood from the pulmonary veins.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.11,
+          "y": 0.13,
+          "z": 0.0
+        },
+        "sortOrder": 2
+      },
+      {
+        "partId": "human-heart-rightatrium",
+        "nodeName": "RightAtrium",
+        "label": "Right atrium",
+        "description": "Receives deoxygenated blood from the body and passes it to the right ventricle.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.11,
+          "y": 0.14,
+          "z": 0.0
+        },
+        "sortOrder": 3
+      },
+      {
+        "partId": "human-heart-aorta",
+        "nodeName": "Aorta",
+        "label": "Aorta",
+        "description": "The body's largest artery, carrying oxygenated blood away from the left ventricle.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": -0.04,
+          "y": 0.4,
+          "z": -0.02
+        },
+        "sortOrder": 4
+      },
+      {
+        "partId": "human-heart-pulmonary-artery",
+        "nodeName": "PulmonaryArtery",
+        "label": "Pulmonary artery",
+        "description": "Carries deoxygenated blood from the right ventricle to the lungs.",
+        "hotspotEnabled": true,
+        "hotspotOffset": {
+          "x": 0.17,
+          "y": 0.42,
+          "z": 0.0
+        },
+        "sortOrder": 5
+      }
+    ]
+  }
+]

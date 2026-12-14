@@ -137,6 +137,7 @@ val DEFAULT_TOOLBAR_TOOLS: List<String> = listOf(
     "eraser",
     "laser",
     "geometry",
+    "models",
     "tools",
     "clear",
     "save"
@@ -150,6 +151,7 @@ val ALL_CUSTOMIZABLE_TOOLS: List<String> = listOf(
     "eraser",
     "laser",
     "geometry",
+    "models",
     "tools",
     "clear",
     "save",
@@ -429,9 +431,25 @@ class CanvasViewModel @Inject constructor(
         val savedOrderStr = prefs.getString(TOOLBAR_ORDER_KEY, null)
         val savedOrder = if (!savedOrderStr.isNullOrBlank()) {
             val list = savedOrderStr.split(",").filter { it.isNotBlank() && it != "color_swap" && it != "smart_write" && it != "shape_rec" && it != "snip" && it in ALL_CUSTOMIZABLE_TOOLS }
-            val missing = DEFAULT_TOOLBAR_TOOLS.filter { it !in list }
-            val sanitized = list + missing
-            if (savedOrderStr.contains("color_swap") || savedOrderStr.contains("smart_write") || savedOrderStr.contains("shape_rec") || savedOrderStr.contains("snip")) {
+            val withModels = if ("models" in list) {
+                list
+            } else {
+                val geometryIndex = list.indexOf("geometry")
+                if (geometryIndex >= 0) {
+                    list.toMutableList().apply { add(geometryIndex + 1, "models") }
+                } else {
+                    list + "models"
+                }
+            }
+            val missing = DEFAULT_TOOLBAR_TOOLS.filter { it !in withModels }
+            val sanitized = withModels + missing
+            if (
+                "models" !in list ||
+                savedOrderStr.contains("color_swap") ||
+                savedOrderStr.contains("smart_write") ||
+                savedOrderStr.contains("shape_rec") ||
+                savedOrderStr.contains("snip")
+            ) {
                 prefs.edit().putString(TOOLBAR_ORDER_KEY, sanitized.joinToString(",")).apply()
             }
             sanitized
