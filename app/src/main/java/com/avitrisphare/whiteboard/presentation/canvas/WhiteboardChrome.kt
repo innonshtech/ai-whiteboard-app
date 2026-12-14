@@ -1,6 +1,7 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiTeacherEntryPoint
 
 import com.avitrisphare.whiteboard.presentation.common.TopToast
 import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
@@ -343,6 +344,7 @@ fun AvitriSphareWhiteboardChrome(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onFit: () -> Unit,
+    worldViewportCenter: () -> Offset = { Offset.Zero },
     placedMathTools: List<PlacedMathTool> = emptyList(),
     pxPerCm: Float = 96f / 2.54f,
     onMathDrag: (MathToolKind, Offset) -> Unit,
@@ -571,8 +573,12 @@ fun AvitriSphareWhiteboardChrome(
             }
         }
 
-
-
+        AiTeacherEntryPoint(
+            viewModel = viewModel,
+            isDark = state.isDarkTheme,
+            isNavbarVisible = isNavbarVisible,
+            worldViewportCenter = worldViewportCenter
+        )
 
         // Floating Selection Toolbar Layer (Anchored above dock, never pushes dock down!)
         AnimatedVisibility(

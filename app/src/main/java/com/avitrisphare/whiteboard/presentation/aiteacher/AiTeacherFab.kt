@@ -1,0 +1,137 @@
+package com.avitrisphare.whiteboard.presentation.aiteacher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.avitrisphare.whiteboard.presentation.canvas.CanvasViewModel
+
+private sealed class AiTeacherScreen {
+    object Closed : AiTeacherScreen()
+    object Menu : AiTeacherScreen()
+    data class Picker(val tool: AiToolKind) : AiTeacherScreen()
+    data class Tool(val tool: AiToolKind, val topic: AiTopicSelection) : AiTeacherScreen()
+}
+
+/**
+ * The AI Teacher entry point for the whiteboard: a bottom-right FAB that opens the tool
+ * menu, the shared Standard->Medium->Subject->Book->Chapter->Topic picker, and whichever
+ * result panel the teacher picked. Anchors to the bottom-right, above the bottom toolbar,
+ * so it is reachable from the same corner the FAB sits in on a large touch panel.
+ */
+@Composable
+fun AiTeacherEntryPoint(
+    viewModel: CanvasViewModel,
+    isDark: Boolean,
+    isNavbarVisible: Boolean,
+    worldViewportCenter: () -> Offset
+) {
+    var screen by remember { mutableStateOf<AiTeacherScreen>(AiTeacherScreen.Closed) }
+    val bottomClearance = if (isNavbarVisible) 76.dp else 16.dp
+    val panelBottomPadding = bottomClearance + 56.dp + 12.dp
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        val current = screen
+        if (current != AiTeacherScreen.Closed) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = panelBottomPadding, end = 16.dp)
+            ) {
+                when (current) {
+                    is AiTeacherScreen.Menu -> AiTeacherMenu(
+                        isDark = isDark,
+                        onSelect = { kind -> screen = AiTeacherScreen.Picker(kind) },
+                        onDismiss = { screen = AiTeacherScreen.Closed }
+                    )
+                    is AiTeacherScreen.Picker -> AiTeacherPickerSheet(
+                        viewModel = viewModel,
+                        toolTitle = aiToolCatalog().first { it.kind == current.tool }.title,
+                        isDark = isDark,
+                        onDismiss = { screen = AiTeacherScreen.Closed },
+                        onBack = { screen = AiTeacherScreen.Menu },
+                        onTopicPicked = { topic -> screen = AiTeacherScreen.Tool(current.tool, topic) }
+                    )
+                    is AiTeacherScreen.Tool -> when (current.tool) {
+                        AiToolKind.LESSON_PLANNER -> LessonPlannerPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            topic = current.topic,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Picker(current.tool) },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        AiToolKind.QUIZ_GENERATOR -> QuizGeneratorPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            topic = current.topic,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Picker(current.tool) },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        AiToolKind.EXPLAIN -> ExplainPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            topic = current.topic,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Picker(current.tool) },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        else -> Unit
+                    }
+                    AiTeacherScreen.Closed -> Unit
+                }
+            }
+        }
+
+        AiTeacherFabButton(
+            isOpen = current != AiTeacherScreen.Closed,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = bottomClearance, end = 16.dp),
+            onClick = {
+                screen = if (current == AiTeacherScreen.Closed) AiTeacherScreen.Menu else AiTeacherScreen.Closed
+            }
+        )
+    }
+}
+
+@Composable
+private fun AiTeacherFabButton(isOpen: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(AiGradientStart, AiGradientEnd)))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isOpen) Icons.Default.Close else Icons.Default.AutoAwesome,
+            contentDescription = "AI Teacher",
+            tint = Color.White,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}

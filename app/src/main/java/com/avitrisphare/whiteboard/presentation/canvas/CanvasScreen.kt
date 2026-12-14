@@ -13,6 +13,8 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.net.Uri
 import android.view.MotionEvent
 import com.avitrisphare.whiteboard.presentation.common.TopToast
@@ -545,6 +547,87 @@ private fun DrawScope.drawShapeFittedImage(
     native.restore()
 }
 
+/**
+ * Renders AI Teacher content placed inside a FRAME stroke. Lines use a small markdown-like
+ * convention written by CanvasViewModel's placeXOnBoard helpers: "# " title, "## " section
+ * heading, "- " bullet, "* " emphasized/correct line, anything else is body text.
+ */
+private fun drawFrameRichContent(canvas: android.graphics.Canvas, text: String, left: Float, top: Float, width: Float, height: Float) {
+    val paddingPx = 20f
+    val contentWidth = (width - paddingPx * 2).toInt().coerceAtLeast(60)
+    val save = canvas.save()
+    canvas.clipRect(left, top, left + width, top + height)
+    var cursorY = top + paddingPx
+
+    val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF2E2466.toInt()
+        textSize = 22f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF17181F.toInt()
+        textSize = 16f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF4B5563.toInt()
+        textSize = 15f
+        typeface = Typeface.DEFAULT
+    }
+    val emphasisPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF16A34A.toInt()
+        textSize = 15f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF26A1B.toInt() }
+
+    fun layoutOf(line: String, paint: TextPaint, boxWidth: Int): StaticLayout =
+        StaticLayout.Builder.obtain(line, 0, line.length, paint, boxWidth.coerceAtLeast(30))
+            .setLineSpacing(2f, 1.05f)
+            .build()
+
+    for (rawLine in text.split("\n")) {
+        if (cursorY > top + height - paddingPx) break
+        val line = rawLine.trimEnd()
+        when {
+            line.isBlank() -> cursorY += 8f
+            line.startsWith("# ") -> {
+                val layout = layoutOf(line.removePrefix("# "), titlePaint, contentWidth)
+                canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                cursorY += layout.height + 12f
+            }
+            line.startsWith("## ") -> {
+                cursorY += 6f
+                val layout = layoutOf(line.removePrefix("## "), headingPaint, contentWidth)
+                canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                cursorY += layout.height + 4f
+            }
+            line.startsWith("- ") || line.startsWith("* ") -> {
+                val isEmphasis = line.startsWith("* ")
+                val bodyText = line.removePrefix(if (isEmphasis) "* " else "- ")
+                val indent = 16f
+                val boxWidth = (contentWidth - indent).toInt()
+                if (isEmphasis) {
+                    val layout = layoutOf(bodyText, emphasisPaint, boxWidth)
+                    canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                    cursorY += layout.height + 6f
+                } else {
+                    canvas.drawCircle(left + paddingPx + 3f, cursorY + 9f, 3f, dotPaint)
+                    val layout = layoutOf(bodyText, bodyPaint, boxWidth)
+                    canvas.save(); canvas.translate(left + paddingPx + indent, cursorY); layout.draw(canvas); canvas.restore()
+                    cursorY += layout.height + 6f
+                }
+            }
+            else -> {
+                val layout = layoutOf(line, bodyPaint, contentWidth)
+                canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                cursorY += layout.height + 6f
+            }
+        }
+    }
+    canvas.restoreToCount(save)
+}
+
 fun DrawScope.renderStroke(
     context: Context,
     stroke: Stroke,
@@ -710,7 +793,7 @@ fun DrawScope.renderStroke(
                 val height = kotlin.math.abs(p2.y - p1.y)
 
                 drawRect(
-                    color = Color(0x0C000000),
+                    color = if (stroke.text.isNotBlank()) Color.White else Color(0x0C000000),
                     topLeft = Offset(left, top),
                     size = Size(width, height)
                 )
@@ -723,14 +806,18 @@ fun DrawScope.renderStroke(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f / safeScale, 6f / safeScale))
                     )
                 )
-                drawContext.canvas.nativeCanvas.apply {
-                    val paint = Paint().apply {
-                        color = 0xFF9CA3AF.toInt()
-                        textSize = 14f
-                        isAntiAlias = true
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                if (stroke.text.isNotBlank()) {
+                    drawFrameRichContent(drawContext.canvas.nativeCanvas, stroke.text, left, top, width, height)
+                } else {
+                    drawContext.canvas.nativeCanvas.apply {
+                        val paint = Paint().apply {
+                            color = 0xFF9CA3AF.toInt()
+                            textSize = 14f
+                            isAntiAlias = true
+                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        }
+                        drawText("Frame", left, top - 8f, paint)
                     }
-                    drawText("Frame", left, top - 8f, paint)
                 }
             }
         }
@@ -4592,6 +4679,13 @@ fun CanvasScreen(
                 viewModel.updateTransform(canvasScale, canvasOffsetX, canvasOffsetY)
             },
             onFit = { viewModel.fitToContent(canvasSize.width, canvasSize.height) },
+            worldViewportCenter = {
+                CanvasTransform.screenToWorld(
+                    screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                    scale = canvasScale,
+                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                )
+            },
             placedMathTools = mathTools,
             pxPerCm = pxPerCm,
             onMathDrag = { kind, root ->

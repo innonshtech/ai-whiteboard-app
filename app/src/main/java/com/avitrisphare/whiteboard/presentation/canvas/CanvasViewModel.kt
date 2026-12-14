@@ -28,6 +28,16 @@ import com.avitrisphare.whiteboard.domain.model.withGraphPaperToggled
 import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
+import com.avitrisphare.whiteboard.data.remote.AiChapter
+import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
+import com.avitrisphare.whiteboard.data.remote.AiBook
+import com.avitrisphare.whiteboard.data.remote.AiExplanation
+import com.avitrisphare.whiteboard.data.remote.AiLessonPlan
+import com.avitrisphare.whiteboard.data.remote.AiMedium
+import com.avitrisphare.whiteboard.data.remote.AiQuiz
+import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
+import com.avitrisphare.whiteboard.data.remote.AiStandard
+import com.avitrisphare.whiteboard.data.remote.AiSubject
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
@@ -332,7 +342,8 @@ private const val SMART_WRITE_INTERVAL_KEY = "smart_write_interval"
 class CanvasViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val noteRepository: NoteRepository,
-    private val panelApi: PanelApi
+    private val panelApi: PanelApi,
+    private val aiTeacherApi: AiTeacherApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -5715,6 +5726,137 @@ class CanvasViewModel @Inject constructor(
             NavbarPosition.BOTTOM
         }
         setNavbarPosition(next)
+    }
+
+    // ── AI Teacher: picker reads, generation calls, and board placement ──────
+
+    suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> = aiTeacherApi.getStandards()
+
+    suspend fun aiTeacherMediums(): ApiCall<List<AiMedium>> = aiTeacherApi.getMediums()
+
+    suspend fun aiTeacherSubjects(): ApiCall<List<AiSubject>> = aiTeacherApi.getSubjects()
+
+    suspend fun aiTeacherBooks(mediumCode: String, grade: Int, subjectCode: String): ApiCall<List<AiBook>> =
+        aiTeacherApi.getBooks(mediumCode, grade, subjectCode)
+
+    suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
+        aiTeacherApi.getTopicTree(bookId)
+
+    suspend fun generateLessonPlan(topicId: String): ApiCall<AiLessonPlan> =
+        aiTeacherApi.generateLessonPlan(topicId, aiTeacherBearerToken())
+
+    suspend fun generateQuiz(topicId: String, questionType: String, count: Int, difficulty: String): ApiCall<AiQuiz> =
+        aiTeacherApi.generateQuiz(topicId, questionType, count, difficulty, aiTeacherBearerToken())
+
+    suspend fun generateExplanation(topicId: String, level: String): ApiCall<AiExplanation> =
+        aiTeacherApi.generateExplanation(topicId, level, aiTeacherBearerToken())
+
+    private fun aiTeacherBearerToken(): String =
+        PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()
+
+    /** Places the full lesson plan as a single resizable FRAME card, matching the Lesson Planner design. */
+    fun placeLessonPlanOnBoard(
+        plan: AiLessonPlan,
+        topicName: String,
+        standardLabel: String,
+        subjectLabel: String,
+        worldPoint: Offset
+    ) {
+        val totalMinutes = plan.teachingFlow.sumOf { it.durationMinutes }
+        val text = buildString {
+            append("# ").append(topicName).append(" — Lesson Plan\n\n")
+            val tags = listOfNotNull(
+                standardLabel.takeIf { it.isNotBlank() },
+                subjectLabel.takeIf { it.isNotBlank() },
+                if (totalMinutes > 0) "$totalMinutes min" else null
+            )
+            if (tags.isNotEmpty()) append(tags.joinToString("  ·  ")).append("\n\n")
+            if (plan.learningObjectives.isNotEmpty()) {
+                append("## Learning objectives\n")
+                plan.learningObjectives.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
+            plan.teachingFlow.forEach { step ->
+                append("## ").append(step.stepTitle)
+                if (step.durationMinutes > 0) append(" (").append(step.durationMinutes).append(" min)")
+                append("\n")
+                if (step.description.isNotBlank()) append(step.description).append("\n")
+                append("\n")
+            }
+            if (plan.classroomActivities.isNotEmpty()) {
+                append("## Classroom activities\n")
+                plan.classroomActivities.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
+            if (plan.assignmentIdeas.isNotEmpty()) {
+                append("## Assessment ideas\n")
+                plan.assignmentIdeas.forEach { append("- ").append(it).append("\n") }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
+
+    /** Places one quiz question as its own FRAME card so each can be dragged independently. */
+    fun placeQuizQuestionOnBoard(question: AiQuizQuestion, index: Int, worldPoint: Offset) {
+        val text = buildString {
+            append("# Q").append(index + 1).append("\n")
+            append("## ").append(question.question).append("\n\n")
+            when (question) {
+                is AiQuizQuestion.Mcq -> {
+                    question.options.forEachIndexed { i, option ->
+                        val line = "${'A' + i}. $option"
+                        if (i == question.correctOptionIndex) append("* ✓ ").append(line).append("\n")
+                        else append("- ").append(line).append("\n")
+                    }
+                }
+                is AiQuizQuestion.TrueFalse -> {
+                    if (question.correctAnswer) append("* ✓ True\n") else append("- True\n")
+                    if (!question.correctAnswer) append("* ✓ False\n") else append("- False\n")
+                }
+            }
+            if (!question.explanation.isNullOrBlank()) {
+                append("\n## Explanation\n").append(question.explanation)
+            }
+        }.trimEnd()
+        val cascade = (index % 6) * 28f
+        val origin = Offset(worldPoint.x + cascade, worldPoint.y + cascade)
+        commitStroke(
+            Stroke(
+                points = listOf(origin, Offset(origin.x + 480f, origin.y + 420f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
+
+    /** Places the explanation (dynamic sections + examples) as a single FRAME card. */
+    fun placeExplanationOnBoard(explanation: AiExplanation, topicName: String, worldPoint: Offset) {
+        val title = explanation.title.ifBlank { topicName }
+        val text = buildString {
+            append("# ").append(title).append("\n\n")
+            explanation.sections.forEach { section ->
+                append("## ").append(section.heading).append("\n")
+                if (section.body.isNotBlank()) append(section.body).append("\n")
+                append("\n")
+            }
+            if (explanation.examples.isNotEmpty()) {
+                append("## Examples\n")
+                explanation.examples.forEach { append("- ").append(it).append("\n") }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 560f, worldPoint.y + 640f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
     }
 }
 
