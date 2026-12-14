@@ -24,8 +24,8 @@ class AiTeacherApi(
 
     suspend fun getSubjects(): ApiCall<List<AiSubject>> = getList("/api/v1/subjects", ::parseSubjects)
 
-    suspend fun getBooks(mediumCode: String, grade: Int, subjectCode: String): ApiCall<List<AiBook>> {
-        val path = "/api/v1/books?mediumCode=$mediumCode&grade=$grade&subjectCode=$subjectCode"
+    suspend fun getBooks(mediumName: String, grade: Int, subjectName: String): ApiCall<List<AiBook>> {
+        val path = "/api/v1/books?mediumName=${encode(mediumName)}&grade=$grade&subjectName=${encode(subjectName)}"
         return getList(path, ::parseBooks)
     }
 
@@ -110,6 +110,8 @@ class AiTeacherApi(
         data class Body(val json: String) : HttpResult()
         data class Failed(val message: String) : HttpResult()
     }
+
+    private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()

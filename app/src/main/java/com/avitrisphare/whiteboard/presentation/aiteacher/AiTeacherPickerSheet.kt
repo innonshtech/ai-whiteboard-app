@@ -94,7 +94,7 @@ fun AiTeacherPickerSheet(
                 val med = selectedMedium
                 val subj = selectedSubject
                 if (books == null && std != null && med != null && subj != null) {
-                    fetch({ viewModel.aiTeacherBooks(med.code, std.value, subj.code) }) { books = it }
+                    fetch({ viewModel.aiTeacherBooks(med.name, std.value, subj.name) }) { books = it }
                 }
             }
             PickerStep.CHAPTER, PickerStep.TOPIC -> {
@@ -181,7 +181,6 @@ fun AiTeacherPickerSheet(
                                         standardLabel = "Class ${std.value}",
                                         grade = std.value,
                                         mediumLabel = med.name,
-                                        mediumCode = med.code,
                                         subjectLabel = subj.name,
                                         bookTitle = book.title,
                                         chapterName = chapter.name,

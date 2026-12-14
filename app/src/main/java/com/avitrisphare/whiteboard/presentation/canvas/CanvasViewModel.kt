@@ -5736,8 +5736,8 @@ class CanvasViewModel @Inject constructor(
 
     suspend fun aiTeacherSubjects(): ApiCall<List<AiSubject>> = aiTeacherApi.getSubjects()
 
-    suspend fun aiTeacherBooks(mediumCode: String, grade: Int, subjectCode: String): ApiCall<List<AiBook>> =
-        aiTeacherApi.getBooks(mediumCode, grade, subjectCode)
+    suspend fun aiTeacherBooks(mediumName: String, grade: Int, subjectName: String): ApiCall<List<AiBook>> =
+        aiTeacherApi.getBooks(mediumName, grade, subjectName)
 
     suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
         aiTeacherApi.getTopicTree(bookId)

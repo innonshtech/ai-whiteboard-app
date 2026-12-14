@@ -7,8 +7,8 @@ import com.google.gson.JsonParser
 // ── Knowledge base picker: Standard -> Medium -> Subject -> Book -> Chapter -> Topic ──
 
 data class AiStandard(val id: String, val value: Int)
-data class AiMedium(val code: String, val name: String)
-data class AiSubject(val code: String, val name: String)
+data class AiMedium(val name: String)
+data class AiSubject(val name: String)
 data class AiBook(val id: String, val title: String)
 data class AiTopic(val id: String, val name: String)
 data class AiChapter(val id: String, val name: String, val chapterNumber: Int, val topics: List<AiTopic>)
@@ -79,13 +79,11 @@ fun parseStandards(json: String): ApiCall<List<AiStandard>> = parseAiList(json) 
 }
 
 fun parseMediums(json: String): ApiCall<List<AiMedium>> = parseAiList(json) { obj ->
-    val code = obj.str("code") ?: obj.str("id") ?: return@parseAiList null
-    AiMedium(code, obj.str("name") ?: obj.str("label") ?: code)
+    AiMedium(obj.str("name") ?: obj.str("label") ?: return@parseAiList null)
 }
 
 fun parseSubjects(json: String): ApiCall<List<AiSubject>> = parseAiList(json) { obj ->
-    val code = obj.str("code") ?: obj.str("id") ?: return@parseAiList null
-    AiSubject(code, obj.str("name") ?: obj.str("label") ?: code)
+    AiSubject(obj.str("name") ?: obj.str("label") ?: return@parseAiList null)
 }
 
 fun parseBooks(json: String): ApiCall<List<AiBook>> = parseAiList(json) { obj ->

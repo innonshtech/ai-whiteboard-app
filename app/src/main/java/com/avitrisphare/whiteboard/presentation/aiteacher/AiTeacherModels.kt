@@ -58,7 +58,6 @@ data class AiTopicSelection(
     val standardLabel: String,
     val grade: Int,
     val mediumLabel: String,
-    val mediumCode: String,
     val subjectLabel: String,
     val bookTitle: String,
     val chapterName: String,
