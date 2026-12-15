@@ -28,12 +28,20 @@ import com.avitrisphare.whiteboard.domain.model.withGraphPaperToggled
 import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
+import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
 import com.avitrisphare.whiteboard.data.remote.AiChapter
+import com.avitrisphare.whiteboard.data.remote.AiDiagramKind
+import com.avitrisphare.whiteboard.data.remote.AiWorksheetQuestionType
+import com.avitrisphare.whiteboard.data.remote.AiWorksheetResult
+import com.avitrisphare.whiteboard.data.remote.AiDiagramResult
 import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
 import com.avitrisphare.whiteboard.data.remote.AiBook
 import com.avitrisphare.whiteboard.data.remote.AiExplanation
 import com.avitrisphare.whiteboard.data.remote.AiLessonPlan
 import com.avitrisphare.whiteboard.data.remote.AiMedium
+import com.avitrisphare.whiteboard.data.remote.AiMindMapNode
+import com.avitrisphare.whiteboard.data.remote.AiMindMapResult
+import com.avitrisphare.whiteboard.data.remote.AiMindMapType
 import com.avitrisphare.whiteboard.data.remote.AiQuiz
 import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
 import com.avitrisphare.whiteboard.data.remote.AiStandard
@@ -345,7 +353,8 @@ class CanvasViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val noteRepository: NoteRepository,
     private val panelApi: PanelApi,
-    private val aiTeacherApi: AiTeacherApi
+    private val aiTeacherApi: AiTeacherApi,
+    private val aiCanvasApi: AiCanvasApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -3542,6 +3551,138 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
+    /**
+     * Places an AI-generated mind map / concept map / flowchart / timeline on the board.
+     * Returns the ids of every stroke it added, for a later bounded export (see
+     * [exportAiMindMapAsPng]) — a timeline's spine/markers/stems have no parent/child link to
+     * key off, so id membership is the only reliable way to re-select exactly this group later.
+     */
+    fun createAiMindMap(result: AiMindMapResult, center: Offset): List<String> {
+        saveToUndoStack()
+
+        val boundary = getScreenWorldBounds()
+        val effectiveCenter = MindmapEngine.calculateNonOverlappingCenter(
+            existingStrokes = _state.value.strokes,
+            requestedCenter = center,
+            boundary = boundary
+        )
+
+        var generated = MindmapEngine.generateFromAiNodes(result.nodes, result.type, effectiveCenter)
+
+        val rootId = when (result.type) {
+            AiMindMapType.TIMELINE -> null
+            AiMindMapType.FLOWCHART -> result.nodes.minByOrNull { it.order }?.id
+            AiMindMapType.MIND_MAP, AiMindMapType.CONCEPT_MAP -> result.nodes.firstOrNull { it.parentId == null }?.id
+        }
+        if (rootId != null) {
+            generated = MindmapEngine.layoutTree(
+                targetNodeId = rootId,
+                strokes = generated,
+                isHorizontal = result.type == AiMindMapType.MIND_MAP || result.type == AiMindMapType.CONCEPT_MAP
+            )
+        }
+
+        // Flowchart "cycle repeats" loop-back: routed after layout, around the laid-out boxes,
+        // so it doesn't participate in the tree traversal above.
+        if (result.type == AiMindMapType.FLOWCHART && result.loopBackToId != null) {
+            generated = addFlowchartLoopBack(generated, result.nodes, result.loopBackToId)
+        }
+
+        _state.update { s ->
+            s.copy(
+                strokes = s.strokes + generated,
+                selectedStrokeIds = emptySet(),
+                currentTool = WhiteboardTool.SELECT,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+        return generated.map { it.id }
+    }
+
+    /** Places an AI-generated labeled diagram (or its flowchart fallback) on the board. */
+    fun createAiDiagram(result: AiDiagramResult, center: Offset): List<String> {
+        saveToUndoStack()
+
+        val boundary = getScreenWorldBounds()
+        val effectiveCenter = MindmapEngine.calculateNonOverlappingCenter(
+            existingStrokes = _state.value.strokes,
+            requestedCenter = center,
+            boundary = boundary
+        )
+
+        var generated = when (result.kind) {
+            AiDiagramKind.LABELED_DIAGRAM -> MindmapEngine.generateFromAiDiagram(result.parts, effectiveCenter)
+            AiDiagramKind.FLOWCHART -> {
+                var chain = MindmapEngine.generateFromAiNodes(result.nodes, AiMindMapType.FLOWCHART, effectiveCenter)
+                val rootId = result.nodes.minByOrNull { it.order }?.id
+                if (rootId != null) {
+                    chain = MindmapEngine.layoutTree(targetNodeId = rootId, strokes = chain, isHorizontal = false)
+                }
+                if (result.loopBackToId != null) {
+                    chain = addFlowchartLoopBack(chain, result.nodes, result.loopBackToId)
+                }
+                chain
+            }
+        }
+
+        _state.update { s ->
+            s.copy(
+                strokes = s.strokes + generated,
+                selectedStrokeIds = emptySet(),
+                currentTool = WhiteboardTool.SELECT,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+        return generated.map { it.id }
+    }
+
+    /** Shared by [createAiMindMap] and [createAiDiagram]'s flowchart fallback. */
+    private fun addFlowchartLoopBack(
+        strokes: List<Stroke>,
+        nodes: List<AiMindMapNode>,
+        loopBackToId: String
+    ): List<Stroke> {
+        val lastId = nodes.maxByOrNull { it.order }?.id
+        val fromNode = strokes.firstOrNull { it.id == lastId }
+        val toNode = strokes.firstOrNull { it.id == loopBackToId }
+        if (fromNode == null || toNode == null || fromNode.id == toNode.id) return strokes
+        val obstacles = strokes.filter { it.strokeType != StrokeType.CONNECTOR }.map { it.bounds }
+        val routePoints = MindmapEngine.calculateCollisionFreeRoute(fromNode.bounds, toNode.bounds, obstacles, "curved")
+        return strokes + Stroke(
+            points = routePoints,
+            colorValue = MindmapEngine.PALETTE_GREEN,
+            strokeWidth = 3.5f,
+            strokeType = StrokeType.CONNECTOR,
+            linkFromId = fromNode.id,
+            linkToId = toNode.id,
+            stickerKind = "curved-arrow",
+            text = "repeats"
+        )
+    }
+
+    /** Exports exactly the strokes [createAiMindMap]/[createAiDiagram] placed, cropped to their bounds. */
+    suspend fun exportAiCanvasPng(strokeIds: List<String>, title: String): ExportResult {
+        val idSet = strokeIds.toSet()
+        val related = _state.value.strokes.filter { it.id in idSet }
+        return WhiteboardExportManager.exportStrokesAsPng(context, related, title)
+    }
+
+    /**
+     * Exports a print-ready worksheet PDF: the student copy when [includeAnswers] is false, the
+     * teacher answer key when true. The school name is read from the signed-in panel session,
+     * never asked for in the worksheet form.
+     */
+    suspend fun exportAiWorksheetPdf(result: AiWorksheetResult, includeAnswers: Boolean): ExportResult {
+        val schoolName = PanelSessionStore(context).snapshot().schoolName
+        return WhiteboardExportManager.exportWorksheetPdf(context, result, schoolName, includeAnswers)
+    }
+
     fun addMindMapBranchDirection(parentId: String, direction: String) {
         val parent = _state.value.strokes.find { it.id == parentId } ?: return
         saveToUndoStack()
@@ -5769,8 +5910,28 @@ class CanvasViewModel @Inject constructor(
     suspend fun generateExplanation(topicId: String, level: String): ApiCall<AiExplanation> =
         aiTeacherApi.generateExplanation(topicId, level, aiTeacherBearerToken())
 
+    suspend fun generateAiMindMap(topic: String, type: AiMindMapType): ApiCall<AiMindMapResult> =
+        aiCanvasApi.generateMindMap(topic, type, aiTeacherBearerToken())
+
+    suspend fun generateAiDiagram(topic: String): ApiCall<AiDiagramResult> =
+        aiCanvasApi.generateDiagram(topic, aiTeacherBearerToken())
+
+    suspend fun generateAiWorksheet(
+        topic: String,
+        className: String,
+        board: String,
+        questionTypes: List<AiWorksheetQuestionType>,
+        numberOfQuestions: Int,
+        marksPerQuestion: Float
+    ): ApiCall<AiWorksheetResult> = aiCanvasApi.generateWorksheet(
+        topic, className, board, questionTypes, numberOfQuestions, marksPerQuestion, aiTeacherBearerToken()
+    )
+
     private fun aiTeacherBearerToken(): String =
         PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()
+
+    /** Prefill for the Worksheet form's "class" field — the panel's own classroom, if signed in. */
+    fun currentClassroomLabel(): String = PanelSessionStore(context).snapshot().classroomName
 
     /** Places the full lesson plan as a single resizable FRAME card, matching the Lesson Planner design. */
     fun placeLessonPlanOnBoard(

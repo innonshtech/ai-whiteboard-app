@@ -970,7 +970,11 @@ fun DrawScope.renderStroke(
                 val p1 = pointsList.first()
                 val p2 = pointsList.last()
                 val actualWidth = strokeWidth.coerceAtLeast(3f)
-                if (stroke.stickerKind == "straight") {
+                // A "-arrow" suffix (e.g. "orthogonal-arrow") draws a directional arrowhead at the
+                // end point on top of the usual wire style, for flowchart step-to-step connectors.
+                val hasArrowHead = stroke.stickerKind.endsWith("-arrow")
+                val wireStyle = if (hasArrowHead) stroke.stickerKind.removeSuffix("-arrow") else stroke.stickerKind
+                if (wireStyle == "straight") {
                     for (i in 0 until pointsList.size - 1) {
                         drawLine(
                             color = strokeColor,
@@ -981,7 +985,7 @@ fun DrawScope.renderStroke(
                         )
                     }
                 } else {
-                    val wirePath = if (stroke.stickerKind == "curved") {
+                    val wirePath = if (wireStyle == "curved") {
                         MindmapEngine.buildComposeCurvedPath(pointsList)
                     } else {
                         MindmapEngine.buildComposeOrthogonalPath(pointsList)
@@ -991,6 +995,10 @@ fun DrawScope.renderStroke(
                         color = strokeColor,
                         style = DrawStroke(width = actualWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
+                }
+                if (hasArrowHead) {
+                    val beforeTip = pointsList[pointsList.size - 2]
+                    drawArrowHead(p2, beforeTip, strokeColor, actualWidth, safeScale)
                 }
             }
         }

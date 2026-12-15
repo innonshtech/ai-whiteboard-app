@@ -3,6 +3,10 @@ package com.avitrisphare.whiteboard.presentation.canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path as ComposePath
+import com.avitrisphare.whiteboard.data.remote.AiDiagramPart
+import com.avitrisphare.whiteboard.data.remote.AiDiagramShape
+import com.avitrisphare.whiteboard.data.remote.AiMindMapNode
+import com.avitrisphare.whiteboard.data.remote.AiMindMapType
 import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
 import java.util.UUID
@@ -76,6 +80,283 @@ object MindmapEngine {
             linkToId = toNode.id,
             stickerKind = wireStyle
         )
+    }
+
+    private val AI_NODE_PALETTE = listOf(
+        PALETTE_ORANGE, PALETTE_BLUE, PALETTE_GREEN, PALETTE_PURPLE,
+        PALETTE_PINK, PALETTE_CYAN, PALETTE_YELLOW, PALETTE_RED
+    )
+
+    private fun aiNodeColor(colorKey: String?, branchIndex: Int): Int = when (colorKey?.uppercase()) {
+        "PURPLE" -> PALETTE_PURPLE
+        "CYAN" -> PALETTE_CYAN
+        "BLUE" -> PALETTE_BLUE
+        "PINK" -> PALETTE_PINK
+        "ORANGE" -> PALETTE_ORANGE
+        "YELLOW" -> PALETTE_YELLOW
+        "GREEN" -> PALETTE_GREEN
+        "RED" -> PALETTE_RED
+        else -> AI_NODE_PALETTE[branchIndex.mod(AI_NODE_PALETTE.size)]
+    }
+
+    private fun aiNodeWidth(label: String): Float = (label.length * 8f + 56f).coerceIn(150f, 260f)
+
+    /**
+     * Converts a Gemini-generated node list (AiCanvasApi) into editable board strokes. Positions
+     * are placeholders — the caller (CanvasViewModel.createAiMindMap) runs [layoutTree] (tree
+     * types) or a dedicated timeline layout afterward to arrange them for real.
+     */
+    fun generateFromAiNodes(nodes: List<AiMindMapNode>, type: AiMindMapType, center: Offset): List<Stroke> {
+        if (nodes.isEmpty()) return emptyList()
+        return when (type) {
+            AiMindMapType.TIMELINE -> generateAiTimeline(nodes, center)
+            AiMindMapType.FLOWCHART -> generateAiFlowchart(nodes, center)
+            AiMindMapType.MIND_MAP, AiMindMapType.CONCEPT_MAP -> generateAiTree(nodes, center)
+        }
+    }
+
+    private fun generateAiTree(nodes: List<AiMindMapNode>, center: Offset): List<Stroke> {
+        val rootAi = nodes.firstOrNull { it.parentId == null } ?: nodes.first()
+        val byId = nodes.associateBy { it.id }
+        val topLevelIds = nodes.filter { it.parentId == rootAi.id }.sortedBy { it.order }.map { it.id }
+
+        fun topLevelAncestorId(node: AiMindMapNode): String {
+            var current = node
+            while (true) {
+                val parentId = current.parentId ?: return current.id
+                if (parentId == rootAi.id) return current.id
+                current = byId[parentId] ?: return current.id
+            }
+        }
+
+        val nodeStrokes = linkedMapOf<String, Stroke>()
+        nodes.forEach { ai ->
+            val isRoot = ai.id == rootAi.id
+            val branchIndex = if (isRoot) 0 else topLevelIds.indexOf(topLevelAncestorId(ai)).coerceAtLeast(0)
+            val color = aiNodeColor(ai.colorKey, branchIndex)
+            val width = aiNodeWidth(ai.label)
+            val topLeft = Offset(center.x - width / 2f, center.y - 32f)
+            nodeStrokes[ai.id] = Stroke(
+                id = ai.id,
+                points = listOf(topLeft, Offset(topLeft.x + width, topLeft.y + 64f)),
+                colorValue = if (isRoot) PALETTE_DARK else color,
+                fillColor = PALETTE_LIGHT_FILL,
+                strokeWidth = 3f,
+                strokeType = StrokeType.ROUND_RECT,
+                cornerRadius = 16f,
+                stickerKind = if (isRoot) "mindmap:root" else "mindmap:branch",
+                text = ai.label
+            )
+        }
+
+        val connectors = nodes.mapNotNull { ai ->
+            val parentId = ai.parentId ?: return@mapNotNull null
+            val from = nodeStrokes[parentId] ?: return@mapNotNull null
+            val to = nodeStrokes[ai.id] ?: return@mapNotNull null
+            val connector = createConnector(from, to, color = to.colorValue, wireStyle = "curved")
+            if (ai.relationshipLabel.isNullOrBlank()) connector else connector.copy(text = ai.relationshipLabel)
+        }
+        return nodeStrokes.values.toList() + connectors
+    }
+
+    private fun generateAiFlowchart(nodes: List<AiMindMapNode>, center: Offset): List<Stroke> {
+        val ordered = nodes.sortedBy { it.order }
+        val boxWidth = 320f
+        val boxHeight = 100f
+        val nodeStrokes = linkedMapOf<String, Stroke>()
+        ordered.forEachIndexed { index, ai ->
+            val topLeft = Offset(center.x - boxWidth / 2f, center.y + index * (boxHeight + 10f))
+            nodeStrokes[ai.id] = Stroke(
+                id = ai.id,
+                points = listOf(topLeft, Offset(topLeft.x + boxWidth, topLeft.y + boxHeight)),
+                colorValue = PALETTE_DARK,
+                strokeWidth = 3f,
+                strokeType = StrokeType.ROUND_RECT,
+                cornerRadius = 16f,
+                stickerKind = "flow:process",
+                text = ai.label
+            )
+        }
+        val connectors = (1 until ordered.size).mapNotNull { i ->
+            val from = nodeStrokes[ordered[i - 1].id] ?: return@mapNotNull null
+            val to = nodeStrokes[ordered[i].id] ?: return@mapNotNull null
+            Stroke(
+                points = listOf(from.bounds.center, to.bounds.center),
+                colorValue = PALETTE_CYAN,
+                strokeWidth = 3.5f,
+                strokeType = StrokeType.CONNECTOR,
+                linkFromId = from.id,
+                linkToId = to.id,
+                stickerKind = "orthogonal-arrow"
+            )
+        }
+        return nodeStrokes.values.toList() + connectors
+    }
+
+    private fun generateAiTimeline(nodes: List<AiMindMapNode>, center: Offset): List<Stroke> {
+        val ordered = nodes.sortedBy { it.order }
+        val spacing = 260f
+        val cardWidth = 200f
+        val cardHeight = 76f
+        val stemLength = 70f
+        val totalWidth = spacing * (ordered.size - 1).coerceAtLeast(0)
+        val startX = center.x - totalWidth / 2f
+
+        val spine = Stroke(
+            points = listOf(Offset(startX, center.y), Offset(startX + totalWidth, center.y)),
+            colorValue = 0xFFCBD5E1.toInt(),
+            strokeWidth = 4f,
+            strokeType = StrokeType.LINE
+        )
+
+        val strokes = mutableListOf<Stroke>(spine)
+        ordered.forEachIndexed { index, ai ->
+            val x = startX + spacing * index
+            val above = index % 2 == 0
+            val color = aiNodeColor(ai.colorKey, index)
+            val markerCenter = Offset(x, center.y)
+
+            strokes += Stroke(
+                points = listOf(
+                    Offset(markerCenter.x - 8f, markerCenter.y - 8f),
+                    Offset(markerCenter.x + 8f, markerCenter.y + 8f)
+                ),
+                colorValue = color,
+                fillColor = color,
+                strokeWidth = 2f,
+                strokeType = StrokeType.ELLIPSE
+            )
+
+            val cardTop = if (above) markerCenter.y - stemLength - cardHeight else markerCenter.y + stemLength
+            strokes += Stroke(
+                points = listOf(markerCenter, Offset(x, if (above) cardTop + cardHeight else cardTop)),
+                colorValue = color,
+                strokeWidth = 2.5f,
+                strokeType = StrokeType.LINE
+            )
+
+            val label = listOfNotNull(ai.date?.takeIf { it.isNotBlank() }, ai.label).joinToString("\n")
+            strokes += Stroke(
+                id = ai.id,
+                points = listOf(
+                    Offset(x - cardWidth / 2f, cardTop),
+                    Offset(x + cardWidth / 2f, cardTop + cardHeight)
+                ),
+                colorValue = color,
+                fillColor = PALETTE_LIGHT_FILL,
+                strokeWidth = 3f,
+                strokeType = StrokeType.ROUND_RECT,
+                cornerRadius = 14f,
+                stickerKind = "mindmap:timeline",
+                text = label
+            )
+        }
+        return strokes
+    }
+
+    private fun lightenColor(color: Int, factor: Float): Int {
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        val lr = (r + (255 - r) * factor).toInt().coerceIn(0, 255)
+        val lg = (g + (255 - g) * factor).toInt().coerceIn(0, 255)
+        val lb = (b + (255 - b) * factor).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (lr shl 16) or (lg shl 8) or lb
+    }
+
+    private fun diagramShapeStrokeType(shape: AiDiagramShape): StrokeType = when (shape) {
+        AiDiagramShape.ELLIPSE -> StrokeType.ELLIPSE
+        AiDiagramShape.RECTANGLE -> StrokeType.RECTANGLE
+        AiDiagramShape.ROUND_RECT -> StrokeType.ROUND_RECT
+        AiDiagramShape.CIRCLE -> StrokeType.CIRCLE
+        AiDiagramShape.TRIANGLE -> StrokeType.TRIANGLE
+    }
+
+    /**
+     * Converts a Gemini-generated labeled diagram (AiCanvasApi) into editable board strokes: one
+     * shape per part (plain colored shapes — already draggable/recolorable/resizable via the
+     * board's normal shape editing, no mindmap-specific toolbar needed), plus an outside text
+     * label and a straight leader line (a real CONNECTOR, so it follows either end when dragged)
+     * for each. Labels stack down the left or right side depending on which half of the diagram
+     * their part sits in, mirroring a typical textbook labeled diagram.
+     */
+    fun generateFromAiDiagram(parts: List<AiDiagramPart>, center: Offset): List<Stroke> {
+        if (parts.isEmpty()) return emptyList()
+
+        val diagramSize = 460f
+        val originX = center.x - diagramSize / 2f
+        val originY = center.y - diagramSize / 2f
+        fun toWorld(v: Float) = v / 1000f * diagramSize
+
+        data class Built(val part: AiDiagramPart, val shapeStroke: Stroke)
+
+        val built = parts.mapIndexed { index, part ->
+            val left = originX + toWorld(part.x)
+            val top = originY + toWorld(part.y)
+            val width = toWorld(part.width).coerceAtLeast(16f)
+            val height = toWorld(part.height).coerceAtLeast(16f)
+            val borderColor = aiNodeColor(part.colorKey, index)
+            val fillColor = lightenColor(borderColor, 0.82f)
+            val shapeStroke = Stroke(
+                id = part.id,
+                points = listOf(Offset(left, top), Offset(left + width, top + height)),
+                colorValue = borderColor,
+                fillColor = fillColor,
+                strokeWidth = 3f,
+                strokeType = diagramShapeStrokeType(part.shape),
+                cornerRadius = if (part.shape == AiDiagramShape.ROUND_RECT) 16f else 0f,
+                stickerKind = "diagram:part"
+            )
+            Built(part, shapeStroke)
+        }
+
+        val diagramCenterX = originX + diagramSize / 2f
+        val leftSide = built.filter { it.shapeStroke.bounds.center.x < diagramCenterX }
+            .sortedBy { it.shapeStroke.bounds.center.y }
+        val rightSide = built.filter { it.shapeStroke.bounds.center.x >= diagramCenterX }
+            .sortedBy { it.shapeStroke.bounds.center.y }
+
+        val labelWidth = 170f
+        val labelHeight = 40f
+        val labelGap = 60f
+        val labelSpacing = 56f
+
+        fun layoutSide(side: List<Built>, onLeft: Boolean): List<Stroke> {
+            if (side.isEmpty()) return emptyList()
+            val totalHeight = labelSpacing * (side.size - 1)
+            var y = center.y - totalHeight / 2f
+            val result = mutableListOf<Stroke>()
+            side.forEach { item ->
+                val labelX = if (onLeft) originX - labelGap - labelWidth else originX + diagramSize + labelGap
+                val labelId = "${item.part.id}_label"
+                val labelStroke = Stroke(
+                    id = labelId,
+                    points = listOf(Offset(labelX, y - labelHeight / 2f)),
+                    colorValue = PALETTE_DARK,
+                    strokeWidth = 18f,
+                    strokeType = StrokeType.TEXT,
+                    text = item.part.label,
+                    stickerKind = "diagram:label"
+                )
+                val anchorX = if (onLeft) item.shapeStroke.bounds.left else item.shapeStroke.bounds.right
+                val leader = Stroke(
+                    points = listOf(Offset(anchorX, item.shapeStroke.bounds.center.y), Offset(labelX, y)),
+                    colorValue = 0xFF94A3B8.toInt(),
+                    strokeWidth = 2.5f,
+                    strokeType = StrokeType.CONNECTOR,
+                    linkFromId = item.shapeStroke.id,
+                    linkToId = labelId,
+                    stickerKind = "straight"
+                )
+                result += labelStroke
+                result += leader
+                y += labelSpacing
+            }
+            return result
+        }
+
+        val labelsAndLeaders = layoutSide(leftSide, onLeft = true) + layoutSide(rightSide, onLeft = false)
+        return built.map { it.shapeStroke } + labelsAndLeaders
     }
 
     fun calculateBoundaryIntersection(rect: Rect, target: Offset): Offset {
