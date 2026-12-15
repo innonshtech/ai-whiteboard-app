@@ -196,7 +196,8 @@ class PanelApi(
         classroomId: String,
         date: String,
         records: List<PanelAttendanceRecordInput>,
-        licenseKey: String? = null
+        licenseKey: String? = null,
+        channel: String = "REGISTER"
     ): ApiCall<PanelMarkAttendanceResult> {
         if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
         if (classroomId.isBlank()) return ApiCall.Err("No classroom is linked to this panel.")
@@ -204,6 +205,7 @@ class PanelApi(
             mapOf(
                 "classroomId" to classroomId,
                 "date" to date,
+                "channel" to channel,
                 "records" to records.map { rec ->
                     buildMap<String, Any?> {
                         put("studentId", rec.studentId)

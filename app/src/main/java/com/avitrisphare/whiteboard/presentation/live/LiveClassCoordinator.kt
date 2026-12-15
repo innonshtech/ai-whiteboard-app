@@ -84,6 +84,7 @@ class LiveClassCoordinator @Inject constructor(
     private val ui = MutableStateFlow(LiveClassUiState())
     val state: StateFlow<LiveClassUiState> = ui.asStateFlow()
     val cameraTrack: StateFlow<VideoTrack?> = publisher.cameraTrack
+    val remoteStudentVideos: StateFlow<Map<String, VideoTrack>> = publisher.remoteStudentVideoTracks
 
     private var accessToken: String = ""
     private var pendingProjectionData: Intent? = null
@@ -420,11 +421,19 @@ class LiveClassCoordinator @Inject constructor(
         }
     }
 
-    fun allowMic(studentId: String) = controls(mapOf("allowMicStudentId" to studentId))
+    fun allowMic(studentId: String) = controls(
+        mapOf("allowMicStudentId" to studentId, "allowCameraStudentId" to studentId)
+    )
+
+    fun allowCamera(studentId: String) = controls(mapOf("allowCameraStudentId" to studentId))
+
+    fun toggleStudentCameras() = controls(
+        mapOf("studentsCanPublishCamera" to !ui.value.room.studentsCanPublishCamera)
+    )
 
     fun mute(studentId: String) = controls(mapOf("muteStudentId" to studentId))
 
-    fun muteAll() = controls(mapOf("grantVoiceStudentId" to null))
+    fun muteAll() = controls(mapOf("muteAll" to true))
 
     fun kickStudent(studentId: String) = controls(mapOf("kickStudentId" to studentId))
 

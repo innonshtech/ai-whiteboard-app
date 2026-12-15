@@ -12,7 +12,8 @@ data class LiveStudent(
     val handRaised: Boolean = false,
     val handPosition: Int? = null,
     val canSpeak: Boolean = false,
-    val isMuted: Boolean = true
+    val isMuted: Boolean = true,
+    val cameraAllowed: Boolean = false
 )
 
 data class LivePollOption(val id: String, val text: String, val votes: Int)
@@ -33,7 +34,8 @@ data class LiveRoomSnapshot(
     val poll: LivePoll? = null,
     val chat: List<LiveChatLine> = emptyList(),
     val chatEnabled: Boolean = true,
-    val roomLocked: Boolean = false
+    val roomLocked: Boolean = false,
+    val studentsCanPublishCamera: Boolean = false
 ) {
     val visibleStudents: List<LiveStudent> get() = students.take(LIVE_CLASS_SEAT_CAP)
     val overCap: Boolean get() = students.size > LIVE_CLASS_SEAT_CAP
@@ -87,7 +89,8 @@ fun mergeSession(current: LiveRoomSnapshot, type: String, payload: JsonObject?):
             poll = if (payload.has("poll")) payload.obj("poll")?.let(::parsePoll) else current.poll,
             chat = payload.chatLines() ?: current.chat,
             chatEnabled = payload.bool("chatEnabled") ?: current.chatEnabled,
-            roomLocked = payload.bool("roomLocked") ?: current.roomLocked
+            roomLocked = payload.bool("roomLocked") ?: current.roomLocked,
+            studentsCanPublishCamera = payload.bool("studentsCanPublishCamera") ?: current.studentsCanPublishCamera
         )
         "session:roster" -> current.copy(students = payload.students() ?: current.students)
         "session:chat" -> current.copy(chat = (current.chat + parseChat(payload)).takeLast(80))
@@ -142,7 +145,8 @@ private fun JsonObject.students(): List<LiveStudent>? {
             handRaised = student.bool("handRaised") ?: false,
             handPosition = student.get("handPosition")?.takeIf { !it.isJsonNull }?.asInt,
             canSpeak = student.bool("canSpeak") ?: false,
-            isMuted = student.bool("isMuted") ?: true
+            isMuted = student.bool("isMuted") ?: true,
+            cameraAllowed = student.bool("cameraAllowed") ?: false
         )
     }
 }

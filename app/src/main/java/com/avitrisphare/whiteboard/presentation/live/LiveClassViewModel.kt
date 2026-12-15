@@ -14,6 +14,7 @@ class LiveClassViewModel @Inject constructor(
 ) : ViewModel() {
     val state: StateFlow<LiveClassUiState> = coordinator.state
     val cameraTrack: StateFlow<VideoTrack?> = coordinator.cameraTrack
+    val remoteStudentVideos: StateFlow<Map<String, VideoTrack>> = coordinator.remoteStudentVideos
 
     fun refreshPermissions() = coordinator.refreshPermissions()
 
@@ -64,6 +65,10 @@ class LiveClassViewModel @Inject constructor(
     fun closePoll() = coordinator.closePoll()
 
     fun allowMic(studentId: String) = coordinator.allowMic(studentId)
+
+    fun allowCamera(studentId: String) = coordinator.allowCamera(studentId)
+
+    fun toggleStudentCameras() = coordinator.toggleStudentCameras()
 
     fun mute(studentId: String) = coordinator.mute(studentId)
 

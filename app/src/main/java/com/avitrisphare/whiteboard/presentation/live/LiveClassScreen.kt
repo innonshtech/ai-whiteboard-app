@@ -1637,6 +1637,13 @@ private fun StageBroadcastCard(
     viewModel: LiveClassViewModel,
     modifier: Modifier = Modifier
 ) {
+    val remoteStudents by viewModel.remoteStudentVideos.collectAsState()
+    val spotlight = remoteStudents.entries.firstOrNull { (studentId, _) ->
+        state.activeSpeakers.any { it.contains(studentId) }
+    } ?: remoteStudents.entries.firstOrNull()
+    val spotlightName = spotlight?.let { (studentId, _) ->
+        state.room.visibleStudents.firstOrNull { it.studentId == studentId }?.name ?: "Student"
+    }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
@@ -1737,6 +1744,38 @@ private fun StageBroadcastCard(
                         color = Color(0xFFCBD5E1),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            spotlight?.let { (_, track) ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(14.dp)
+                        .width(160.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(2.dp, Color(0xFF34D399), RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0F172A))
+                ) {
+                    LiveKitVideoSurface(
+                        track = track,
+                        mirror = false,
+                        preparePreview = { renderer, mirror -> viewModel.preparePreview(renderer, mirror) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Text(
+                        text = spotlightName ?: "Student",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xCC0F172A))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -1963,6 +2002,7 @@ private fun ClassroomConsoleCard(
 
         when (selectedTab) {
             LiveConsoleTab.PEOPLE -> {
+                val remoteStudents by viewModel.remoteStudentVideos.collectAsState()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1976,6 +2016,29 @@ private fun ClassroomConsoleCard(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (state.room.studentsCanPublishCamera) Color(0xFFDCFCE7) else Color.White)
+                            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
+                            .clickable(onClick = viewModel::toggleStudentCameras)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            if (state.room.studentsCanPublishCamera) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                            null,
+                            tint = if (state.room.studentsCanPublishCamera) Color(0xFF11803A) else Color(0xFF627188),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (state.room.studentsCanPublishCamera) "Cams On" else "Allow Cams",
+                            color = if (state.room.studentsCanPublishCamera) Color(0xFF11803A) else Color(0xFF0F172A),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -2018,6 +2081,7 @@ private fun ClassroomConsoleCard(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         filteredStudents.forEach { student ->
+                            val studentCamera = remoteStudents[student.studentId]
                             val isSpeaking = state.activeSpeakers.any { it.contains(student.studentId) || it.equals(student.name, ignoreCase = true) }
                             val statusText = when {
                                 isSpeaking && student.handRaised -> "Speaking · Hand #${student.handPosition ?: 1}"
@@ -2048,7 +2112,16 @@ private fun ClassroomConsoleCard(
                                             .background(if (student.handRaised) Color(0xFFF26A1B) else Color(0xFF2E2466)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(initialsOf(student.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        if (studentCamera != null) {
+                                            LiveKitVideoSurface(
+                                                track = studentCamera,
+                                                mirror = false,
+                                                preparePreview = { renderer, mirror -> viewModel.preparePreview(renderer, mirror) },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(initialsOf(student.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
                                     }
                                     Column {
                                         Text(student.name, color = Color(0xFF0F172A), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2071,6 +2144,17 @@ private fun ClassroomConsoleCard(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (!student.cameraAllowed && !state.room.studentsCanPublishCamera) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color(0xFF0F172A))
+                                                .clickable { viewModel.allowCamera(student.studentId) }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text("Allow Cam", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
@@ -2150,6 +2234,11 @@ private fun ClassroomConsoleCard(
                                         shape = RoundedCornerShape(999.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF26A1B))
                                     ) { Text("Allow Mic", fontSize = 12.sp) }
+                                    Button(
+                                        onClick = { viewModel.allowCamera(student.studentId) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F172A))
+                                    ) { Text("Allow Cam", fontSize = 12.sp) }
                                     OutlinedButton(
                                         onClick = { viewModel.dismissHand(student.studentId) },
                                         shape = RoundedCornerShape(999.dp)

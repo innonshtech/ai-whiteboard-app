@@ -7,11 +7,14 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.BackupVideoCodec
+import io.livekit.android.room.participant.VideoTrackPublishDefaults
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +40,8 @@ class LiveKitRoomPublisher(private val appContext: Context) {
     val cameraTrack: StateFlow<VideoTrack?> = camera
     private val activeSpeakers = MutableStateFlow<List<String>>(emptyList())
     val activeSpeakerNames: StateFlow<List<String>> = activeSpeakers
+    private val remoteStudentVideos = MutableStateFlow<Map<String, VideoTrack>>(emptyMap())
+    val remoteStudentVideoTracks: StateFlow<Map<String, VideoTrack>> = remoteStudentVideos
 
     private fun ensureRoom(): Room = room ?: LiveKit.create(appContext).also { room = it }
 
@@ -90,10 +95,15 @@ class LiveKitRoomPublisher(private val appContext: Context) {
             eventsJob?.cancel()
             eventsJob = scope.launch {
                 next.events.events.collect { event ->
-                    if (event is RoomEvent.ActiveSpeakersChanged) {
-                        activeSpeakers.value = event.speakers.mapNotNull { participant ->
-                            participant.name?.takeIf { it.isNotBlank() } ?: participant.identity?.value
+                    when (event) {
+                        is RoomEvent.ActiveSpeakersChanged -> {
+                            activeSpeakers.value = event.speakers.mapNotNull { participant ->
+                                participant.name?.takeIf { it.isNotBlank() } ?: participant.identity?.value
+                            }
                         }
+                        is RoomEvent.TrackSubscribed -> rememberStudentCamera(event)
+                        is RoomEvent.TrackUnsubscribed -> forgetStudentCamera(event)
+                        else -> Unit
                     }
                 }
             }
@@ -118,10 +128,12 @@ class LiveKitRoomPublisher(private val appContext: Context) {
             camera.value = null
             return
         }
+        // One 720p layer. Simulcast was leaving phones on the 320x180 layer.
         participant.videoTrackCaptureDefaults = LocalVideoTrackOptions(
             position = if (front) CameraPosition.FRONT else CameraPosition.BACK,
-            captureParams = VideoCaptureParameter(1920, 1080, 30)
+            captureParams = VideoCaptureParameter(1280, 720, 24)
         )
+        participant.videoTrackPublishDefaults = singleLayerDefaults(VideoEncoding(900_000, 24))
         participant.setCameraEnabled(true)
         camera.value = participant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
     }
@@ -132,8 +144,21 @@ class LiveKitRoomPublisher(private val appContext: Context) {
             participant.setScreenShareEnabled(false, null)
             return
         }
+        // The panel is 3840x2160. Encoding that in VP8 falls to 2–3 fps on the student phone.
+        participant.screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            captureParams = VideoCaptureParameter(1280, 720, 15)
+        )
+        participant.screenShareTrackPublishDefaults = singleLayerDefaults(VideoEncoding(1_500_000, 15))
         participant.setScreenShareEnabled(true, permission)
     }
+
+    private fun singleLayerDefaults(encoding: VideoEncoding) = VideoTrackPublishDefaults(
+        videoEncoding = encoding,
+        simulcast = false,
+        videoCodec = "h264",
+        backupCodec = BackupVideoCodec(codec = "vp8", encoding = encoding, simulcast = false)
+    )
 
     fun preparePreview(renderer: TextureViewRenderer, mirror: Boolean = false) {
         val current = ensureRoom()
@@ -164,10 +189,30 @@ class LiveKitRoomPublisher(private val appContext: Context) {
         }
     }
 
+    private fun rememberStudentCamera(event: RoomEvent.TrackSubscribed) {
+        val studentId = studentIdOf(event.participant.identity?.value) ?: return
+        val video = event.track as? VideoTrack ?: return
+        if (event.publication.source != Track.Source.CAMERA) return
+        remoteStudentVideos.value = remoteStudentVideos.value + (studentId to video)
+    }
+
+    private fun forgetStudentCamera(event: RoomEvent.TrackUnsubscribed) {
+        val studentId = studentIdOf(event.participant.identity?.value) ?: return
+        if (event.publications.source != Track.Source.CAMERA) return
+        remoteStudentVideos.value = remoteStudentVideos.value - studentId
+    }
+
+    private fun studentIdOf(identity: String?): String? {
+        val value = identity ?: return null
+        if (!value.startsWith("student-")) return null
+        return value.removePrefix("student-").substringBefore(':').ifBlank { null }
+    }
+
     private suspend fun releaseRoom() {
         eventsJob?.cancel()
         eventsJob = null
         activeSpeakers.value = emptyList()
+        remoteStudentVideos.value = emptyMap()
         camera.value = null
         val current = room
         room = null

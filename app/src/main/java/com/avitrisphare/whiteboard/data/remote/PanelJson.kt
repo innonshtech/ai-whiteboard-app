@@ -401,6 +401,14 @@ data class PanelAttendanceStudent(
     val attendancePercentage: Int
 )
 
+data class PanelLiveLecture(
+    val subject: String,
+    val roomNumber: String,
+    val startTime: String,
+    val endTime: String,
+    val state: String
+)
+
 data class PanelClassRoster(
     val classroomId: String,
     val className: String,
@@ -409,7 +417,9 @@ data class PanelClassRoster(
     val date: String,
     val isLocked: Boolean,
     val isPanelSynced: Boolean,
-    val students: List<PanelAttendanceStudent>
+    val students: List<PanelAttendanceStudent>,
+    val canMarkLive: Boolean = false,
+    val liveLecture: PanelLiveLecture? = null
 )
 
 data class PanelAttendanceRecordInput(
@@ -482,6 +492,16 @@ fun parseClassRoster(json: String): ApiCall<PanelClassRoster> {
                 )
             }
         }
+        val liveObj = root.obj("liveLecture")
+        val liveLecture = liveObj?.let { lecture ->
+            PanelLiveLecture(
+                subject = lecture.str("subject").orEmpty(),
+                roomNumber = lecture.str("roomNumber").orEmpty(),
+                startTime = lecture.str("startTime").orEmpty(),
+                endTime = lecture.str("endTime").orEmpty(),
+                state = lecture.str("state").orEmpty()
+            )
+        }
         ApiCall.Ok(
             PanelClassRoster(
                 classroomId = classroomId,
@@ -491,7 +511,9 @@ fun parseClassRoster(json: String): ApiCall<PanelClassRoster> {
                 date = root.str("date").orEmpty(),
                 isLocked = root.get("isLocked")?.takeIf { !it.isJsonNull }?.asBoolean == true,
                 isPanelSynced = root.get("isPanelSynced")?.takeIf { !it.isJsonNull }?.asBoolean == true,
-                students = students
+                students = students,
+                canMarkLive = root.get("canMarkLive")?.takeIf { !it.isJsonNull }?.asBoolean == true,
+                liveLecture = liveLecture
             )
         )
     } catch (_: Exception) {

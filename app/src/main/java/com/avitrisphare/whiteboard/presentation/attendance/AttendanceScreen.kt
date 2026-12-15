@@ -66,6 +66,7 @@ import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelAttendanceRecordInput
 import com.avitrisphare.whiteboard.data.remote.PanelAttendanceStatus
+import com.avitrisphare.whiteboard.data.remote.PanelLiveLecture
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
@@ -73,6 +74,15 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun shiftIsoDate(iso: String, deltaDays: Int): String {
+    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val parsed = fmt.parse(iso) ?: return iso
+    val cal = java.util.Calendar.getInstance()
+    cal.time = parsed
+    cal.add(java.util.Calendar.DAY_OF_MONTH, deltaDays)
+    return fmt.format(cal.time)
+}
 
 enum class StudentPresence {
     PRESENT,
@@ -110,6 +120,9 @@ fun AttendanceScreen(
     val todayIso = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     }
+    var attendanceMode by remember { mutableStateOf("LIVE") }
+    var registerDate by remember { mutableStateOf(todayIso) }
+    val fetchDate = if (attendanceMode == "LIVE") todayIso else registerDate
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -122,6 +135,8 @@ fun AttendanceScreen(
     var resolvedClassroomName by remember { mutableStateOf(classroomName) }
     var resolvedSubject by remember { mutableStateOf(subject) }
     var isLocked by remember { mutableStateOf(false) }
+    var canMarkLive by remember { mutableStateOf(false) }
+    var liveLecture by remember { mutableStateOf<PanelLiveLecture?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
     var searchQuery by remember { mutableStateOf("") }
@@ -130,7 +145,7 @@ fun AttendanceScreen(
     var remarksText by remember { mutableStateOf("") }
     var hasChanges by remember { mutableStateOf(false) }
 
-    LaunchedEffect(teacher.accessToken, classroomId, classroomName, reloadTick) {
+    LaunchedEffect(teacher.accessToken, classroomId, classroomName, reloadTick, fetchDate) {
         isLoading = true
         errorMessage = null
 
@@ -164,7 +179,7 @@ fun AttendanceScreen(
             val rosterRes = panelApi.getClassAttendanceRoster(
                 accessToken = teacher.accessToken,
                 classroomId = targetClassId,
-                date = todayIso,
+                date = fetchDate,
                 licenseKey = licenseKey
             )
         ) {
@@ -174,6 +189,8 @@ fun AttendanceScreen(
                 resolvedClassroomName = data.className.ifBlank { classroomName }
                 resolvedSubject = data.subject?.takeIf { it.isNotBlank() } ?: subject
                 isLocked = data.isLocked
+                canMarkLive = data.canMarkLive
+                liveLecture = data.liveLecture
                 roster.clear()
                 roster.addAll(
                     data.students.map { s ->
@@ -210,6 +227,15 @@ fun AttendanceScreen(
     val absentCount = roster.count { it.presence == StudentPresence.ABSENT }
     val lateCount = roster.count { it.presence == StudentPresence.LATE }
     val attendancePct = if (totalCount > 0) ((presentCount + lateCount * 0.5) / totalCount * 100).toInt() else 0
+    val liveBlocked = attendanceMode == "LIVE" && !canMarkLive
+    val liveBanner = when {
+        attendanceMode == "REGISTER" ->
+            "Class register · update this day or any earlier day, including after the lecture ends."
+        canMarkLive && liveLecture != null ->
+            "Live now · ${liveLecture?.subject} · ${liveLecture?.startTime}–${liveLecture?.endTime}. Attendance closes when the lecture ends."
+        else ->
+            "No live lecture right now. Update this day or any other day from Class Register."
+    }
 
     val filteredList = remember(roster.toList(), searchQuery, filterPresence) {
         roster.filter { s ->
@@ -267,6 +293,87 @@ fun AttendanceScreen(
                     }
                 }
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("LIVE" to "Live Lecture", "REGISTER" to "Class Register").forEach { (mode, label) ->
+                    val selected = attendanceMode == mode
+                    Text(
+                        text = label,
+                        color = if (selected) Color.White else Color(0xFF334155),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) Color(0xFF4F46E5) else Color(0xFFF1F5F9))
+                            .clickable {
+                                attendanceMode = mode
+                                if (mode == "LIVE") registerDate = todayIso
+                            }
+                            .padding(vertical = 10.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (liveBlocked) Color(0xFF111827) else Color(0xFFEEF2FF))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = liveBanner,
+                    color = if (liveBlocked) Color(0xFFF8FAFC) else Color(0xFF312E81),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+                if (attendanceMode == "REGISTER") {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Previous day",
+                            color = Color(0xFF4F46E5),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.clickable {
+                                registerDate = shiftIsoDate(registerDate, -1)
+                            }
+                        )
+                        Text(
+                            text = registerDate,
+                            color = Color(0xFF0F172A),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        if (registerDate < todayIso) {
+                            Text(
+                                text = "Next day",
+                                color = Color(0xFF4F46E5),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.clickable {
+                                    val next = shiftIsoDate(registerDate, 1)
+                                    if (next <= todayIso) registerDate = next
+                                }
+                            )
+                        }
+                    }
+                } else if (liveBlocked) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Open Class Register",
+                        color = Color(0xFF22D3EE),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { attendanceMode = "REGISTER" }
+                    )
+                }
+            }
 
             // 2. METRICS ROW
             Row(
@@ -415,7 +522,7 @@ fun AttendanceScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFDCFCE7))
                         .border(1.dp, Color(0xFFBBF7D0), RoundedCornerShape(8.dp))
-                        .clickable(enabled = !isLoading && !isLocked && roster.isNotEmpty()) {
+                        .clickable(enabled = !isLoading && !isLocked && !liveBlocked && roster.isNotEmpty()) {
                             roster.indices.forEach { i ->
                                 if (!roster[i].isApprovedLeave) {
                                     roster[i] = roster[i].copy(presence = StudentPresence.PRESENT)
@@ -446,7 +553,7 @@ fun AttendanceScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFF1F5F9))
                         .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))
-                        .clickable(enabled = !isLoading && !isLocked && roster.isNotEmpty()) {
+                        .clickable(enabled = !isLoading && !isLocked && !liveBlocked && roster.isNotEmpty()) {
                             roster.indices.forEach { i ->
                                 if (!roster[i].isApprovedLeave) {
                                     roster[i] = roster[i].copy(presence = StudentPresence.ABSENT)
@@ -595,7 +702,7 @@ fun AttendanceScreen(
                             items(filteredList, key = { it.id }, contentType = { "student" }) { student ->
                                 StudentAttendanceCard(
                                     student = student,
-                                    isLocked = isLocked || student.isApprovedLeave,
+                                    isLocked = isLocked || liveBlocked || student.isApprovedLeave,
                                     onPresenceChange = { newPresence ->
                                         val idx = roster.indexOfFirst { it.id == student.id }
                                         if (idx != -1 && !roster[idx].isApprovedLeave) {
@@ -615,7 +722,7 @@ fun AttendanceScreen(
             }
 
             // 5. STICKY FOOTER ACTION BAR
-            val canSubmit = !isLoading && !isSubmitting && !isLocked && roster.isNotEmpty() && !resolvedClassroomId.isNullOrBlank()
+            val canSubmit = !isLoading && !isSubmitting && !isLocked && !liveBlocked && roster.isNotEmpty() && !resolvedClassroomId.isNullOrBlank()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -642,6 +749,7 @@ fun AttendanceScreen(
                             errorMessage != null -> "Unable to sync with school server"
                             totalCount == 0 -> "Enroll students in Admin to take attendance"
                             isLocked -> "Attendance for this date is locked"
+                            liveBlocked -> "No live lecture right now"
                             hasChanges -> "Unsaved attendance records on this panel"
                             else -> "Records synced to Teacher, Student & Admin portals"
                         },
@@ -683,9 +791,10 @@ fun AttendanceScreen(
                                 val res = panelApi.markAttendance(
                                     accessToken = teacher.accessToken,
                                     classroomId = activeClassId,
-                                    date = todayIso,
+                                    date = fetchDate,
                                     records = recordsToSubmit,
-                                    licenseKey = licenseKey
+                                    licenseKey = licenseKey,
+                                    channel = if (attendanceMode == "LIVE") "LIVE" else "REGISTER"
                                 )
                                 isSubmitting = false
                                 when (res) {
