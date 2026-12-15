@@ -2,6 +2,7 @@ package com.avitrisphare.whiteboard.presentation.canvas
 
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.DialogProperties
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
@@ -205,6 +206,8 @@ import com.avitrisphare.whiteboard.presentation.canvas.export.ExportResult
 import com.avitrisphare.whiteboard.presentation.threed.PlacedThreeDWidget
 import com.avitrisphare.whiteboard.presentation.threed.ThreeDLibraryDialog
 import com.avitrisphare.whiteboard.presentation.threed.ThreeDModelWidget
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabHostScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabLibraryDialog
 import com.avitrisphare.whiteboard.presentation.canvas.export.WhiteboardExportManager
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -1612,6 +1615,9 @@ fun CanvasScreen(
     var showYouTubeDialog by remember { mutableStateOf(false) }
     var show3DLibrary by remember { mutableStateOf(false) }
     var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
+    var showVirtualLabsLibrary by remember { mutableStateOf(false) }
+    var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
     var imageSearchTerm by remember { mutableStateOf("") }
     var youtubeQuery by remember { mutableStateOf("") }
@@ -4667,6 +4673,7 @@ fun CanvasScreen(
             onSearchImages = { showImageSearch = true },
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
             onOpen3DLibrary = { show3DLibrary = true },
+            onOpenVirtualLabs = { showVirtualLabsLibrary = true },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -4929,6 +4936,42 @@ fun CanvasScreen(
                     }
                 )
             }
+        }
+
+        if (showVirtualLabsLibrary) {
+            VirtualLabLibraryDialog(
+                onDismiss = { showVirtualLabsLibrary = false },
+                onOpenLab = { labId, teacherMode ->
+                    showVirtualLabsLibrary = false
+                    activeVirtualLabId = labId
+                    activeVirtualLabTeacherMode = teacherMode
+                }
+            )
+        }
+
+        activeVirtualLabId?.let { labId ->
+            VirtualLabHostScreen(
+                labId = labId,
+                initialTeacherMode = activeVirtualLabTeacherMode,
+                source = "whiteboard",
+                onBack = { activeVirtualLabId = null },
+                onInsertObservationSummaryToBoard = { summaryText ->
+                    val center = CanvasTransform.screenToWorld(
+                        screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                        scale = canvasScale,
+                        offset = Offset(canvasOffsetX, canvasOffsetY)
+                    )
+                    val textColor = if (state.isDarkCanvas) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+                    viewModel.addTextOrSticky(
+                        text = summaryText,
+                        worldPoint = center,
+                        isSticky = false,
+                        color = textColor
+                    )
+                    activeVirtualLabId = null
+                    Toast.makeText(context, "Observation table added to whiteboard", Toast.LENGTH_SHORT).show()
+                }
+            )
         }
 
         // Context paste popup at touched location on long press of empty canvas
@@ -6830,6 +6873,7 @@ fun CanvasScreen(
                         "Stopwatch" to { showCommandPalette = false; stopwatchState = stopwatchState.copy(isVisible = true); bringToolToFront(UtilityToolKind.STOPWATCH) },
                         "Scientific Calculator" to { showCommandPalette = false; calculatorState = calculatorState.copy(isVisible = true); bringToolToFront(UtilityToolKind.CALCULATOR) },
                         "Periodic Table" to { showCommandPalette = false; periodicTableState = periodicTableState.copy(isVisible = true); bringToolToFront(UtilityToolKind.PERIODIC_TABLE) },
+                        "Virtual Labs: Open Simulations" to { showCommandPalette = false; showVirtualLabsLibrary = true },
                         "Graph paper" to { showCommandPalette = false; viewModel.toggleGraphPaper() },
                         "Standard eraser" to { showCommandPalette = false; viewModel.setEraserMode(EraserMode.STANDARD) },
                         "Smart eraser" to { showCommandPalette = false; viewModel.setEraserMode(EraserMode.SMART) },

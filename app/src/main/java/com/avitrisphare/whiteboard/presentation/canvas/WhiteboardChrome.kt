@@ -338,6 +338,7 @@ fun AvitriSphareWhiteboardChrome(
     onSearchImages: () -> Unit,
     onInsertVideo: () -> Unit,
     onOpen3DLibrary: () -> Unit = {},
+    onOpenVirtualLabs: () -> Unit = {},
     onYouTube: () -> Unit,
     shadeFromTop: Boolean,
     onToggleShadeSide: () -> Unit,
@@ -2401,6 +2402,10 @@ fun AvitriSphareWhiteboardChrome(
                             panel = null
                             onOpen3DLibrary()
                         }
+                        PopoverRow(Icons.Default.Science, "Virtual Labs") {
+                            panel = null
+                            onOpenVirtualLabs()
+                        }
                     }
                     "split" -> DockPopover(title = "Split Screen", onClose = { panel = null }) {
                         Text(
@@ -2450,6 +2455,7 @@ fun AvitriSphareWhiteboardChrome(
                         PopoverRow(Icons.Default.Timer, stringResource(R.string.util_stopwatch), isStopwatchVisible) { panel = null; onToggleStopwatch() }
                         PopoverRow(Icons.Default.Calculate, stringResource(R.string.util_calculator), isCalculatorVisible) { panel = null; onToggleCalculator() }
                         PopoverRow(Icons.Default.Science, stringResource(R.string.util_periodic), isPeriodicTableVisible) { panel = null; onTogglePeriodicTable() }
+                        PopoverRow(Icons.Default.Science, "Virtual Labs") { panel = null; onOpenVirtualLabs() }
                         PopoverRow(Icons.Default.Language, "AI Translator", isTranslatorVisible) { panel = null; onToggleTranslator() }
                         PopoverRow(Icons.Default.CleaningServices, stringResource(R.string.tool_clean_all)) { panel = null; onCleanAll() }
                         PopoverRow(Icons.Default.LayersClear, stringResource(R.string.clear_all)) { panel = null; onClear() }
@@ -2676,6 +2682,9 @@ fun AvitriSphareWhiteboardChrome(
                                 },
                                 ToolTile(Icons.Default.Science, stringResource(R.string.util_periodic), Color(0xFF10B981), isPeriodicTableVisible) {
                                     panel = null; onTogglePeriodicTable()
+                                },
+                                ToolTile(Icons.Default.Science, "Virtual Labs", Color(0xFF2563EB)) {
+                                    panel = null; onOpenVirtualLabs()
                                 },
                                 ToolTile(Icons.Default.Curtains, stringResource(R.string.curtain_title), Color(0xFF8B5CF6), isCurtainVisible) {
                                     panel = null; onToggleCurtain()
