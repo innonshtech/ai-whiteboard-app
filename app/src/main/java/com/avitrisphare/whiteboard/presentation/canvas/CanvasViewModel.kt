@@ -5933,6 +5933,12 @@ class CanvasViewModel @Inject constructor(
     /** Prefill for the Worksheet form's "class" field — the panel's own classroom, if signed in. */
     fun currentClassroomLabel(): String = PanelSessionStore(context).snapshot().classroomName
 
+    /** Fetches the authenticated teacher's read-only profile details from avitrisphare.webapi. */
+    suspend fun loadTeacherProfile(): ApiCall<com.avitrisphare.whiteboard.data.remote.TeacherSelfProfile> {
+        val token = PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()
+        return panelApi.getTeacherProfile(token)
+    }
+
     /** Places the full lesson plan as a single resizable FRAME card, matching the Lesson Planner design. */
     fun placeLessonPlanOnBoard(
         plan: AiLessonPlan,

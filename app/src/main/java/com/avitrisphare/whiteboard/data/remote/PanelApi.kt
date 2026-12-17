@@ -82,6 +82,14 @@ class PanelApi(
         }
     }
 
+    suspend fun getTeacherProfile(accessToken: String): ApiCall<TeacherSelfProfile> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        return when (val http = get("/api/v1/teachers/me/profile", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseTeacherSelfProfile(http.json)
+        }
+    }
+
     /**
      * Sends a base64-encoded PNG of the selected strokes to the backend.
      * The backend holds Vision API credentials; the app never touches them.

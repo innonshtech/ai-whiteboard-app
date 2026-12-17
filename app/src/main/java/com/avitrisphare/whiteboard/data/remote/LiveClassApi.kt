@@ -20,6 +20,8 @@ data class ActiveLiveSessionInfo(
     val studentCount: Int = 0
 )
 
+data class PanelCredentials(val accessToken: String, val refreshToken: String? = null)
+
 class LiveClassApi(
     private val client: OkHttpClient,
     private val baseUrl: String,
@@ -29,14 +31,38 @@ class LiveClassApi(
      * QR login already embeds boardSessionId. Email login does not, so the panel
      * opens a board session and replaces the access token before publishing.
      */
-    suspend fun ensurePanelToken(accessToken: String): String {
-        if (jwtClaim(accessToken, "boardSessionId") != null) return accessToken
+    suspend fun ensurePanelToken(accessToken: String, forceRefresh: Boolean = false): String {
+        if (!forceRefresh && jwtClaim(accessToken, "boardSessionId") != null) return accessToken
+        return openPanelSession(accessToken).accessToken
+    }
+
+    suspend fun openPanelSession(accessToken: String): PanelCredentials {
         return when (val http = post("/api/v1/auth/board-sessions", "{}", accessToken)) {
-            is HttpJson.Failed -> throw LiveClassCallException(http.message)
+            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code)
             is HttpJson.Ok -> {
                 val root = JsonParser.parseString(http.json).asJsonObject
-                root.getAsJsonObject("token")?.get("accessToken")?.asString?.takeIf { it.isNotBlank() }
+                val token = root.getAsJsonObject("token")?.get("accessToken")?.asString?.takeIf { it.isNotBlank() }
                     ?: throw LiveClassCallException("The server did not return a panel token")
+                val refreshToken = root.get("refreshToken")?.asString?.takeIf { it.isNotBlank() }
+                PanelCredentials(token, refreshToken)
+            }
+        }
+    }
+
+    suspend fun refreshAuthToken(refreshToken: String): PanelCredentials? {
+        if (refreshToken.isBlank()) return null
+        val body = gson.toJson(mapOf("refreshToken" to refreshToken))
+        val request = Request.Builder()
+            .url("$baseUrl/api/v1/auth/refresh")
+            .post(body.toRequestBody(JSON))
+            .build()
+        return when (val http = exchange(request)) {
+            is HttpJson.Failed -> null
+            is HttpJson.Ok -> {
+                val root = JsonParser.parseString(http.json).asJsonObject
+                val token = root.get("accessToken")?.asString?.takeIf { it.isNotBlank() } ?: return null
+                val nextRefresh = root.get("refreshToken")?.asString?.takeIf { it.isNotBlank() }
+                PanelCredentials(token, nextRefresh)
             }
         }
     }
@@ -53,10 +79,10 @@ class LiveClassApi(
         return when (val http = post("/api/v1/live-class/$provisional/session/start", body, accessToken)) {
             is HttpJson.Ok -> sessionIdFrom(http.json) ?: provisional
             is HttpJson.Failed -> {
-                if (http.code != 409) throw LiveClassCallException(http.message)
+                if (http.code != 409) throw LiveClassCallException(http.message, http.code)
                 when (val active = get("/api/v1/live-class/active-session?classId=$classId", accessToken)) {
                     is HttpJson.Ok -> sessionIdFrom(active.json) ?: provisional
-                    is HttpJson.Failed -> throw LiveClassCallException(active.message)
+                    is HttpJson.Failed -> throw LiveClassCallException(active.message, active.code)
                 }
             }
         }
@@ -69,7 +95,7 @@ class LiveClassApi(
     suspend fun liveKitToken(accessToken: String, sessionId: String): LiveKitCredentials {
         val body = gson.toJson(mapOf("clientType" to "whiteboard"))
         return when (val http = post("/api/v1/live-class/${encode(sessionId)}/token", body, accessToken)) {
-            is HttpJson.Failed -> throw LiveClassCallException(http.message)
+            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code)
             is HttpJson.Ok -> {
                 val root = JsonParser.parseString(http.json).asJsonObject
                 val token = root.get("token")?.asString
@@ -185,4 +211,4 @@ class LiveClassApi(
     }
 }
 
-class LiveClassCallException(message: String) : Exception(message)
+class LiveClassCallException(message: String, val httpCode: Int? = null) : Exception(message)

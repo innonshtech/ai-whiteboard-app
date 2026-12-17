@@ -2277,20 +2277,11 @@ fun AvitriSphareWhiteboardChrome(
             ) {
                 when (panel) {
                     "profile" -> DockPopover(title = "Profile", maxWidth = 300.dp, onClose = { panel = null }) {
-                        OutlinedTextField(
-                            value = state.userName,
-                            onValueChange = { viewModel.setUserName(it) },
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.label_your_name)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1E293B),
-                                unfocusedTextColor = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1E293B),
-                                focusedBorderColor = Color(0xFF6366F1),
-                                unfocusedBorderColor = if (state.isDarkTheme) Color(0xFF475569) else Color(0xFFCBD5E1),
-                                focusedLabelColor = Color(0xFF6366F1),
-                                unfocusedLabelColor = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)
-                            )
+                        Text(
+                            text = state.userName.ifBlank { "Teacher" },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1E293B)
                         )
                         Spacer(Modifier.height(6.dp))
                         PopoverRow(Icons.Default.Edit, "Rename board") {

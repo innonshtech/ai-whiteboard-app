@@ -45,6 +45,19 @@ data class PanelTeacher(
     val refreshToken: String?
 )
 
+data class TeacherSelfProfile(
+    val id: String,
+    val name: String,
+    val email: String,
+    val phone: String?,
+    val schoolName: String?,
+    val subjects: List<String>,
+    val classrooms: List<String>,
+    val qualifications: String?,
+    val experienceYears: Int?,
+    val department: String?
+)
+
 data class QrNonce(val nonce: String, val expiresAt: String?)
 
 data class ClassBriefing(
@@ -159,6 +172,34 @@ fun parseUserLogin(json: String): ApiCall<PanelTeacher> {
         return ApiCall.Err("The server did not return a session token")
     }
     return ApiCall.Ok(teacher)
+}
+
+fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val subjects = root.getAsJsonArray("subjects")
+            ?.mapNotNull { el -> el.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() } }
+            ?: emptyList()
+        val classrooms = root.getAsJsonArray("classrooms")
+            ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("name")?.takeIf { it.isNotBlank() } }
+            ?: emptyList()
+        ApiCall.Ok(
+            TeacherSelfProfile(
+                id = root.str("id").orEmpty(),
+                name = root.str("name") ?: "Teacher",
+                email = root.str("email").orEmpty(),
+                phone = root.str("phone"),
+                schoolName = root.str("schoolName"),
+                subjects = subjects,
+                classrooms = classrooms,
+                qualifications = root.str("qualifications"),
+                experienceYears = root.int("experienceYears"),
+                department = root.str("department")
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Could not load teacher profile")
+    }
 }
 
 fun parseErrorMessage(json: String, fallback: String): String {

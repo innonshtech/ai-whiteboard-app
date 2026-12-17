@@ -1282,6 +1282,49 @@ fun WhiteboardDockButton(
 }
 
 @Composable
+private fun SidebarSectionLabel(title: String, isDark: Boolean) {
+    Text(
+        text = title,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        color = if (isDark) Color(0xFF64748B) else Color(0xFF9CA3AF),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun ProfileDetailRow(
+    label: String,
+    value: String,
+    isDark: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isDark) Color(0xFF0F172A) else Color(0xFFF8FAFC),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1E293B)
+        )
+    }
+}
+
+@Composable
 fun SidebarMenuItem(
     icon: ImageVector,
     label: String,
@@ -6572,9 +6615,10 @@ fun CanvasScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            // 0. Profile
+                            // Section 1: Account
+                            SidebarSectionLabel(title = "ACCOUNT", isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Person,
                                 label = stringResource(R.string.tool_profile),
@@ -6585,7 +6629,14 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // Rename board
+                            Divider(
+                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+
+                            // Section 2: Board & Files
+                            SidebarSectionLabel(title = "BOARD & FILES", isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Edit,
                                 label = stringResource(R.string.menu_rename_board),
@@ -6596,7 +6647,6 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 1. Open (Ctrl+O)
                             SidebarMenuItem(
                                 icon = Icons.Default.FolderOpen,
                                 label = stringResource(R.string.menu_open),
@@ -6608,7 +6658,16 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 2. Export lesson (PDF, PNG ZIP, IWB)
+                            SidebarMenuItem(
+                                icon = Icons.Default.FolderOpen,
+                                label = stringResource(R.string.menu_open_iwb),
+                                isDark = isDark,
+                                onClick = {
+                                    showSidebar = false
+                                    iwbPickerLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
+
                             SidebarMenuItem(
                                 icon = Icons.Default.IosShare,
                                 label = stringResource(R.string.menu_export_lesson),
@@ -6622,18 +6681,14 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 3. Open GYOASH Lesson (.iwb)...
-                            SidebarMenuItem(
-                                icon = Icons.Default.FolderOpen,
-                                label = stringResource(R.string.menu_open_iwb),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    iwbPickerLauncher.launch(arrayOf("*/*"))
-                                }
+                            Divider(
+                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(vertical = 8.dp)
                             )
 
-
+                            // Section 3: Canvas & Tools
+                            SidebarSectionLabel(title = "CANVAS & TOOLS", isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Hub,
                                 label = "Mind Map Templates...",
@@ -6644,26 +6699,6 @@ fun CanvasScreen(
                                 }
                             )
 
-
-                            Divider(
-                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-
-                            // 5. Command palette (Ctrl+/)
-                            SidebarMenuItem(
-                                icon = Icons.Default.Bolt,
-                                label = stringResource(R.string.menu_command_palette),
-                                shortcut = "Ctrl+/",
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showCommandPalette = true
-                                }
-                            )
-
-                            // 6. Find on canvas (Ctrl+F)
                             SidebarMenuItem(
                                 icon = Icons.Default.Search,
                                 label = stringResource(R.string.menu_find_on_canvas),
@@ -6675,7 +6710,35 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 7. Help (?)
+                            SidebarMenuItem(
+                                icon = Icons.Default.Bolt,
+                                label = stringResource(R.string.menu_command_palette),
+                                shortcut = "Ctrl+/",
+                                isDark = isDark,
+                                onClick = {
+                                    showSidebar = false
+                                    showCommandPalette = true
+                                }
+                            )
+
+                            Divider(
+                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+
+                            // Section 4: Layout & Help
+                            SidebarSectionLabel(title = "LAYOUT & HELP", isDark = isDark)
+                            val isLeftNavbar = state.navbarPosition == NavbarPosition.LEFT
+                            SidebarMenuItem(
+                                icon = Icons.Default.SwapHoriz,
+                                label = if (isLeftNavbar) stringResource(R.string.navbar_bottom) else stringResource(R.string.navbar_left),
+                                isDark = isDark,
+                                onClick = {
+                                    viewModel.toggleNavbarPosition()
+                                }
+                            )
+
                             SidebarMenuItem(
                                 icon = Icons.Default.HelpOutline,
                                 label = stringResource(R.string.menu_help),
@@ -6686,87 +6749,25 @@ fun CanvasScreen(
                                     showHelpDialog = true
                                 }
                             )
-
-                            // Clean all (except pen)
-                            SidebarMenuItem(
-                                icon = Icons.Default.CleaningServices,
-                                label = stringResource(R.string.tool_clean_all),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showCleanAllDialog = true
-                                }
-                            )
-
-                            // 8. Reset the canvas
-                            SidebarMenuItem(
-                                icon = Icons.Default.LayersClear,
-                                label = stringResource(R.string.menu_reset_canvas),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showClearDialog = true
-                                }
-                            )
-
-                            Divider(
-                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-
-                            // 10. Theme (Light / Dark)
-                            SidebarMenuItem(
-                                icon = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                label = if (isDark) stringResource(R.string.theme_light) else stringResource(R.string.theme_dark),
-                                isDark = isDark,
-                                onClick = {
-                                    viewModel.toggleAppTheme()
-                                }
-                            )
-
-                            // 11. Navbar Position (Bottom / Left)
-                            val isLeftNavbar = state.navbarPosition == NavbarPosition.LEFT
-                            SidebarMenuItem(
-                                icon = Icons.Default.SwapHoriz,
-                                label = if (isLeftNavbar) stringResource(R.string.navbar_bottom) else stringResource(R.string.navbar_left),
-                                isDark = isDark,
-                                onClick = {
-                                    viewModel.toggleNavbarPosition()
-                                }
-                            )
                         }
 
-                        // Exit button on bottom left corner inside the main menu section
-                            Divider(
-                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                            SidebarMenuItem(
-                                icon = Icons.Default.Videocam,
-                                label = if (liveClassState.active) "Live Class Stage" else "Live class",
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    if (panelSession != null || liveClassState.active) {
-                                        onOpenLiveClass()
-                                    } else {
-                                        showLiveClass = true
-                                    }
-                                }
-                            )
-                            SidebarMenuItem(
-                                icon = Icons.Default.Logout,
-                                label = stringResource(R.string.tool_exit),
-                                iconTint = Color(0xFFEF4444),
-                                textColor = Color(0xFFEF4444),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showExitConfirmDialog = true
-                                }
-                            )
+                        // Exit button pinned at the bottom of the main menu
+                        Divider(
+                            color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                            thickness = 1.dp,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                        SidebarMenuItem(
+                            icon = Icons.Default.Logout,
+                            label = stringResource(R.string.tool_exit),
+                            iconTint = Color(0xFFEF4444),
+                            textColor = Color(0xFFEF4444),
+                            isDark = isDark,
+                            onClick = {
+                                showSidebar = false
+                                showExitConfirmDialog = true
+                            }
+                        )
                     }
                 }
             }
@@ -7661,31 +7662,159 @@ fun CanvasScreen(
     }
 
     if (showProfileDialog) {
-        var profileDraft by remember(state.userName) { mutableStateOf(state.userName) }
+        val isDark = state.isDarkTheme
+        val snapshot = remember(showProfileDialog) { panelSession?.snapshot() }
+        var isLoadingProfile by remember(showProfileDialog) { mutableStateOf(true) }
+        var teacherProfile by remember(showProfileDialog) {
+            mutableStateOf<com.avitrisphare.whiteboard.data.remote.TeacherSelfProfile?>(null)
+        }
+        var profileError by remember(showProfileDialog) { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(showProfileDialog) {
+            isLoadingProfile = true
+            profileError = null
+            when (val res = viewModel.loadTeacherProfile()) {
+                is com.avitrisphare.whiteboard.data.remote.ApiCall.Ok -> {
+                    teacherProfile = res.value
+                }
+                is com.avitrisphare.whiteboard.data.remote.ApiCall.Err -> {
+                    profileError = res.message
+                }
+            }
+            isLoadingProfile = false
+        }
+
+        val displayName = teacherProfile?.name
+            ?: snapshot?.teacher?.name
+            ?: state.userName.ifBlank { "Teacher" }
+        val displayEmail = teacherProfile?.email
+            ?: snapshot?.teacher?.email.orEmpty()
+        val displaySchool = teacherProfile?.schoolName
+            ?: snapshot?.schoolName.orEmpty()
+        val initials = displayName
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifBlank { "T" }
+
         BoardModal(
             title = stringResource(R.string.tool_profile),
             onDismiss = { showProfileDialog = false },
-            confirmLabel = stringResource(R.string.save),
-            isDark = state.isDarkTheme,
-            onConfirm = {
-                viewModel.setUserName(profileDraft)
-                showProfileDialog = false
-            }
+            confirmLabel = null,
+            onConfirm = null,
+            cancelLabel = stringResource(R.string.close),
+            isDark = isDark
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(LocalAvitriSphareColors.current.brand),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initials,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1E293B)
+                        )
+                        if (displayEmail.isNotBlank()) {
+                            Text(
+                                text = displayEmail,
+                                fontSize = 12.5.sp,
+                                color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                            )
+                        }
+                        if (displaySchool.isNotBlank()) {
+                            Text(
+                                text = displaySchool,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = LocalAvitriSphareColors.current.brand
+                            )
+                        }
+                    }
+                }
+
+                if (isLoadingProfile) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalAvitriSphareColors.current.brand
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Loading teacher details...",
+                            fontSize = 12.5.sp,
+                            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                        )
+                    }
+                } else {
+                    if (profileError != null && teacherProfile == null) {
+                        Text(
+                            text = "Showing saved panel details ($profileError)",
+                            fontSize = 11.5.sp,
+                            color = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+                        )
+                    }
+
+                    val phoneText = teacherProfile?.phone?.takeIf { it.isNotBlank() } ?: "Not provided"
+                    val departmentText = teacherProfile?.department?.takeIf { it.isNotBlank() } ?: "Not provided"
+                    val qualificationsText = teacherProfile?.qualifications?.takeIf { it.isNotBlank() } ?: "Not provided"
+                    val experienceText = teacherProfile?.experienceYears?.let {
+                        if (it == 1) "1 year" else "$it years"
+                    } ?: "Not provided"
+                    val subjectsText = teacherProfile?.subjects
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ")
+                        ?: snapshot?.teacher?.subject?.takeIf { it.isNotBlank() }
+                        ?: "Not assigned"
+                    val classroomsText = teacherProfile?.classrooms
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ")
+                        ?: snapshot?.classroomName?.takeIf { it.isNotBlank() }
+                        ?: "Not assigned"
+
+                    ProfileDetailRow("Phone", phoneText, isDark)
+                    ProfileDetailRow("Department", departmentText, isDark)
+                    ProfileDetailRow("Qualifications", qualificationsText, isDark)
+                    ProfileDetailRow("Experience", experienceText, isDark)
+                    ProfileDetailRow("Subjects", subjectsText, isDark)
+                    ProfileDetailRow("Assigned Classes", classroomsText, isDark)
+                }
+
                 Text(
-                    text = "Your name",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1F2937)
-                )
-                OutlinedTextField(
-                    value = profileDraft,
-                    onValueChange = { profileDraft = it },
-                    singleLine = true,
-                    colors = boardFieldColors(state.isDarkTheme),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    text = "Teacher details are synced from the Teacher App and are read-only here.",
+                    fontSize = 11.sp,
+                    color = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
                 )
             }
         }

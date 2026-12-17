@@ -228,13 +228,61 @@ class LiveClassCoordinator @Inject constructor(
         scope.launch {
             ui.update { it.copy(busy = true, error = null, notice = null) }
             try {
-                accessToken = api.ensurePanelToken(teacher.accessToken)
+                var currentRefresh = teacher.refreshToken
+                accessToken = try {
+                    api.ensurePanelToken(teacher.accessToken)
+                } catch (err: LiveClassCallException) {
+                    if (err.httpCode == 401 && !currentRefresh.isNullOrBlank()) {
+                        val refreshed = api.refreshAuthToken(currentRefresh) ?: throw err
+                        currentRefresh = refreshed.refreshToken ?: currentRefresh
+                        sessionStore.replaceCredentials(refreshed.accessToken, currentRefresh)
+                        api.ensurePanelToken(refreshed.accessToken)
+                    } else {
+                        throw err
+                    }
+                }
                 if (accessToken != teacher.accessToken) {
-                    sessionStore.replaceCredentials(accessToken, null)
+                    sessionStore.replaceCredentials(accessToken, currentRefresh)
                 }
                 val sessionId = resumeExistingId?.takeIf { it.isNotBlank() }
-                    ?: api.startOrResume(accessToken, classId, teacher.subject)
-                val credentials = api.liveKitToken(accessToken, sessionId)
+                    ?: try {
+                        api.startOrResume(accessToken, classId, teacher.subject)
+                    } catch (err: LiveClassCallException) {
+                        if (err.httpCode == 401 && !currentRefresh.isNullOrBlank()) {
+                            val refreshed = api.refreshAuthToken(currentRefresh) ?: throw err
+                            currentRefresh = refreshed.refreshToken ?: currentRefresh
+                            val panel = api.openPanelSession(refreshed.accessToken)
+                            accessToken = panel.accessToken
+                            currentRefresh = panel.refreshToken ?: currentRefresh
+                            sessionStore.replaceCredentials(accessToken, currentRefresh)
+                            api.startOrResume(accessToken, classId, teacher.subject)
+                        } else {
+                            throw err
+                        }
+                    }
+                val credentials = try {
+                    api.liveKitToken(accessToken, sessionId)
+                } catch (err: LiveClassCallException) {
+                    val isBoardRevoked = err.httpCode == 403 ||
+                        (err.message?.contains("board session", ignoreCase = true) == true)
+                    if (err.httpCode == 401 && !currentRefresh.isNullOrBlank()) {
+                        val refreshed = api.refreshAuthToken(currentRefresh) ?: throw err
+                        currentRefresh = refreshed.refreshToken ?: currentRefresh
+                        val panel = api.openPanelSession(refreshed.accessToken)
+                        accessToken = panel.accessToken
+                        currentRefresh = panel.refreshToken ?: currentRefresh
+                        sessionStore.replaceCredentials(accessToken, currentRefresh)
+                        api.liveKitToken(accessToken, sessionId)
+                    } else if (isBoardRevoked) {
+                        val panel = api.openPanelSession(accessToken)
+                        accessToken = panel.accessToken
+                        currentRefresh = panel.refreshToken ?: currentRefresh
+                        sessionStore.replaceCredentials(accessToken, currentRefresh)
+                        api.liveKitToken(accessToken, sessionId)
+                    } else {
+                        throw err
+                    }
+                }
                 val wantsCamera = cameraGranted && ui.value.previewCameraOn
                 val wantsMic = micGranted && ui.value.previewMicOn
                 if (wantsCamera || wantsMic) {
