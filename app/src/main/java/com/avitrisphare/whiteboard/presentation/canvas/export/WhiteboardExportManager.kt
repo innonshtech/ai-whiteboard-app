@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.FileProvider
 import com.avitrisphare.whiteboard.data.local.StrokeDto
+import com.avitrisphare.whiteboard.data.remote.AiWorksheetResult
 import com.avitrisphare.whiteboard.data.local.toDomain
 import com.avitrisphare.whiteboard.data.local.toDto
 import com.avitrisphare.whiteboard.domain.model.CanvasBackground
@@ -715,6 +716,106 @@ object WhiteboardExportManager {
         bitmap.recycle()
 
         return Pair(pngFile, 1)
+    }
+
+    /**
+     * Exports just the given strokes (e.g. a single AI-generated mind map) as a tightly-cropped
+     * PNG — not the whole whiteboard page. Reuses the same fit-to-bounds render path as
+     * [exportDirectPng]'s no-background-document branch.
+     */
+    suspend fun exportStrokesAsPng(
+        context: Context,
+        strokes: List<Stroke>,
+        fileLabel: String,
+        destination: ExportDestination = ExportDestination.LOCAL
+    ): ExportResult = withContext(Dispatchers.IO) {
+        val startTime = System.currentTimeMillis()
+        val safeTitle = fileLabel.trim().ifEmpty { "Mind_Map" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val timestamp = System.currentTimeMillis()
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+
+        val remappedStrokes = strokes.map { remapStrokeForWhiteBackground(it) }
+        val bounds = computeContentBounds(remappedStrokes)
+
+        val fitScale = min(1920f / bounds.width, 1080f / bounds.height).coerceAtMost(2f).coerceAtLeast(0.2f)
+        val width = (bounds.width * fitScale).toInt().coerceAtLeast(1)
+        val height = (bounds.height * fitScale).toInt().coerceAtLeast(1)
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(0xFFFFFFFF.toInt())
+
+        val scope = CanvasDrawScope()
+        val composeCanvas = ComposeCanvas(canvas)
+        scope.draw(
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = composeCanvas,
+            size = Size(width.toFloat(), height.toFloat())
+        ) {
+            withTransform({
+                translate(-bounds.minX * fitScale, -bounds.minY * fitScale)
+                scale(fitScale, fitScale, pivot = Offset.Zero)
+            }) {
+                remappedStrokes.forEach { stroke ->
+                    renderStroke(context, stroke, currentScale = fitScale, isSelected = false)
+                }
+            }
+        }
+
+        val pngFile = File(exportDir, "${safeTitle}_${timestamp}.png")
+        BufferedOutputStream(FileOutputStream(pngFile)).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        bitmap.recycle()
+
+        val uri = dispatchFile(context, pngFile, ExportFormat.IMAGE, destination)
+        ExportResult(
+            file = pngFile,
+            uri = uri,
+            format = ExportFormat.IMAGE,
+            destination = destination,
+            pageCount = 1,
+            durationMs = System.currentTimeMillis() - startTime,
+            fileSizeFormatted = formatFileSize(pngFile.length())
+        )
+    }
+
+    /**
+     * Builds and saves a print-ready worksheet PDF (student copy, or the teacher answer key when
+     * [includeAnswers] is true) via [WorksheetPdfGenerator], then hands it to the same
+     * save/share flow as every other export format.
+     */
+    suspend fun exportWorksheetPdf(
+        context: Context,
+        result: AiWorksheetResult,
+        schoolName: String,
+        includeAnswers: Boolean,
+        destination: ExportDestination = ExportDestination.LOCAL
+    ): ExportResult = withContext(Dispatchers.IO) {
+        val startTime = System.currentTimeMillis()
+        val safeTitle = (result.title.ifBlank { result.topic })
+            .trim()
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val suffix = if (includeAnswers) "AnswerKey" else "Worksheet"
+        val timestamp = System.currentTimeMillis()
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+
+        val built = WorksheetPdfGenerator.build(result, schoolName, includeAnswers)
+        val pdfFile = File(exportDir, "${safeTitle}_${suffix}_${timestamp}.pdf")
+        pdfFile.outputStream().use { built.document.writeTo(it) }
+        built.document.close()
+
+        val uri = dispatchFile(context, pdfFile, ExportFormat.PDF, destination)
+        ExportResult(
+            file = pdfFile,
+            uri = uri,
+            format = ExportFormat.PDF,
+            destination = destination,
+            pageCount = built.pageCount,
+            durationMs = System.currentTimeMillis() - startTime,
+            fileSizeFormatted = formatFileSize(pdfFile.length())
+        )
     }
 
     @Deprecated("Use exportDirectPng instead", ReplaceWith("exportDirectPng"))

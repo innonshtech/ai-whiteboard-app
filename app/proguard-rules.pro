@@ -55,3 +55,9 @@
 # Motion prediction & DataStore
 -dontwarn androidx.input.motionprediction.**
 -dontwarn androidx.datastore.**
+
+# SceneView / Filament (3D models)
+-keep class io.github.sceneview.** { *; }
+-keep class com.google.android.filament.** { *; }
+-dontwarn io.github.sceneview.**
+-dontwarn com.google.android.filament.**

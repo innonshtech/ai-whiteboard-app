@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The 3D catalog is seeded by resource name at runtime (Resources.getIdentifier), so the resource
+  shrinker cannot see these references. Keep the bundled GLBs, thumbnails and catalog JSON.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/three_d_catalog,@raw/solar_system,@raw/solar_system_thumb,@raw/human_body,@raw/human_body_thumb,@raw/dna,@raw/dna_thumb,@raw/water_molecule,@raw/water_molecule_thumb,@raw/human_heart,@raw/human_heart_thumb" />

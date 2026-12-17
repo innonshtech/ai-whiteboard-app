@@ -31,7 +31,11 @@ private sealed class AiTeacherScreen {
     object Menu : AiTeacherScreen()
     data class Picker(val tool: AiToolKind) : AiTeacherScreen()
     data class Tool(val tool: AiToolKind, val topic: AiTopicSelection) : AiTeacherScreen()
+    /** Free-text AI canvas tools (Mind Map, Diagram, Worksheet) skip the Knowledge Base picker. */
+    data class FreeTextTool(val tool: AiToolKind) : AiTeacherScreen()
 }
+
+private val FREE_TEXT_TOOLS = setOf(AiToolKind.MIND_MAP, AiToolKind.DIAGRAM, AiToolKind.WORKSHEET)
 
 /**
  * The AI Teacher entry point for the whiteboard: a bottom-right FAB that opens the tool
@@ -61,7 +65,13 @@ fun AiTeacherEntryPoint(
                 when (current) {
                     is AiTeacherScreen.Menu -> AiTeacherMenu(
                         isDark = isDark,
-                        onSelect = { kind -> screen = AiTeacherScreen.Picker(kind) },
+                        onSelect = { kind ->
+                            screen = if (kind in FREE_TEXT_TOOLS) {
+                                AiTeacherScreen.FreeTextTool(kind)
+                            } else {
+                                AiTeacherScreen.Picker(kind)
+                            }
+                        },
                         onDismiss = { screen = AiTeacherScreen.Closed }
                     )
                     is AiTeacherScreen.Picker -> AiTeacherPickerSheet(
@@ -95,6 +105,29 @@ fun AiTeacherEntryPoint(
                             topic = current.topic,
                             worldPoint = worldViewportCenter,
                             onBack = { screen = AiTeacherScreen.Picker(current.tool) },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        else -> Unit
+                    }
+                    is AiTeacherScreen.FreeTextTool -> when (current.tool) {
+                        AiToolKind.MIND_MAP -> MindMapPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Menu },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        AiToolKind.DIAGRAM -> DiagramPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Menu },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        AiToolKind.WORKSHEET -> WorksheetPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            onBack = { screen = AiTeacherScreen.Menu },
                             onDismiss = { screen = AiTeacherScreen.Closed }
                         )
                         else -> Unit

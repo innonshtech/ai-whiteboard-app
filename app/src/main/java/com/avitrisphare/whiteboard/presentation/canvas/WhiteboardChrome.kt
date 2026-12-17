@@ -138,6 +138,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.ZoomIn
@@ -206,7 +207,7 @@ import com.avitrisphare.whiteboard.domain.model.StrokeType
 
 private val KNOWN_TOOLBAR_TOOLS = setOf(
     "select", "pen", "smart_write", "shape_rec", "flowchart", "stickers", "shapes", "eraser",
-    "laser", "geometry", "tools", "text", "image", "clear", "background",
+    "laser", "geometry", "models", "tools", "text", "image", "clear", "background",
     "undo", "redo", "save", "curtain"
 )
 
@@ -336,6 +337,8 @@ fun AvitriSphareWhiteboardChrome(
     onWebEmbed: () -> Unit,
     onSearchImages: () -> Unit,
     onInsertVideo: () -> Unit,
+    onOpen3DLibrary: () -> Unit = {},
+    onOpenVirtualLabs: () -> Unit = {},
     onYouTube: () -> Unit,
     shadeFromTop: Boolean,
     onToggleShadeSide: () -> Unit,
@@ -1810,6 +1813,7 @@ fun AvitriSphareWhiteboardChrome(
                                             onClear = onClear,
                                             onSave = onSave,
                                             onToggleCurtain = onToggleCurtain,
+                                            onOpen3DLibrary = onOpen3DLibrary,
                                             context = context
                                         )
                                     }
@@ -2042,6 +2046,7 @@ fun AvitriSphareWhiteboardChrome(
                                     onClear = onClear,
                                     onSave = onSave,
                                     onToggleCurtain = onToggleCurtain,
+                                    onOpen3DLibrary = onOpen3DLibrary,
                                     context = context
                                 )
 
@@ -2393,6 +2398,14 @@ fun AvitriSphareWhiteboardChrome(
                         }
                         PopoverRow(Icons.Default.Image, "Image") { panel = null; onInsertImage() }
                         PopoverRow(Icons.Default.Code, "Web embed") { panel = null; onWebEmbed() }
+                        PopoverRow(Icons.Default.ViewInAr, "3D model") {
+                            panel = null
+                            onOpen3DLibrary()
+                        }
+                        PopoverRow(Icons.Default.Science, "Virtual Labs") {
+                            panel = null
+                            onOpenVirtualLabs()
+                        }
                     }
                     "split" -> DockPopover(title = "Split Screen", onClose = { panel = null }) {
                         Text(
@@ -2442,6 +2455,7 @@ fun AvitriSphareWhiteboardChrome(
                         PopoverRow(Icons.Default.Timer, stringResource(R.string.util_stopwatch), isStopwatchVisible) { panel = null; onToggleStopwatch() }
                         PopoverRow(Icons.Default.Calculate, stringResource(R.string.util_calculator), isCalculatorVisible) { panel = null; onToggleCalculator() }
                         PopoverRow(Icons.Default.Science, stringResource(R.string.util_periodic), isPeriodicTableVisible) { panel = null; onTogglePeriodicTable() }
+                        PopoverRow(Icons.Default.Science, "Virtual Labs") { panel = null; onOpenVirtualLabs() }
                         PopoverRow(Icons.Default.Language, "AI Translator", isTranslatorVisible) { panel = null; onToggleTranslator() }
                         PopoverRow(Icons.Default.CleaningServices, stringResource(R.string.tool_clean_all)) { panel = null; onCleanAll() }
                         PopoverRow(Icons.Default.LayersClear, stringResource(R.string.clear_all)) { panel = null; onClear() }
@@ -2510,6 +2524,7 @@ fun AvitriSphareWhiteboardChrome(
                                                         "eraser" -> { viewModel.setTool(WhiteboardTool.ERASER); toggle("eraser") }
                                                         "laser" -> viewModel.setTool(WhiteboardTool.LASER)
                                                         "geometry" -> toggle("geometry")
+                                                        "models" -> onOpen3DLibrary()
                                                         "tools" -> toggle("utilities")
                                                         "text" -> viewModel.setTool(WhiteboardTool.TEXT)
                                                         "image" -> onInsertImage()
@@ -2667,6 +2682,9 @@ fun AvitriSphareWhiteboardChrome(
                                 },
                                 ToolTile(Icons.Default.Science, stringResource(R.string.util_periodic), Color(0xFF10B981), isPeriodicTableVisible) {
                                     panel = null; onTogglePeriodicTable()
+                                },
+                                ToolTile(Icons.Default.Science, "Virtual Labs", Color(0xFF2563EB)) {
+                                    panel = null; onOpenVirtualLabs()
                                 },
                                 ToolTile(Icons.Default.Curtains, stringResource(R.string.curtain_title), Color(0xFF8B5CF6), isCurtainVisible) {
                                     panel = null; onToggleCurtain()
@@ -3142,6 +3160,7 @@ fun getToolDisplayInfo(id: String): ToolDisplayInfo {
         "eraser" -> ToolDisplayInfo(id, stringResource(R.string.tool_eraser), Icons.Default.AutoFixNormal, Color(0xFFEC4899))
         "laser" -> ToolDisplayInfo(id, stringResource(R.string.tool_laser), Icons.Default.Highlight, Color(0xFFEAB308))
         "geometry" -> ToolDisplayInfo(id, stringResource(R.string.tool_geometry), Icons.Default.ChangeHistory, Color(0xFF10B981))
+        "models" -> ToolDisplayInfo(id, stringResource(R.string.tool_3d_models), Icons.Default.ViewInAr, Color(0xFF6366F1))
         "tools" -> ToolDisplayInfo(id, stringResource(R.string.tool_tools), Icons.Default.Widgets, Color(0xFF8B5CF6))
         "undo" -> ToolDisplayInfo(id, stringResource(R.string.tool_undo), Icons.Default.Undo, Color(0xFFF59E0B))
         "redo" -> ToolDisplayInfo(id, stringResource(R.string.tool_redo), Icons.Default.Redo, Color(0xFFF97316))
@@ -3165,6 +3184,7 @@ fun getToolName(context: android.content.Context, id: String): String {
         "eraser" -> context.getString(R.string.tool_eraser)
         "laser" -> context.getString(R.string.tool_laser)
         "geometry" -> context.getString(R.string.tool_geometry)
+        "models" -> context.getString(R.string.tool_3d_models)
         "tools" -> context.getString(R.string.tool_tools)
         "undo" -> context.getString(R.string.tool_undo)
         "redo" -> context.getString(R.string.tool_redo)
@@ -3457,6 +3477,7 @@ private fun ToolbarToolItemButton(
     onClear: () -> Unit,
     onSave: () -> Unit,
     onToggleCurtain: () -> Unit,
+    onOpen3DLibrary: () -> Unit,
     context: android.content.Context
 ) {
     when (toolId) {
@@ -3610,6 +3631,18 @@ private fun ToolbarToolItemButton(
                 fillWidth = fillWidth,
                 modifier = Modifier.onGloballyPositioned { onToolIconBounds("geometry", it.boundsInRoot()) }
             ) { onTogglePanel("geometry") }
+        }
+        "models" -> {
+            DockItem(
+                icon = Icons.Default.ViewInAr,
+                label = stringResource(R.string.tool_3d_models),
+                tint = Color(0xFF6366F1),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("models", it.boundsInRoot()) }
+            ) {
+                onSetPanel(null)
+                onOpen3DLibrary()
+            }
         }
         "tools" -> {
             DockItem(

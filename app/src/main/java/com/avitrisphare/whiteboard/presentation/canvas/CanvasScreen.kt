@@ -2,6 +2,7 @@ package com.avitrisphare.whiteboard.presentation.canvas
 
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.DialogProperties
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
@@ -10,6 +11,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import java.util.Locale
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -201,6 +203,11 @@ import com.avitrisphare.whiteboard.presentation.canvas.export.ExportLessonDialog
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportFormat
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportDestination
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportResult
+import com.avitrisphare.whiteboard.presentation.threed.PlacedThreeDWidget
+import com.avitrisphare.whiteboard.presentation.threed.ThreeDLibraryDialog
+import com.avitrisphare.whiteboard.presentation.threed.ThreeDModelWidget
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabHostScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabLibraryDialog
 import com.avitrisphare.whiteboard.presentation.canvas.export.WhiteboardExportManager
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -259,7 +266,10 @@ import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -960,7 +970,11 @@ fun DrawScope.renderStroke(
                 val p1 = pointsList.first()
                 val p2 = pointsList.last()
                 val actualWidth = strokeWidth.coerceAtLeast(3f)
-                if (stroke.stickerKind == "straight") {
+                // A "-arrow" suffix (e.g. "orthogonal-arrow") draws a directional arrowhead at the
+                // end point on top of the usual wire style, for flowchart step-to-step connectors.
+                val hasArrowHead = stroke.stickerKind.endsWith("-arrow")
+                val wireStyle = if (hasArrowHead) stroke.stickerKind.removeSuffix("-arrow") else stroke.stickerKind
+                if (wireStyle == "straight") {
                     for (i in 0 until pointsList.size - 1) {
                         drawLine(
                             color = strokeColor,
@@ -971,7 +985,7 @@ fun DrawScope.renderStroke(
                         )
                     }
                 } else {
-                    val wirePath = if (stroke.stickerKind == "curved") {
+                    val wirePath = if (wireStyle == "curved") {
                         MindmapEngine.buildComposeCurvedPath(pointsList)
                     } else {
                         MindmapEngine.buildComposeOrthogonalPath(pointsList)
@@ -981,6 +995,10 @@ fun DrawScope.renderStroke(
                         color = strokeColor,
                         style = DrawStroke(width = actualWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
+                }
+                if (hasArrowHead) {
+                    val beforeTip = pointsList[pointsList.size - 2]
+                    drawArrowHead(p2, beforeTip, strokeColor, actualWidth, safeScale)
                 }
             }
         }
@@ -1603,6 +1621,11 @@ fun CanvasScreen(
     var spotlightRadius by remember { mutableFloatStateOf(150f) }
     var showImageSearch by remember { mutableStateOf(false) }
     var showYouTubeDialog by remember { mutableStateOf(false) }
+    var show3DLibrary by remember { mutableStateOf(false) }
+    var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
+    var showVirtualLabsLibrary by remember { mutableStateOf(false) }
+    var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
     var imageSearchTerm by remember { mutableStateOf("") }
     var youtubeQuery by remember { mutableStateOf("") }
@@ -4606,6 +4629,34 @@ fun CanvasScreen(
             }
         )
 
+        if (show3DLibrary) {
+            ThreeDLibraryDialog(
+                onDismiss = { show3DLibrary = false },
+                onAddToBoard = { model ->
+                    val localPath = model.localGlbPath
+                    if (model.hasLocalFile && !localPath.isNullOrBlank()) {
+                        placed3DWidget = PlacedThreeDWidget(
+                            instanceId = java.util.UUID.randomUUID().toString(),
+                            modelId = model.id,
+                            title = model.title,
+                            localGlbPath = localPath,
+                            parts = model.parts,
+                            supportedAnimations = model.supportedAnimations,
+                            defaultAnimation = model.defaultAnimation,
+                            supportsAnimation = model.supportsAnimation
+                        )
+                        show3DLibrary = false
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Download the model before adding it to the board",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
+        }
+
         AvitriSphareWhiteboardChrome(
             state = state,
             viewModel = viewModel,
@@ -4629,6 +4680,8 @@ fun CanvasScreen(
             onRename = { showEditTitleDialog = true },
             onSearchImages = { showImageSearch = true },
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
+            onOpen3DLibrary = { show3DLibrary = true },
+            onOpenVirtualLabs = { showVirtualLabsLibrary = true },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -4843,6 +4896,91 @@ fun CanvasScreen(
                 editingNodeText = currentText
             }
         )
+
+        // Drawn after the chrome so it covers the toolbar too; same window as the rest of the
+        // canvas (not a Dialog) because SceneView's SurfaceView can hang in a separate window.
+        if (state.splitCount <= 1) {
+            placed3DWidget?.let { widget ->
+                ThreeDModelWidget(
+                    widget = widget,
+                    onClose = { placed3DWidget = null },
+                    onSnapshot = { bitmap ->
+                        coroutineScope.launch {
+                            val savedPath = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val mediaDir = File(context.filesDir, "media")
+                                        .apply { mkdirs() }
+                                    val file = File(
+                                        mediaDir,
+                                        "3d-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}.png"
+                                    )
+                                    file.outputStream().use { output ->
+                                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                    }
+                                    bitmap.recycle()
+                                    file.absolutePath
+                                }.getOrNull()
+                            }
+                            if (savedPath != null) {
+                                val center = CanvasTransform.screenToWorld(
+                                    screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                                    scale = canvasScale,
+                                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                                )
+                                viewModel.addImage(savedPath, center)
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "3D view added to the canvas",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not capture the 3D view",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        if (showVirtualLabsLibrary) {
+            VirtualLabLibraryDialog(
+                onDismiss = { showVirtualLabsLibrary = false },
+                onOpenLab = { labId, teacherMode ->
+                    showVirtualLabsLibrary = false
+                    activeVirtualLabId = labId
+                    activeVirtualLabTeacherMode = teacherMode
+                }
+            )
+        }
+
+        activeVirtualLabId?.let { labId ->
+            VirtualLabHostScreen(
+                labId = labId,
+                initialTeacherMode = activeVirtualLabTeacherMode,
+                source = "whiteboard",
+                onBack = { activeVirtualLabId = null },
+                onInsertObservationSummaryToBoard = { summaryText ->
+                    val center = CanvasTransform.screenToWorld(
+                        screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                        scale = canvasScale,
+                        offset = Offset(canvasOffsetX, canvasOffsetY)
+                    )
+                    val textColor = if (state.isDarkCanvas) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+                    viewModel.addTextOrSticky(
+                        text = summaryText,
+                        worldPoint = center,
+                        isSticky = false,
+                        color = textColor
+                    )
+                    activeVirtualLabId = null
+                    Toast.makeText(context, "Observation table added to whiteboard", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
 
         // Context paste popup at touched location on long press of empty canvas
         if (showCanvasPasteMenu && state.hasStrokeClipboard) {
@@ -6743,6 +6881,7 @@ fun CanvasScreen(
                         "Stopwatch" to { showCommandPalette = false; stopwatchState = stopwatchState.copy(isVisible = true); bringToolToFront(UtilityToolKind.STOPWATCH) },
                         "Scientific Calculator" to { showCommandPalette = false; calculatorState = calculatorState.copy(isVisible = true); bringToolToFront(UtilityToolKind.CALCULATOR) },
                         "Periodic Table" to { showCommandPalette = false; periodicTableState = periodicTableState.copy(isVisible = true); bringToolToFront(UtilityToolKind.PERIODIC_TABLE) },
+                        "Virtual Labs: Open Simulations" to { showCommandPalette = false; showVirtualLabsLibrary = true },
                         "Graph paper" to { showCommandPalette = false; viewModel.toggleGraphPaper() },
                         "Standard eraser" to { showCommandPalette = false; viewModel.setEraserMode(EraserMode.STANDARD) },
                         "Smart eraser" to { showCommandPalette = false; viewModel.setEraserMode(EraserMode.SMART) },

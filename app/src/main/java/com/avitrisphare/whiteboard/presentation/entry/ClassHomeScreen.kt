@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
@@ -104,6 +105,7 @@ fun ClassHomeScreen(
     onOpenHomework: () -> Unit = {},
     onOpenDoubts: () -> Unit = {},
     onOpenTestsGrading: () -> Unit = {},
+    onOpenVirtualLabs: () -> Unit = {},
     onOpenLiveClass: () -> Unit = {},
     onConfirmStartLiveClass: (micOn: Boolean, camOn: Boolean, resumeSessionId: String?) -> Unit = { _, _, _ -> },
     isLiveClassActive: Boolean = false,
@@ -528,6 +530,75 @@ fun ClassHomeScreen(
                     Text(
                         text = briefing.assessmentsStatus,
                         color = Color(0xFFEA580C),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = Color(0xFF94A3B8)
+                )
+            }
+
+            // ==========================================
+            // 5b. VIRTUAL LABS CONTENT LIBRARY (Full width)
+            // ==========================================
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenVirtualLabs)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFEFF6FF))
+                        .border(1.dp, Color(0xFFDBEAFE), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Science,
+                        contentDescription = null,
+                        tint = Color(0xFF2563EB),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(16.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Virtual Labs",
+                        color = Color(0xFF0F172A),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Interactive Physics, Chemistry, Biology & CS simulations with observation tables",
+                        color = Color(0xFF64748B),
+                        fontSize = 13.sp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFDCFCE7))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "5 Labs · Offline",
+                        color = Color(0xFF15803D),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     )

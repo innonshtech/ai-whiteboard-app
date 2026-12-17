@@ -46,6 +46,8 @@ import com.avitrisphare.whiteboard.presentation.timetable.TimetableScreen
 import com.avitrisphare.whiteboard.presentation.homework.HomeworkScreen
 import com.avitrisphare.whiteboard.presentation.doubts.DoubtsScreen
 import com.avitrisphare.whiteboard.presentation.grading.TestsGradingScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabHostScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabLibraryScreen
 import com.avitrisphare.whiteboard.presentation.live.LiveClassCoordinator
 import com.avitrisphare.whiteboard.presentation.live.LiveClassScreen
 import com.avitrisphare.whiteboard.presentation.entry.LicenseActivationScreen
@@ -732,6 +734,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                     onOpenHomework = { navController.navigate("homework") },
                                     onOpenDoubts = { navController.navigate("doubts") },
                                     onOpenTestsGrading = { navController.navigate("tests_grading") },
+                                    onOpenVirtualLabs = { navController.navigate("virtual_labs") },
                                     onOpenLiveClass = { navController.navigate("live_class") },
                                     onConfirmStartLiveClass = { micOn, camOn, resumeId ->
                                         val encodedResume = resumeId?.let { android.net.Uri.encode(it) } ?: ""
@@ -959,6 +962,39 @@ class AvitriSphareActivity : ComponentActivity() {
                                     }
                                 )
                             }
+                        }
+                        composable("virtual_labs") {
+                            VirtualLabLibraryScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenLab = { labId, teacherMode ->
+                                    navController.navigate("virtual_lab/$labId?teacherMode=$teacherMode")
+                                },
+                                onOpenNotebookNote = { noteId ->
+                                    navController.navigate("canvas/$noteId")
+                                }
+                            )
+                        }
+                        composable(
+                            route = "virtual_lab/{labId}?teacherMode={teacherMode}",
+                            arguments = listOf(
+                                navArgument("labId") { type = NavType.StringType },
+                                navArgument("teacherMode") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                }
+                            )
+                        ) { backStackEntry ->
+                            val labId = backStackEntry.arguments?.getString("labId").orEmpty()
+                            val teacherMode = backStackEntry.arguments?.getBoolean("teacherMode") ?: false
+                            VirtualLabHostScreen(
+                                labId = labId,
+                                initialTeacherMode = teacherMode,
+                                source = "classhome",
+                                onBack = { navController.popBackStack() },
+                                onOpenNotebookNote = { noteId ->
+                                    navController.navigate("canvas/$noteId")
+                                }
+                            )
                         }
                         composable("dashboard") {
                             var showNewNoteDialog by remember { mutableStateOf(false) }

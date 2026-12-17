@@ -4,9 +4,11 @@ import android.content.Context
 import com.avitrisphare.whiteboard.BuildConfig
 import com.avitrisphare.whiteboard.data.live.LiveClassSockets
 import com.avitrisphare.whiteboard.data.live.LiveKitRoomPublisher
+import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
 import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
 import com.avitrisphare.whiteboard.data.remote.LiveClassApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.ThreeDModelsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -50,4 +52,14 @@ object NetworkModule {
     @Singleton
     fun provideAiTeacherApi(client: OkHttpClient): AiTeacherApi =
         AiTeacherApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideAiCanvasApi(client: OkHttpClient): AiCanvasApi =
+        AiCanvasApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideThreeDModelsApi(client: OkHttpClient): ThreeDModelsApi =
+        ThreeDModelsApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
 }
