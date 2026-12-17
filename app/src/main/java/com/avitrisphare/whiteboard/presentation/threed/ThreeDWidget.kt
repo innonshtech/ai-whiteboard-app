@@ -7,8 +7,6 @@ import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -41,9 +40,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,10 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -66,6 +62,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.domain.model.ThreeDModelPart
+import com.google.android.filament.utils.Manipulator
 import io.github.sceneview.Scene
 import io.github.sceneview.SceneView
 import io.github.sceneview.collision.Vector3
@@ -73,26 +70,16 @@ import io.github.sceneview.math.Position
 import io.github.sceneview.model.getAnimationIndex
 import io.github.sceneview.node.CameraNode
 import io.github.sceneview.node.ModelNode
-import io.github.sceneview.rememberCamera
+import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberEngine
-import io.github.sceneview.rememberIndirectLight
-import io.github.sceneview.rememberMainLight
-import io.github.sceneview.rememberMaterialLoader
 import io.github.sceneview.rememberModelLoader
-import io.github.sceneview.rememberRenderer
-import io.github.sceneview.rememberScene
-import io.github.sceneview.rememberSkybox
-import io.github.sceneview.rememberView
+import io.github.sceneview.rememberOnGestureListener
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resume
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.math.tan
 
 data class PlacedThreeDWidget(
     val instanceId: String,
@@ -123,11 +110,7 @@ fun ThreeDModelWidget(
     onClose: () -> Unit,
     onSnapshot: (Bitmap) -> Unit
 ) {
-    // No background here: SceneView draws through a SurfaceView, which Android composites
-    // *behind* this window's own content (a "hole punch") so it can show through. An opaque
-    // background painted over that area here would just paint over the hole and hide the
-    // rendered model, whether or not Filament is actually drawing into it.
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF070B14))) {
         Column(Modifier.fillMaxSize()) {
             WidgetHeader(
                 widget = widget,
@@ -152,8 +135,9 @@ private fun WidgetHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
             .background(Color(0xFF0F172A))
+            .statusBarsPadding()
+            .height(44.dp)
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -201,6 +185,10 @@ private fun WidgetHeader(
     }
 }
 
+/** Default camera framing: ~32° yaw, ~16° pitch, 2.35 units from the centered model. */
+private val DefaultCameraHome = Position(1.197f, 0.648f, 1.916f)
+private val OriginPosition = Position(0f, 0f, 0f)
+
 @Composable
 private fun WidgetViewport(
     widget: PlacedThreeDWidget,
@@ -209,16 +197,28 @@ private fun WidgetViewport(
 ) {
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
-    val materialLoader = rememberMaterialLoader(engine)
-    val scene = rememberScene(engine)
-    val view = rememberView(engine)
-    val renderer = rememberRenderer(engine)
-    val camera = rememberCamera(engine)
-    val mainLight = rememberMainLight(engine)
-    val indirectLight = rememberIndirectLight(engine)
-    val skybox = rememberSkybox(engine)
+    // Built with a plain `remember` (not `rememberCameraNode`) so disposal can be wrapped in
+    // `runCatching`: this SceneView version's `CameraNode.destroy()` reads the camera component
+    // back off the engine and throws a NullPointerException when it has already been detached
+    // (e.g. during Activity teardown), which would otherwise crash the whole app on close.
+    val cameraNode = remember(engine) { SceneView.createCameraNode(engine) }
+    DisposableEffect(cameraNode) {
+        onDispose { runCatching { cameraNode.destroy() } }
+    }
+    // SceneView's default `environment` (unset here, so the composable's own default applies)
+    // loads a bundled neutral IBL for ambient light, and the default main light + camera
+    // exposure are calibrated against each other out of the box. Overriding any one of the
+    // three without the others is what previously left every surface not facing the single
+    // default light fully black.
+    val cameraManipulator = rememberCameraManipulator {
+        Manipulator.Builder()
+            .orbitHomePosition(DefaultCameraHome.x, DefaultCameraHome.y, DefaultCameraHome.z)
+            .targetPosition(OriginPosition.x, OriginPosition.y, OriginPosition.z)
+            .orbitSpeed(0.005f, 0.005f)
+            .zoomSpeed(0.05f)
+            .build(Manipulator.Mode.ORBIT)
+    }
 
-    val orbit = remember { OrbitCameraState() }
     val scope = rememberCoroutineScope()
     var sceneView by remember { mutableStateOf<SceneView?>(null) }
     var modelNode by remember(widget.modelId) { mutableStateOf<ModelNode?>(null) }
@@ -235,26 +235,26 @@ private fun WidgetViewport(
     var animationElapsedNanos by remember(widget.modelId) { mutableLongStateOf(0L) }
     var animationFrame by remember(widget.modelId) { mutableIntStateOf(0) }
 
+    val onGestureListener = rememberOnGestureListener(
+        onSingleTapUp = { _, node ->
+            val name = node?.name
+            selectedPart = when {
+                name == null -> null
+                else -> widget.parts.firstOrNull { it.nodeName.equals(name, ignoreCase = true) }
+                    ?: widget.parts.firstOrNull {
+                        name.startsWith(it.nodeName, ignoreCase = true) ||
+                            it.nodeName.startsWith(name, ignoreCase = true)
+                    }
+            }
+        }
+    )
+
     // Force hotspot projections to update while a Filament animation is playing. The tick only
     // runs during playback, so the idle widget does not recompose every frame.
     LaunchedEffect(animationPlaying) {
         while (animationPlaying) {
             withFrameMillis { animationFrame++ }
         }
-    }
-
-    fun applyOrbit() {
-        if (camera.viewSize != null) orbit.applyTo(camera)
-    }
-
-    LaunchedEffect(camera) {
-        // SceneView's default camera exposure (f/16, 1/125s, ISO 100) is Filament's own
-        // "bright sunny day" preset, meant for AR scenes lit by a real environment. Our models
-        // are lit only by the default main/indirect light, so that preset crushes every frame
-        // to solid black; this is roughly an "indoor, well-lit room" exposure instead.
-        camera.setExposure(4f, 1f / 60f, 400f)
-        // Position the orbit camera immediately; viewSize is only needed for projection.
-        orbit.applyTo(camera)
     }
 
     LaunchedEffect(widget.localGlbPath, reloadKey, modelLoader) {
@@ -332,99 +332,31 @@ private fun WidgetViewport(
     }
 
     Box(
-        modifier = modifier
-            // Opaque only while there is nothing to show through the SurfaceView's hole yet
-            // (loading/error placeholder); transparent once a model is actually on screen, so
-            // the hole stays punched through to Filament's rendered frame instead of covering it.
-            .then(if (modelNode == null) Modifier.background(Color(0xFF070B14)) else Modifier)
-            .onSizeChanged { viewportSize = it }
+        modifier = modifier.onSizeChanged { viewportSize = it }
     ) {
         Scene(
             modifier = Modifier.fillMaxSize(),
             engine = engine,
             modelLoader = modelLoader,
-            materialLoader = materialLoader,
-            scene = scene,
-            view = view,
-            renderer = renderer,
-            camera = camera,
-            mainLight = mainLight,
-            indirectLight = indirectLight,
-            skybox = skybox,
+            cameraNode = cameraNode,
+            cameraManipulator = cameraManipulator,
             childNodes = listOfNotNull(modelNode),
-            onCreate = { sv ->
-                sceneView = sv
-                sv.setOnTouchListener { _, _ -> true }
+            onGestureListener = onGestureListener,
+            onViewCreated = {
+                sceneView = this
             }
         )
 
-        // Transparent gesture surface above the SceneView: rotate (1 finger), pan (2 fingers) and
-        // pinch-to-zoom, while keeping every event away from the whiteboard canvas.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .pointerInput(widget.modelId) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        var moved = 0f
-                        var lastCentroid = down.position
-                        var lastDistance = 0f
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
-                            pressed.forEach { it.consume() }
-                            if (pressed.size == 1) {
-                                val change = pressed.first()
-                                val delta = change.position - change.previousPosition
-                                moved += delta.getDistance()
-                                orbit.yawDeg -= delta.x * 0.32f
-                                orbit.pitchDeg =
-                                    (orbit.pitchDeg + delta.y * 0.32f).coerceIn(-82f, 82f)
-                                applyOrbit()
-                                lastDistance = 0f
-                            } else {
-                                val centroid = pressed.fold(androidx.compose.ui.geometry.Offset.Zero) { acc, change ->
-                                    acc + change.position
-                                } / pressed.size.toFloat()
-                                val distance = (pressed[0].position - pressed[1].position)
-                                    .getDistance()
-                                moved += 8f
-                                if (lastDistance > 1f && distance > 1f) {
-                                    val centroidDelta = centroid - lastCentroid
-                                    if (centroidDelta.getDistance() > 0.5f && viewportSize.height > 0) {
-                                        orbit.pan(centroidDelta.x, centroidDelta.y, viewportSize.height)
-                                    }
-                                    orbit.zoom(distance / lastDistance)
-                                    applyOrbit()
-                                }
-                                lastCentroid = centroid
-                                lastDistance = distance
-                            }
-                        }
-                        if (moved < 9f) {
-                            pickPart(
-                                sceneView = sceneView,
-                                modelNode = modelNode,
-                                parts = widget.parts,
-                                x = down.position.x,
-                                y = down.position.y
-                            ) { part -> selectedPart = part }
-                        }
-                    }
-                }
-        )
-
         // Reading animationFrame keeps + markers locked to animated parts while playing.
-        if (hotspotsVisible && animationFrame >= 0 && modelNode != null && camera.viewSize != null) {
-            val hotspotScaleX = modelNode?.rootNode?.scale?.x ?: 1f
-            val hotspotScaleY = modelNode?.rootNode?.scale?.y ?: 1f
-            val hotspotScaleZ = modelNode?.rootNode?.scale?.z ?: 1f
-            val rootPosition = modelNode?.rootNode?.position ?: Position(0f, 0f, 0f)
+        if (hotspotsVisible && animationFrame >= 0 && modelNode != null && cameraNode.viewport != null) {
+            val node = modelNode
+            val hotspotScaleX = node?.scale?.x ?: 1f
+            val hotspotScaleY = node?.scale?.y ?: 1f
+            val hotspotScaleZ = node?.scale?.z ?: 1f
+            val rootPosition = node?.position ?: Position(0f, 0f, 0f)
             widget.parts.filter { it.hotspotEnabled }.forEach { part ->
-                val world = modelNode?.renderableNodes
-                    ?.firstOrNull { it.getName().equals(part.nodeName, ignoreCase = true) }
+                val world = node?.renderableNodes
+                    ?.firstOrNull { it.name.equals(part.nodeName, ignoreCase = true) }
                     ?.worldPosition
                     ?: part.hotspotWorldPosition(
                         scaleX = hotspotScaleX,
@@ -432,8 +364,8 @@ private fun WidgetViewport(
                         scaleZ = hotspotScaleZ,
                         root = rootPosition
                     )
-                if (world != null && orbit.isInFront(world, camera)) {
-                    val projected = camera.worldToScreenPoint(Vector3(world.x, world.y, world.z))
+                if (world != null && isInFrontOfCamera(world, cameraNode)) {
+                    val projected = cameraNode.worldToScreenPoint(Vector3(world.x, world.y, world.z))
                     if (projected.x in -40f..(viewportSize.width + 40f) &&
                         projected.y in -40f..(viewportSize.height + 40f)
                     ) {
@@ -442,8 +374,8 @@ private fun WidgetViewport(
                             modifier = Modifier
                                 .offset {
                                     IntOffset(
-                                        projected.x.roundToInt() - with(density) { 14.dp.roundToPx() },
-                                        projected.y.roundToInt() - with(density) { 14.dp.roundToPx() }
+                                        projected.x.roundToInt() - 14.dp.roundToPx(),
+                                        projected.y.roundToInt() - 14.dp.roundToPx()
                                     )
                                 },
                             onClick = { selectedPart = part }
@@ -744,35 +676,17 @@ private fun ThreeDModelPart.hotspotWorldPosition(
     )
 }
 
-private fun pickPart(
-    sceneView: SceneView?,
-    modelNode: ModelNode?,
-    parts: List<ThreeDModelPart>,
-    x: Float,
-    y: Float,
-    onPicked: (ThreeDModelPart?) -> Unit
-) {
-    val sv = sceneView ?: return
-    val node = modelNode ?: return
-    if (sv.width <= 0 || sv.height <= 0) return
-    val invertedY = sv.height - 1 - y.roundToInt()
-    val pickX = x.roundToInt().coerceIn(0, sv.width - 1)
-    val pickY = invertedY.coerceIn(0, sv.height - 1)
-    runCatching {
-        sv.view.pick(pickX, pickY, Handler(Looper.getMainLooper())) { result ->
-            val renderable = node.renderableNodes.firstOrNull { it.entity == result.renderable }
-            val name = renderable?.getName()
-            val part = when {
-                name == null -> null
-                else -> parts.firstOrNull { it.nodeName.equals(name, ignoreCase = true) }
-                    ?: parts.firstOrNull {
-                        name.startsWith(it.nodeName, ignoreCase = true) ||
-                            it.nodeName.startsWith(name, ignoreCase = true)
-                    }
-            }
-            onPicked(part)
-        }
-    }
+/** True when `point` is on the camera's forward side of the model it orbits (origin-centered). */
+private fun isInFrontOfCamera(point: Position, cameraNode: CameraNode): Boolean {
+    val cameraPosition = cameraNode.worldPosition
+    val forwardX = -cameraPosition.x
+    val forwardY = -cameraPosition.y
+    val forwardZ = -cameraPosition.z
+    val toPointX = point.x - cameraPosition.x
+    val toPointY = point.y - cameraPosition.y
+    val toPointZ = point.z - cameraPosition.z
+    val dot = forwardX * toPointX + forwardY * toPointY + forwardZ * toPointZ
+    return dot > 0.02f
 }
 
 private suspend fun captureSceneView(sceneView: SceneView): Bitmap? {
@@ -798,58 +712,4 @@ private suspend fun captureSceneView(sceneView: SceneView): Bitmap? {
         if (attempt < 2) delay(90)
     }
     return null
-}
-
-private class OrbitCameraState {
-    var yawDeg by mutableFloatStateOf(32f)
-    var pitchDeg by mutableFloatStateOf(16f)
-    var distance by mutableFloatStateOf(2.35f)
-    var targetX by mutableFloatStateOf(0f)
-    var targetY by mutableFloatStateOf(0f)
-    var targetZ by mutableFloatStateOf(0f)
-
-    fun applyTo(camera: CameraNode) {
-        val yaw = yawDeg * PI.toFloat() / 180f
-        val pitch = pitchDeg * PI.toFloat() / 180f
-        val cosPitch = cos(pitch)
-        val x = targetX + distance * sin(yaw) * cosPitch
-        val y = targetY + distance * sin(pitch)
-        val z = targetZ + distance * cos(yaw) * cosPitch
-        camera.position = Position(x, y, z)
-        camera.lookAt(Position(targetX, targetY, targetZ))
-    }
-
-    fun pan(dx: Float, dy: Float, viewportHeightPx: Int) {
-        if (viewportHeightPx <= 0) return
-        val yaw = yawDeg * PI.toFloat() / 180f
-        val pitch = pitchDeg * PI.toFloat() / 180f
-        val factor = distance * 1.25f / viewportHeightPx
-        val rightX = cos(yaw)
-        val rightZ = -sin(yaw)
-        val upX = -sin(yaw) * sin(pitch)
-        val upY = cos(pitch)
-        val upZ = -cos(yaw) * sin(pitch)
-        targetX -= rightX * dx * factor
-        targetZ -= rightZ * dx * factor
-        targetX += upX * dy * factor
-        targetY += upY * dy * factor
-        targetZ += upZ * dy * factor
-    }
-
-    fun zoom(scaleFactor: Float) {
-        if (scaleFactor <= 0f) return
-        distance = (distance / scaleFactor).coerceIn(0.9f, 7.0f)
-    }
-
-    fun isInFront(point: Position, camera: CameraNode): Boolean {
-        val cameraPosition = camera.worldPosition
-        val forwardX = targetX - cameraPosition.x
-        val forwardY = targetY - cameraPosition.y
-        val forwardZ = targetZ - cameraPosition.z
-        val toPointX = point.x - cameraPosition.x
-        val toPointY = point.y - cameraPosition.y
-        val toPointZ = point.z - cameraPosition.z
-        val dot = forwardX * toPointX + forwardY * toPointY + forwardZ * toPointZ
-        return dot > 0.02f
-    }
 }

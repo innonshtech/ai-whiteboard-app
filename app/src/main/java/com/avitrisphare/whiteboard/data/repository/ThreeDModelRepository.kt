@@ -122,9 +122,40 @@ class ThreeDModelRepository @Inject constructor(
             return
         }
 
+        val current = existing.model
+        if (current.version < entry.version) {
+            // A newer bundled asset shipped in this APK update: replace the stale cached file
+            // and metadata outright, the same way a first install would seed it.
+            val fileOk = copyBundledGlb(entry, dest, expectedChecksum)
+            if (fileOk) {
+                current.localGlbPath?.let { oldPath ->
+                    if (oldPath != dest.absolutePath) runCatching { File(oldPath).delete() }
+                }
+                dao.upsertModel(
+                    current.copy(
+                        title = entry.title,
+                        category = entry.category,
+                        description = entry.description,
+                        version = entry.version,
+                        localGlbPath = dest.absolutePath,
+                        fileSizeBytes = dest.length(),
+                        checksumSha256 = entry.checksumSha256,
+                        defaultAnimation = entry.defaultAnimation,
+                        supportedAnimationsJson = gson.toJson(entry.supportedAnimations),
+                        supportsAnimation = entry.supportsAnimation,
+                        isDownloaded = true
+                    )
+                )
+                dao.deleteParts(entry.id)
+                if (entry.parts.isNotEmpty()) {
+                    dao.insertParts(entry.parts.map { it.toEntity(entry.id) })
+                }
+            }
+            return
+        }
+
         // Repair a missing or corrupted local file when the installed row still matches the
         // bundled version. Do not overwrite metadata that may have been updated by a newer sync.
-        val current = existing.model
         if (current.version == entry.version) {
             val currentFile = current.localGlbPath?.let { File(it) }
             val fileOk = currentFile != null && currentFile.exists() &&
@@ -321,7 +352,11 @@ class ThreeDModelRepository @Inject constructor(
     }
 
     fun thumbnailResId(modelId: String): Int {
-        val name = modelId.replace('-', '_') + "_thumb"
+        // Bundled thumbnails are named after each entry's `fileBase` (e.g. "dna_thumb.png" for
+        // the "dna-double-helix" model), not a direct slug-to-underscore conversion of its id.
+        val fileBase = bundledCatalog.firstOrNull { it.id == modelId }?.fileBase
+            ?: modelId.replace('-', '_')
+        val name = "${fileBase}_thumb"
         return context.resources.getIdentifier(name, "raw", context.packageName)
     }
 
