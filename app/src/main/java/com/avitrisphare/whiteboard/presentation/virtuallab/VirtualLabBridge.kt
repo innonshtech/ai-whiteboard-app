@@ -100,6 +100,9 @@ object VirtualLabWebViewBridge {
         onLoadFailed: (String) -> Unit
     ) {
         webView.setBackgroundColor(0xFF0B1120.toInt())
+        if (com.avitrisphare.whiteboard.BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
         keepWebViewInvalidating(webView)
@@ -239,7 +242,9 @@ object VirtualLabWebViewBridge {
      * host surface; a WebView's own Chromium compositor then updates asynchronously (e.g. the
      * rAF-driven canvas loop here) without tripping Compose's normal invalidation path, so later
      * frames never reach the screen. Forcing an invalidate() every choreographer tick while the
-     * view is attached keeps pulling fresh frames in.
+     * view is attached keeps pulling fresh frames in. The same desync can strand a sibling
+     * Compose overlay (e.g. the loading spinner) mid-transition once its visibility flips off,
+     * so this also invalidates the root view each tick to force the whole screen to redraw.
      */
     private fun keepWebViewInvalidating(webView: WebView) {
         webView.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
@@ -249,6 +254,7 @@ object VirtualLabWebViewBridge {
                 val frameCallback = object : android.view.Choreographer.FrameCallback {
                     override fun doFrame(frameTimeNanos: Long) {
                         v.invalidate()
+                        v.rootView.invalidate()
                         android.view.Choreographer.getInstance().postFrameCallback(this)
                     }
                 }

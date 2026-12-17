@@ -1,6 +1,19 @@
 (function () {
   'use strict';
 
+  // Some WebView builds never resolve height:100%/100vh on <html>/<body> to the
+  // actual viewport height (it computes as 0), which collapses every percentage-
+  // height layout below it (including the lab-shell grid rows). Pin both to the
+  // real pixel height from window.innerHeight, which WebView reports correctly.
+  function fixViewportHeight() {
+    const h = window.innerHeight + 'px';
+    document.documentElement.style.height = h;
+    document.body.style.height = h;
+  }
+  fixViewportHeight();
+  window.addEventListener('resize', fixViewportHeight);
+  window.addEventListener('orientationchange', fixViewportHeight);
+
   const state = {
     labId: '',
     title: '',
