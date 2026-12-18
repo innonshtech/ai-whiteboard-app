@@ -28,11 +28,13 @@ class CanvasViewModelTest {
     private val context = mockk<Context>(relaxed = true)
     private val repository = mockk<NoteRepository>(relaxed = true)
     private val panelApi = mockk<com.avitrisphare.whiteboard.data.remote.PanelApi>(relaxed = true)
+    private val aiTeacherApi = mockk<com.avitrisphare.whiteboard.data.remote.AiTeacherApi>(relaxed = true)
+    private val aiCanvasApi = mockk<com.avitrisphare.whiteboard.data.remote.AiCanvasApi>(relaxed = true)
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = CanvasViewModel(context, repository, panelApi)
+        viewModel = CanvasViewModel(context, repository, panelApi, aiTeacherApi, aiCanvasApi)
     }
 
     @After
@@ -292,7 +294,7 @@ class CanvasViewModelTest {
     }
 
     @Test
-    fun `copy and paste strokes across ordinary pages applies visible offset`() {
+    fun `copy and paste strokes across ordinary pages keeps original position`() {
         val originalStroke = Stroke(points = listOf(Offset(50f, 50f), Offset(100f, 100f)))
         viewModel.commitStroke(originalStroke)
         viewModel.selectStrokeAt(Offset(50f, 50f))
@@ -306,26 +308,24 @@ class CanvasViewModelTest {
         assertEquals(1, viewModel.state.value.pageIndex)
         assertTrue(viewModel.state.value.strokes.isEmpty())
 
-        // Paste onto page 2
+        // Paste onto page 2 keeps the original world position
         viewModel.pasteStrokeClipboard()
         val stateAfterPaste = viewModel.state.value
         assertEquals(1, stateAfterPaste.strokes.size)
         val pastedStroke = stateAfterPaste.strokes[0]
         assertFalse(pastedStroke.id == originalStroke.id)
 
-        // Verify visible offset
-        val expectedOffset = Offset(36f, 36f)
-        assertEquals(50f + expectedOffset.x, pastedStroke.points[0].x, 0.001f)
-        assertEquals(50f + expectedOffset.y, pastedStroke.points[0].y, 0.001f)
-        assertEquals(100f + expectedOffset.x, pastedStroke.points[1].x, 0.001f)
-        assertEquals(100f + expectedOffset.y, pastedStroke.points[1].y, 0.001f)
+        assertEquals(50f, pastedStroke.points[0].x, 0.001f)
+        assertEquals(50f, pastedStroke.points[0].y, 0.001f)
+        assertEquals(100f, pastedStroke.points[1].x, 0.001f)
+        assertEquals(100f, pastedStroke.points[1].y, 0.001f)
 
         // Pasted stroke should be selected
         assertEquals(setOf(pastedStroke.id), stateAfterPaste.selectedStrokeIds)
     }
 
     @Test
-    fun `PDF-backed board refuses adding, duplicating, deleting, copying, and pasting`() {
+    fun `PDF-backed board refuses adding, duplicating, and deleting pages`() {
         val doc = BoardDocument(
             name = "lesson.pdf",
             kind = DocumentKind.PDF,
@@ -349,10 +349,10 @@ class CanvasViewModelTest {
         viewModel.commitStroke(stroke)
         viewModel.selectStrokeAt(Offset(10f, 10f))
         viewModel.copySelectedStrokes()
-        assertEquals("Copying is not supported on document-backed boards because pages are tied to the PDF file.", viewModel.state.value.errorMessage)
+        assertTrue(viewModel.state.value.hasStrokeClipboard)
 
         viewModel.pasteStrokeClipboard()
-        assertEquals("Pasting is not supported on document-backed boards because pages are tied to the PDF file.", viewModel.state.value.errorMessage)
+        assertEquals(2, viewModel.state.value.strokes.size)
     }
 
     @Test
@@ -685,6 +685,39 @@ class CanvasViewModelTest {
         assertEquals(2, state.strokes.size)
         assertTrue(state.strokes.contains(stroke0))
         assertTrue(state.strokes.contains(stroke1))
+    }
+
+    @Test
+    fun `setPageBackground custom uri is available while split is open`() {
+        viewModel.setSplit(2)
+        viewModel.setPageBackground(CanvasBackground.CUSTOM, "/tmp/device-bg.jpg")
+        val state = viewModel.state.value
+        assertEquals(2, state.splitCount)
+        assertEquals(CanvasBackground.CUSTOM, state.canvasBackground)
+        assertEquals("/tmp/device-bg.jpg", state.pageCustomBackgroundUris[0])
+    }
+
+    @Test
+    fun `setSelectedImageAsBackground in split removes pane image and sets custom background`() {
+        viewModel.setSplit(2)
+        val imageUri = "/tmp/pane-image.png"
+        val imageStroke = Stroke(
+            id = "split-img",
+            strokeType = StrokeType.IMAGE,
+            imageUri = imageUri,
+            points = listOf(Offset(10f, 10f), Offset(200f, 140f))
+        )
+        viewModel.setPaneStrokes(0, listOf(imageStroke))
+        viewModel.selectStrokes(setOf("split-img"))
+
+        val success = viewModel.setSelectedImageAsBackground()
+        assertTrue(success)
+
+        val state = viewModel.state.value
+        assertEquals(CanvasBackground.CUSTOM, state.canvasBackground)
+        assertEquals(imageUri, state.pageCustomBackgroundUris[0])
+        assertTrue(state.splitPanes[0].strokes.none { it.id == "split-img" })
+        assertTrue(state.boardImages().isEmpty())
     }
 
     @Test

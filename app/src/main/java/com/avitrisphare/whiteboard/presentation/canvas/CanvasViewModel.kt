@@ -276,6 +276,18 @@ data class CanvasState(
     val shapeFillColor: Int = 0
 )
 
+fun CanvasState.boardImages(): List<Stroke> {
+    val paneImages = if (splitCount > 1) {
+        splitPanes.getOrNull(splitActive)?.strokes.orEmpty().filter { stroke ->
+            stroke.strokeType == StrokeType.IMAGE && stroke.imageUri.isNotBlank()
+        }
+    } else {
+        emptyList()
+    }
+    if (paneImages.isNotEmpty()) return paneImages
+    return strokes.filter { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+}
+
 val WRITING_TOOLS = setOf(
     WhiteboardTool.PEN,
     WhiteboardTool.MATH_PEN,
@@ -1252,7 +1264,7 @@ class CanvasViewModel @Inject constructor(
     private fun showToast(message: String) {
         try {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -2453,13 +2465,26 @@ class CanvasViewModel @Inject constructor(
             linkToId = targetBox?.id ?: ""
         )
         _state.update { s ->
-            s.copy(
-                strokes = s.strokes + newStroke,
-                selectedStrokeIds = setOf(newStroke.id),
-                currentTool = if (s.isToolLocked) s.currentTool else WhiteboardTool.SELECT,
-                canUndo = true,
-                canRedo = false
-            )
+            if (s.splitCount > 1 && s.splitPanes.isNotEmpty()) {
+                val index = s.splitActive.coerceIn(0, s.splitPanes.lastIndex)
+                s.copy(
+                    splitPanes = s.splitPanes.mapIndexed { paneIndex, pane ->
+                        if (paneIndex == index) pane.copy(strokes = pane.strokes + newStroke) else pane
+                    },
+                    selectedStrokeIds = setOf(newStroke.id),
+                    currentTool = if (s.isToolLocked) s.currentTool else WhiteboardTool.SELECT,
+                    canUndo = true,
+                    canRedo = false
+                )
+            } else {
+                s.copy(
+                    strokes = s.strokes + newStroke,
+                    selectedStrokeIds = setOf(newStroke.id),
+                    currentTool = if (s.isToolLocked) s.currentTool else WhiteboardTool.SELECT,
+                    canUndo = true,
+                    canRedo = false
+                )
+            }
         }
         redoStack.clear()
         scheduleSave()
@@ -3229,20 +3254,39 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun setSelectedImageAsBackground(imageStrokeId: String? = null): Boolean {
-        val targetId = imageStrokeId ?: _state.value.selectedStrokeIds.firstOrNull()
-        val imageStroke = if (targetId != null) {
-            _state.value.strokes.firstOrNull { it.id == targetId && it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+        val current = _state.value
+        val paneIndex = if (current.splitCount > 1) current.splitActive.coerceIn(0, current.splitPanes.lastIndex.coerceAtLeast(0)) else -1
+        val paneStrokes = current.splitPanes.getOrNull(paneIndex)?.strokes.orEmpty()
+        val candidates = if (paneStrokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }) {
+            paneStrokes
         } else {
-            _state.value.strokes.firstOrNull { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+            current.strokes
+        }
+        val targetId = imageStrokeId ?: current.selectedStrokeIds.firstOrNull()
+        val imageStroke = if (targetId != null) {
+            candidates.firstOrNull { it.id == targetId && it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                ?: candidates.firstOrNull { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+        } else {
+            candidates.firstOrNull { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
         } ?: return false
 
         saveToUndoStack()
         setPageBackground(CanvasBackground.CUSTOM, imageStroke.imageUri)
-        val remaining = _state.value.strokes.filterNot { it.id == imageStroke.id }
-        pages[activePage] = remaining
-        _state.update {
-            it.copy(
-                strokes = remaining,
+        val remainingMain = _state.value.strokes.filterNot { it.id == imageStroke.id }
+        if (activePage in pages.indices) {
+            pages[activePage] = remainingMain
+        }
+        _state.update { state ->
+            val panes = if (paneIndex in state.splitPanes.indices) {
+                state.splitPanes.mapIndexed { index, pane ->
+                    if (index == paneIndex) pane.copy(strokes = pane.strokes.filterNot { it.id == imageStroke.id }) else pane
+                }
+            } else {
+                state.splitPanes
+            }
+            state.copy(
+                strokes = remainingMain,
+                splitPanes = panes,
                 selectedStrokeIds = emptySet(),
                 canUndo = true
             )

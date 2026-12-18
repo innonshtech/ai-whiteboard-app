@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,18 +76,30 @@ fun FloatingToolPanel(
     val actionBtnBg = if (isDarkMode) Color(0xFF283248) else Color(0xFFE2E8F0)
     val actionBtnTint = if (isDarkMode) Color.White else Color(0xFF334155)
     val dragIconTint = if (isDarkMode) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val latestPosition = rememberUpdatedState(position)
+    val latestOnPositionChange = rememberUpdatedState(onPositionChange)
+    val latestBringToFront = rememberUpdatedState(onBringToFront)
+
+    fun Modifier.dragToReposition(): Modifier = pointerInput(Unit) {
+        detectDragGestures { change, dragAmount ->
+            change.consume()
+            latestOnPositionChange.value(
+                panelPositionAfterDrag(latestPosition.value, dragAmount)
+            )
+        }
+    }
 
     Box(
         modifier = modifier
             .offset { IntOffset(position.x.roundToInt().coerceAtLeast(0), position.y.roundToInt().coerceAtLeast(0)) }
             .wrapContentSize()
             // Bring this tool to top whenever touched, without consuming child events
-            .pointerInput(onBringToFront) {
+            .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.any { it.pressed }) {
-                            onBringToFront?.invoke()
+                            latestBringToFront.value?.invoke()
                         }
                     }
                 }
@@ -102,12 +114,7 @@ fun FloatingToolPanel(
                 modifier = Modifier
                     .wrapContentSize()
                     .border(1.dp, panelBorder, RoundedCornerShape(20.dp))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            onPositionChange(Offset(position.x + dragAmount.x, position.y + dragAmount.y))
-                        }
-                    }
+                    .dragToReposition()
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -174,7 +181,14 @@ fun FloatingToolPanel(
                     .wrapContentSize()
                     .border(1.dp, panelBorder, RoundedCornerShape(14.dp))
                     .pointerInput(Unit) {
-                        detectTapGestures { /* consume so touches do not pass through to canvas underneath */ }
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                event.changes.forEach { change ->
+                                    if (change.pressed || change.previousPressed) change.consume()
+                                }
+                            }
+                        }
                     }
             ) {
                 Column(
@@ -185,12 +199,7 @@ fun FloatingToolPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(headerBg)
-                            .pointerInput(Unit) {
-                                detectDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    onPositionChange(Offset(position.x + dragAmount.x, position.y + dragAmount.y))
-                                }
-                            }
+                            .dragToReposition()
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween

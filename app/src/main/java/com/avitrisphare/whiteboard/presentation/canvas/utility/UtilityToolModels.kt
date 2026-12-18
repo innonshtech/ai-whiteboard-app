@@ -4,6 +4,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import com.avitrisphare.whiteboard.presentation.canvas.translation.IndianLanguage
 
+fun panelPositionAfterDrag(current: Offset, delta: Offset): Offset {
+    return Offset(
+        (current.x + delta.x).coerceAtLeast(0f),
+        (current.y + delta.y).coerceAtLeast(0f)
+    )
+}
+
 enum class UtilityToolKind(val label: String) {
     TIMER("Timer"),
     STOPWATCH("Stopwatch"),

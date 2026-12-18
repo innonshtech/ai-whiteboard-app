@@ -2849,7 +2849,7 @@ fun AvitriSphareWhiteboardChrome(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.clickable {
                                         if (type == CanvasBackground.CUSTOM) {
-                                            val hasImage = state.strokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                                            val hasImage = state.boardImages().isNotEmpty()
                                             if (hasImage) {
                                                 viewModel.setSelectedImageAsBackground()
                                             } else {
@@ -2866,7 +2866,7 @@ fun AvitriSphareWhiteboardChrome(
                                         isSelected = state.canvasBackground == type,
                                         onClick = {
                                             if (type == CanvasBackground.CUSTOM) {
-                                                val hasImage = state.strokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                                                val hasImage = state.boardImages().isNotEmpty()
                                                 if (hasImage) {
                                                     viewModel.setSelectedImageAsBackground()
                                                 } else {
@@ -3027,8 +3027,9 @@ fun AvitriSphareWhiteboardChrome(
                         Text(stringResource(R.string.bg_selected_image_title), fontSize = 11.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
 
-                        val hasSelectedImage = state.strokes.any { it.id in state.selectedStrokeIds && it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
-                        val hasAnyImage = state.strokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                        val boardImages = state.boardImages()
+                        val hasSelectedImage = boardImages.any { it.id in state.selectedStrokeIds }
+                        val hasAnyImage = boardImages.isNotEmpty()
 
                         Row(
                             modifier = Modifier

@@ -43,16 +43,26 @@ object TopToast {
         _darkThemeOverride.value = isDark
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler? = try {
+        Looper.getMainLooper()?.let { Handler(it) }
+    } catch (_: Throwable) {
+        null
+    }
     private var dismissRunnable: Runnable? = null
+
+    private fun runOnMain(block: () -> Unit) {
+        val handler = mainHandler
+        if (handler != null) handler.post(block) else block()
+    }
 
     @JvmStatic
     fun show(context: Context, message: CharSequence, duration: Int = LENGTH_SHORT) {
         val text = message.toString()
         if (text.isBlank()) return
 
-        mainHandler.post {
-            dismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        runOnMain {
+            val handler = mainHandler
+            dismissRunnable?.let { handler?.removeCallbacks(it) }
             _currentToast.value = text
             val timeout = if (duration == LENGTH_LONG) 3500L else 2200L
             val runnable = Runnable {
@@ -61,7 +71,7 @@ object TopToast {
                 }
             }
             dismissRunnable = runnable
-            mainHandler.postDelayed(runnable, timeout)
+            handler?.postDelayed(runnable, timeout)
         }
     }
 
@@ -72,8 +82,8 @@ object TopToast {
 
     @JvmStatic
     fun dismiss() {
-        mainHandler.post {
-            dismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        runOnMain {
+            dismissRunnable?.let { mainHandler?.removeCallbacks(it) }
             _currentToast.value = null
         }
     }

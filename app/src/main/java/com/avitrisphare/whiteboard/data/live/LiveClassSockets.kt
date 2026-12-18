@@ -14,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Session and engagement require the teacher panel token. Canvas sockets follow
  * the same subscribe envelopes the student app already speaks.
  */
-class LiveClassSockets(private val client: OkHttpClient) {
+class   assSockets(private val client: OkHttpClient) {
     private val openSockets = CopyOnWriteArrayList<WebSocket>()
 
     fun connect(
