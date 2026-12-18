@@ -136,6 +136,9 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.ViewInAr
@@ -371,6 +374,11 @@ fun AvitriSphareWhiteboardChrome(
     onToggleTimer: () -> Unit = {},
     isStopwatchVisible: Boolean = false,
     onToggleStopwatch: () -> Unit = {},
+    onOpenFlashCards: () -> Unit = {},
+    onOpenSpinWheel: () -> Unit = {},
+    onOpenCrossword: () -> Unit = {},
+    onOpenWordSearch: () -> Unit = {},
+    onOpenQuizLeaderboard: () -> Unit = {},
     isCalculatorVisible: Boolean = false,
     onToggleCalculator: () -> Unit = {},
     isTranslatorVisible: Boolean = false,
@@ -2617,7 +2625,8 @@ fun AvitriSphareWhiteboardChrome(
                             stringResource(R.string.tab_media),
                             stringResource(R.string.tab_utilities),
                             stringResource(R.string.tab_lesson),
-                            stringResource(R.string.tab_view)
+                            stringResource(R.string.tab_view),
+                            "Activities"
                         )
                         ToolCategoryTabs(tabs, toolTab) { toolTab = it }
                         Spacer(Modifier.height(8.dp))
@@ -2693,7 +2702,7 @@ fun AvitriSphareWhiteboardChrome(
                                 ToolTile(Icons.Default.Description, stringResource(R.string.save_slides_pdf), Color(0xFFEF4444)) { panel = null; onSaveSlides() },
                                 ToolTile(Icons.Default.HelpOutline, stringResource(R.string.menu_help), Color(0xFF6B7280)) { panel = null; onHelp() }
                             )
-                            else -> buildList {
+                            4 -> buildList {
                                 add(ToolTile(Icons.Default.ZoomIn, stringResource(R.string.popover_zoom_in), Color(0xFF0EA5E9)) { onZoomIn() })
                                 add(ToolTile(Icons.Default.ZoomOut, stringResource(R.string.popover_zoom_out), Color(0xFF6366F1)) { onZoomOut() })
                                 add(ToolTile(Icons.Default.CropFree, stringResource(R.string.popover_fit), Color(0xFF10B981)) { panel = null; onFit() })
@@ -2719,6 +2728,23 @@ fun AvitriSphareWhiteboardChrome(
                                     )
                                 }
                             }
+                            else -> listOf(
+                                ToolTile(Icons.Default.Style, "Flash Cards", Color(0xFF8B5CF6)) {
+                                    panel = null; onOpenFlashCards()
+                                },
+                                ToolTile(Icons.Default.Casino, "Spin Wheel", Color(0xFFF59E0B)) {
+                                    panel = null; onOpenSpinWheel()
+                                },
+                                ToolTile(Icons.Default.GridOn, "Crossword", Color(0xFF10B981)) {
+                                    panel = null; onOpenCrossword()
+                                },
+                                ToolTile(Icons.Default.Search, "Word Search", Color(0xFF14B8A6)) {
+                                    panel = null; onOpenWordSearch()
+                                },
+                                ToolTile(Icons.Default.EmojiEvents, "Quiz", Color(0xFF0EA5E9)) {
+                                    panel = null; onOpenQuizLeaderboard()
+                                },
+                            )
                         }
                         Column(
                             modifier = Modifier

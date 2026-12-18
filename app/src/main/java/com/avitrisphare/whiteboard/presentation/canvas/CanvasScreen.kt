@@ -188,6 +188,11 @@ import com.avitrisphare.whiteboard.presentation.canvas.utility.CalculatorFloatin
 import com.avitrisphare.whiteboard.presentation.canvas.utility.CalculatorUiState
 import com.avitrisphare.whiteboard.presentation.canvas.utility.PeriodicTableFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.PeriodicTableUiState
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.CrosswordFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.FlashCardsFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.QuizLeaderboardFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.SpinWheelFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.WordSearchFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.StopwatchFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.StopwatchUiState
 import com.avitrisphare.whiteboard.presentation.canvas.utility.TimerFloatingPanel
@@ -1598,6 +1603,11 @@ fun CanvasScreen(
     var lassoSelectionPath by remember { mutableStateOf<List<Offset>?>(null) }
     var timerState by remember { mutableStateOf(TimerUiState()) }
     var stopwatchState by remember { mutableStateOf(StopwatchUiState()) }
+    var showFlashCards by remember { mutableStateOf(false) }
+    var showSpinWheel by remember { mutableStateOf(false) }
+    var showCrossword by remember { mutableStateOf(false) }
+    var showWordSearch by remember { mutableStateOf(false) }
+    var showQuizLeaderboard by remember { mutableStateOf(false) }
     var calculatorState by remember { mutableStateOf(CalculatorUiState()) }
     var periodicTableState by remember { mutableStateOf(PeriodicTableUiState()) }
     var translatorState by remember { mutableStateOf(TranslatorUiState()) }
@@ -4873,6 +4883,11 @@ fun CanvasScreen(
                 stopwatchState = stopwatchState.copy(isVisible = next)
                 if (next) bringToolToFront(UtilityToolKind.STOPWATCH)
             },
+            onOpenFlashCards = { showFlashCards = !showFlashCards },
+            onOpenSpinWheel = { showSpinWheel = !showSpinWheel },
+            onOpenCrossword = { showCrossword = !showCrossword },
+            onOpenWordSearch = { showWordSearch = !showWordSearch },
+            onOpenQuizLeaderboard = { showQuizLeaderboard = !showQuizLeaderboard },
             isCalculatorVisible = calculatorState.isVisible,
             onToggleCalculator = {
                 val next = !calculatorState.isVisible
@@ -4938,6 +4953,32 @@ fun CanvasScreen(
                 editingNodeStrokeId = strokeId
                 editingNodeText = currentText
             }
+        )
+
+        FlashCardsFloatingPanel(
+            visible = showFlashCards,
+            isDark = state.isDarkTheme,
+            onDismiss = { showFlashCards = false },
+        )
+        SpinWheelFloatingPanel(
+            visible = showSpinWheel,
+            isDark = state.isDarkTheme,
+            onDismiss = { showSpinWheel = false },
+        )
+        CrosswordFloatingPanel(
+            visible = showCrossword,
+            isDark = state.isDarkTheme,
+            onDismiss = { showCrossword = false },
+        )
+        WordSearchFloatingPanel(
+            visible = showWordSearch,
+            isDark = state.isDarkTheme,
+            onDismiss = { showWordSearch = false },
+        )
+        QuizLeaderboardFloatingPanel(
+            visible = showQuizLeaderboard,
+            isDark = state.isDarkTheme,
+            onDismiss = { showQuizLeaderboard = false },
         )
 
         // Drawn after the chrome so it covers the toolbar too; same window as the rest of the
