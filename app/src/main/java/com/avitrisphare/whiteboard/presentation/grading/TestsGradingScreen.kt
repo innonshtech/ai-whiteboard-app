@@ -3,6 +3,7 @@ package com.avitrisphare.whiteboard.presentation.grading
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,28 +18,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Percent
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,13 +49,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
-import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Immutable
 data class AssessmentItem(
@@ -75,7 +76,8 @@ data class StudentMarkRow(
     val rollNumber: String,
     val name: String,
     val marksObtained: Double?,
-    val isAbsent: Boolean = false
+    val isAbsent: Boolean = false,
+    val remarks: String? = null
 )
 
 @Composable
@@ -84,60 +86,110 @@ fun TestsGradingScreen(
     schoolName: String,
     classroomName: String,
     subject: String,
+    panelApi: PanelApi? = null,
+    classroomId: String? = null,
     onBack: () -> Unit
 ) {
     val todayDate = remember {
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
     }
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val assessments = remember { mutableStateListOf<AssessmentItem>() }
+    var selectedAssessmentId by remember { mutableStateOf<String?>(null) }
+    val studentMarks = remember { mutableStateListOf<StudentMarkRow>() }
+    var isLoadingList by remember { mutableStateOf(panelApi != null) }
+    var isLoadingDetail by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var listReloadNonce by remember { mutableIntStateOf(0) }
 
-    val assessments = remember {
-        mutableStateListOf(
-            AssessmentItem("test-1", "Unit Test 1 - Laws of Motion", "Physics", "28 Sep 2026", 50, 20, "UNIT_TEST", "PUBLISHED"),
-            AssessmentItem("test-2", "Chapter 10 Light & Reflection Quiz", "Physics", "15 Oct 2026", 25, 10, "QUIZ", "PUBLISHED"),
-            AssessmentItem("test-3", "Mid-Term Physics Assessment", "Physics", "5 Nov 2026", 100, 40, "MID_TERM", "SCHEDULED")
-        )
+    LaunchedEffect(teacher.accessToken, classroomId, classroomName, listReloadNonce) {
+        if (panelApi == null) {
+            isLoadingList = false
+            return@LaunchedEffect
+        }
+        isLoadingList = true
+        loadError = null
+        when (val res = panelApi.loadAssessments(teacher.accessToken, classroomId, classroomName)) {
+            is ApiCall.Ok -> {
+                assessments.clear()
+                assessments.addAll(
+                    res.value.map { a ->
+                        AssessmentItem(
+                            id = a.id,
+                            name = a.name,
+                            subject = a.subject,
+                            date = a.date.take(10),
+                            totalMarks = a.totalMarks,
+                            passingMarks = (a.totalMarks * 0.4).toInt(),
+                            type = a.type,
+                            status = a.status
+                        )
+                    }
+                )
+                if (selectedAssessmentId == null || assessments.none { it.id == selectedAssessmentId }) {
+                    selectedAssessmentId = assessments.firstOrNull()?.id
+                }
+            }
+            is ApiCall.Err -> loadError = res.message
+        }
+        isLoadingList = false
     }
 
-    var selectedAssessmentId by remember { mutableStateOf(assessments.firstOrNull()?.id) }
+    LaunchedEffect(selectedAssessmentId) {
+        val targetId = selectedAssessmentId ?: return@LaunchedEffect
+        if (panelApi == null) return@LaunchedEffect
+        isLoadingDetail = true
+        when (val res = panelApi.loadAssessmentDetail(teacher.accessToken, targetId)) {
+            is ApiCall.Ok -> {
+                val d = res.value
+                val idx = assessments.indexOfFirst { it.id == d.id }
+                if (idx != -1) {
+                    assessments[idx] = assessments[idx].copy(
+                        totalMarks = d.totalMarks,
+                        passingMarks = d.passingMarks,
+                        status = d.status
+                    )
+                }
+                studentMarks.clear()
+                studentMarks.addAll(
+                    d.students.map { s ->
+                        StudentMarkRow(
+                            studentId = s.studentId,
+                            rollNumber = s.rollNumber,
+                            name = s.studentName,
+                            marksObtained = s.marksObtained,
+                            isAbsent = s.isAbsent,
+                            remarks = s.remarks
+                        )
+                    }
+                )
+            }
+            is ApiCall.Err -> snackbar.showSnackbar(res.message)
+        }
+        isLoadingDetail = false
+    }
+
     val currentAssessment = remember(selectedAssessmentId, assessments.toList()) {
-        assessments.find { it.id == selectedAssessmentId } ?: assessments.first()
-    }
-
-    val studentMarks = remember {
-        mutableStateListOf(
-            StudentMarkRow("std-01", "10A-01", "Aarav Sharma", 46.0),
-            StudentMarkRow("std-02", "10A-02", "Ananya Verma", 48.0),
-            StudentMarkRow("std-03", "10A-03", "Dev Patel", null, isAbsent = true),
-            StudentMarkRow("std-04", "10A-04", "Diya Rao", 39.5),
-            StudentMarkRow("std-05", "10A-05", "Ishaan Gupta", 44.0),
-            StudentMarkRow("std-06", "10A-06", "Kavya Singh", 47.0),
-            StudentMarkRow("std-07", "10A-07", "Manish Kulkarni", 35.0),
-            StudentMarkRow("std-08", "10A-08", "Meera Nair", 42.5),
-            StudentMarkRow("std-09", "10A-09", "Nikhil Joshi", 38.0),
-            StudentMarkRow("std-10", "10A-10", "Pooja Reddy", 45.0),
-            StudentMarkRow("std-11", "10A-11", "Pranav Deshmukh", 32.0),
-            StudentMarkRow("std-12", "10A-12", "Rhea Sengupta", 41.0),
-            StudentMarkRow("std-13", "10A-13", "Rohan Mehta", 49.0),
-            StudentMarkRow("std-14", "10A-14", "Sanya Kapoor", 43.0),
-            StudentMarkRow("std-15", "10A-15", "Siddharth Jain", 37.0)
-        )
+        assessments.find { it.id == selectedAssessmentId }
+            ?: assessments.firstOrNull()
+            ?: AssessmentItem("", "No Assessment Selected", subject, todayDate, 50, 20, "UNIT_TEST", "SCHEDULED")
     }
 
     val stats = remember(studentMarks.toList(), currentAssessment) {
-        val entered = studentMarks.filter { !it.isAbsent && it.marksObtained != null }.map { it.marksObtained!! }
+        val enteredRows = studentMarks.filter { !it.isAbsent && it.marksObtained != null }
+        val entered = enteredRows.map { it.marksObtained!! }
         val avg = if (entered.isNotEmpty()) entered.average() else 0.0
         val avgPercent = if (currentAssessment.totalMarks > 0) ((avg / currentAssessment.totalMarks) * 100).toInt() else 0
-        val high = entered.maxOrNull() ?: 0.0
-        val passed = studentMarks.count { !it.isAbsent && (it.marksObtained ?: 0.0) >= currentAssessment.passingMarks }
+        val topRow = enteredRows.maxByOrNull { it.marksObtained ?: 0.0 }
+        val high = topRow?.marksObtained ?: 0.0
+        val passed = enteredRows.count { (it.marksObtained ?: 0.0) >= currentAssessment.passingMarks }
         val rate = if (entered.isNotEmpty()) (passed * 100 / entered.size) else 0
         object {
             val averageMarks = avg
             val averagePct = avgPercent
             val highest = high
+            val topperLabel = if (topRow != null) "Topper: ${topRow.name} (${topRow.marksObtained?.toInt()}/${currentAssessment.totalMarks})" else "No scores entered yet"
             val passRatePct = rate
             val passStudents = passed
             val totalEntered = entered.size
@@ -158,36 +210,12 @@ fun TestsGradingScreen(
             // 1. TOP HEADER
             IFPScreenHeader(
                 title = "Class Tests & Grading",
-                subtitle = "Assessment Scores, Marks Entry & Academic Analytics · $todayDate",
+                subtitle = "Assessment Scores & Academic Analytics · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
                 schoolName = schoolName,
                 classroomName = classroomName.ifBlank { "Class 10-A" },
-                subject = subject.ifBlank { "Physics" },
-                actions = {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(EntryGradient)
-                            .clickable { showCreateDialog = true }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "New Assessment",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
+                subject = subject.ifBlank { "Physics" }
             )
 
             // 2. ACADEMIC OVERVIEW METRICS
@@ -209,7 +237,7 @@ fun TestsGradingScreen(
                     icon = Icons.Default.EmojiEvents,
                     label = "Highest Marks",
                     value = "${stats.highest}",
-                    sub = "Topper: Rohan Mehta (49/50)",
+                    sub = stats.topperLabel,
                     color = Color(0xFF16A34A),
                     bg = Color(0xFFDCFCE7),
                     border = Color(0xFFBBF7D0),
@@ -255,29 +283,37 @@ fun TestsGradingScreen(
                     color = Color(0xFF475569)
                 )
 
-                assessments.forEach { test ->
-                    val isSelected = test.id == selectedAssessmentId
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (isSelected) Color(0xFFEFF6FF) else Color(0xFFF8FAFC))
-                            .border(1.dp, if (isSelected) Color(0xFF2563EB) else Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
-                            .clickable { selectedAssessmentId = test.id }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = test.name,
-                            color = if (isSelected) Color(0xFF1D4ED8) else Color(0xFF334155),
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.sp
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "(${test.totalMarks}M)",
-                            color = if (isSelected) Color(0xFF2563EB) else Color(0xFF94A3B8),
-                            fontSize = 11.sp
-                        )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    assessments.forEach { test ->
+                        val isSelected = test.id == selectedAssessmentId
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isSelected) Color(0xFFEFF6FF) else Color(0xFFF8FAFC))
+                                .border(1.dp, if (isSelected) Color(0xFF2563EB) else Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
+                                .clickable { selectedAssessmentId = test.id }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = test.name,
+                                color = if (isSelected) Color(0xFF1D4ED8) else Color(0xFF334155),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "(${test.totalMarks}M)",
+                                color = if (isSelected) Color(0xFF2563EB) else Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
             }
@@ -309,6 +345,24 @@ fun TestsGradingScreen(
                 }
 
                 // Table Rows
+                if (isLoadingList || isLoadingDetail) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color(0xFFEA580C))
+                    }
+                } else if (loadError != null && assessments.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(loadError!!, color = Color(0xFFDC2626), fontSize = 13.sp)
+                            TextButton(onClick = { listReloadNonce++ }) {
+                                Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                            }
+                        }
+                    }
+                } else if (assessments.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("No assessments scheduled yet. Create assessments from the Teacher App.", color = Color(0xFF64748B), fontSize = 13.sp)
+                    }
+                } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 2.dp)
@@ -321,6 +375,7 @@ fun TestsGradingScreen(
                         val grade = when {
                             row.isAbsent -> "AB"
                             pct == null -> "—"
+                            (row.marksObtained ?: 0.0) < currentAssessment.passingMarks -> "F"
                             pct >= 90 -> "A+"
                             pct >= 80 -> "A"
                             pct >= 70 -> "B+"
@@ -349,46 +404,12 @@ fun TestsGradingScreen(
                                 if (row.isAbsent) {
                                     Text("ABSENT", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFFF1F5F9))
-                                            .clickable {
-                                                val curr = row.marksObtained ?: 0.0
-                                                if (curr > 0) {
-                                                    val idx = studentMarks.indexOfFirst { it.studentId == row.studentId }
-                                                    if (idx != -1) studentMarks[idx] = studentMarks[idx].copy(marksObtained = (curr - 0.5).coerceAtLeast(0.0))
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("-", fontWeight = FontWeight.Bold, color = Color(0xFF475569))
-                                    }
-
                                     Text(
-                                        text = "${row.marksObtained ?: 0.0} / ${currentAssessment.totalMarks}",
+                                        text = "${row.marksObtained?.roundToInt()?.toString() ?: "—"} / ${currentAssessment.totalMarks}",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = Color(0xFF0F172A)
                                     )
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFFF1F5F9))
-                                            .clickable {
-                                                val curr = row.marksObtained ?: 0.0
-                                                if (curr < currentAssessment.totalMarks) {
-                                                    val idx = studentMarks.indexOfFirst { it.studentId == row.studentId }
-                                                    if (idx != -1) studentMarks[idx] = studentMarks[idx].copy(marksObtained = (curr + 0.5).coerceAtMost(currentAssessment.totalMarks.toDouble()))
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("+", fontWeight = FontWeight.Bold, color = Color(0xFF475569))
-                                    }
                                 }
                             }
 
@@ -433,32 +454,23 @@ fun TestsGradingScreen(
                                 modifier = Modifier
                                     .width(105.dp)
                                     .clip(RoundedCornerShape(5.dp))
-                                    .background(if (row.isAbsent) Color(0xFFFEE2E2) else Color(0xFFF1F5F9))
-                                    .clickable {
-                                        val idx = studentMarks.indexOfFirst { it.studentId == row.studentId }
-                                        if (idx != -1) {
-                                            val newAbsent = !row.isAbsent
-                                            studentMarks[idx] = studentMarks[idx].copy(
-                                                isAbsent = newAbsent,
-                                                marksObtained = if (newAbsent) null else (currentAssessment.totalMarks * 0.7)
-                                            )
-                                        }
-                                    }
+                                    .background(if (row.isAbsent) Color(0xFFFEE2E2) else Color(0xFFDCFCE7))
                                     .padding(horizontal = 6.dp, vertical = 3.dp),
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = if (row.isAbsent) "Mark Present" else "Mark Absent",
+                                    text = if (row.isAbsent) "Absent" else "Present",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (row.isAbsent) Color(0xFFDC2626) else Color(0xFF64748B)
+                                    color = if (row.isAbsent) Color(0xFFDC2626) else Color(0xFF15803D)
                                 )
                             }
                         }
                     }
                 }
+                }
 
-                // Table Footer with Save Action
+                // Table Footer Summary
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -468,28 +480,11 @@ fun TestsGradingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Total: ${currentAssessment.totalMarks} Marks · Instant grade computation",
+                        text = "Total: ${currentAssessment.totalMarks} Marks · Pass: ${currentAssessment.passingMarks} · Status: ${currentAssessment.status}",
                         color = Color(0xFF64748B),
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f)
                     )
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(EntryGradient)
-                            .clickable {
-                                scope.launch {
-                                    snackbar.showSnackbar("Scores saved and published for ${currentAssessment.name}!")
-                                }
-                            }
-                            .padding(horizontal = 18.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Save & Publish Scores", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
                 }
             }
         }
@@ -500,83 +495,6 @@ fun TestsGradingScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 20.dp)
         )
-
-        // CREATE ASSESSMENT DIALOG
-        if (showCreateDialog) {
-            var testTitle by remember { mutableStateOf("") }
-            var marksStr by remember { mutableStateOf("50") }
-
-            AlertDialog(
-                onDismissRequest = { showCreateDialog = false },
-                title = {
-                    Text("Schedule New Assessment", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                },
-                text = {
-                    Column(
-                        modifier = Modifier.width(460.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = testTitle,
-                            onValueChange = { testTitle = it },
-                            label = { Text("Assessment Title") },
-                            placeholder = { Text("e.g. Unit Test 2 - Electricity & Circuits") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = marksStr,
-                                onValueChange = { marksStr = it },
-                                label = { Text("Total Marks") },
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = classroomName.ifBlank { "Class 10-A" },
-                                onValueChange = {},
-                                label = { Text("Class") },
-                                enabled = false,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            if (testTitle.isNotBlank()) {
-                                val tm = marksStr.toIntOrNull() ?: 50
-                                assessments.add(
-                                    0,
-                                    AssessmentItem(
-                                        id = "test-${System.currentTimeMillis()}",
-                                        name = testTitle.trim(),
-                                        subject = subject.ifBlank { "Physics" },
-                                        date = todayDate,
-                                        totalMarks = tm,
-                                        passingMarks = (tm * 0.4).toInt(),
-                                        type = "UNIT_TEST",
-                                        status = "SCHEDULED"
-                                    )
-                                )
-                                showCreateDialog = false
-                                scope.launch {
-                                    snackbar.showSnackbar("Assessment scheduled and added to class record!")
-                                }
-                            }
-                        }
-                    ) {
-                        Text("Create Test", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCreateDialog = false }) {
-                        Text("Cancel", color = Color(0xFF64748B))
-                    }
-                },
-                containerColor = Color.White,
-                shape = RoundedCornerShape(18.dp)
-            )
-        }
     }
 }
 

@@ -9,7 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,25 @@ import com.avitrisphare.whiteboard.domain.model.CanvasBackground
 import com.avitrisphare.whiteboard.domain.model.withGraphPaperToggled
 import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
+import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
+import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
+import com.avitrisphare.whiteboard.data.remote.AiChapter
+import com.avitrisphare.whiteboard.data.remote.AiDiagramKind
+import com.avitrisphare.whiteboard.data.remote.AiWorksheetQuestionType
+import com.avitrisphare.whiteboard.data.remote.AiWorksheetResult
+import com.avitrisphare.whiteboard.data.remote.AiDiagramResult
+import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
+import com.avitrisphare.whiteboard.data.remote.AiBook
+import com.avitrisphare.whiteboard.data.remote.AiExplanation
+import com.avitrisphare.whiteboard.data.remote.AiLessonPlan
+import com.avitrisphare.whiteboard.data.remote.AiMedium
+import com.avitrisphare.whiteboard.data.remote.AiMindMapNode
+import com.avitrisphare.whiteboard.data.remote.AiMindMapResult
+import com.avitrisphare.whiteboard.data.remote.AiMindMapType
+import com.avitrisphare.whiteboard.data.remote.AiQuiz
+import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
+import com.avitrisphare.whiteboard.data.remote.AiStandard
+import com.avitrisphare.whiteboard.data.remote.AiSubject
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
@@ -79,6 +99,7 @@ enum class WhiteboardTool(val label: String, val shortcut: String) {
     PROTRACTOR("Protractor", ""),
     SET_SQUARE("Set Square", ""),
     LASER("Laser pointer", "K"),
+    SNIP("Snip", "X"),
     BUCKET_FILL("Bucket fill", "B"),
     LASSO("Lasso selection", ""),
     SPOTLIGHT("Spotlight", ""),
@@ -107,21 +128,26 @@ enum class EraserMode {
     SMART
 }
 
-const val TOOLBAR_ORDER_KEY = "toolbar_tool_order"
-const val TOOLBAR_HIDDEN_KEY = "toolbar_hidden_tools"
+const val TOOLBAR_ORDER_KEY = "toolbar_tool_order_v4"
+const val TOOLBAR_HIDDEN_KEY = "toolbar_hidden_tools_v4"
+const val NAVBAR_POSITION_KEY = "navbar_position"
+
+enum class NavbarPosition {
+    BOTTOM,
+    LEFT
+}
 
 val DEFAULT_TOOLBAR_TOOLS: List<String> = listOf(
     "select",
     "pen",
     "flowchart",
-    "stickers",
     "shapes",
     "eraser",
     "laser",
     "geometry",
+    "models",
     "tools",
-    "undo",
-    "redo",
+    "clear",
     "save"
 )
 
@@ -129,19 +155,26 @@ val ALL_CUSTOMIZABLE_TOOLS: List<String> = listOf(
     "select",
     "pen",
     "flowchart",
-    "stickers",
     "shapes",
     "eraser",
     "laser",
     "geometry",
+    "models",
     "tools",
+    "clear",
+    "save",
     "undo",
     "redo",
-    "save",
+    "curtain",
+    "stickers",
     "text",
     "image",
-    "clear",
     "background"
+)
+
+data class LaserPoint(
+    val point: Offset,
+    val timestampMs: Long = android.os.SystemClock.uptimeMillis()
 )
 
 data class CanvasState(
@@ -154,6 +187,7 @@ data class CanvasState(
     val inkTool: WhiteboardTool = WhiteboardTool.PEN,
     val isToolLocked: Boolean = false,
     val isDrawToShapeEnabled: Boolean = false,
+    val isMultiTouchEnabled: Boolean = true,
     val smartWriteEnabled: Boolean = false,
     val smartWriteLanguageTag: String = "en",
     val smartWriteIntervalMs: Long = 500L,
@@ -215,12 +249,15 @@ data class CanvasState(
     val pageTitles: List<String> = listOf("Page 1"),
     val pageBackgroundKeys: List<String> = listOf(CanvasBackground.DOTTED.key),
     val pageCustomBackgroundUris: List<String> = listOf(""),
+    val customBackgroundColor: Int? = null,
+    val pageCustomBackgroundColors: List<Int?> = listOf(null),
     val documentFrameX: Float = 0f,
     val documentFrameY: Float = 0f,
     val documentFrameScale: Float = 1f,
     val saveToast: String? = null,
     val toolbarToolOrder: List<String> = DEFAULT_TOOLBAR_TOOLS,
     val hiddenToolbarTools: Set<String> = emptySet(),
+    val navbarPosition: NavbarPosition = NavbarPosition.BOTTOM,
     val showCloseSplitDialog: Boolean = false,
     val pageEpoch: Long = 0L,
     val mathTools: List<PlacedMathTool> = emptyList(),
@@ -238,6 +275,18 @@ data class CanvasState(
     val shapeBorderColor: Int = 0xFF1B1F2A.toInt(),
     val shapeFillColor: Int = 0
 )
+
+fun CanvasState.boardImages(): List<Stroke> {
+    val paneImages = if (splitCount > 1) {
+        splitPanes.getOrNull(splitActive)?.strokes.orEmpty().filter { stroke ->
+            stroke.strokeType == StrokeType.IMAGE && stroke.imageUri.isNotBlank()
+        }
+    } else {
+        emptyList()
+    }
+    if (paneImages.isNotEmpty()) return paneImages
+    return strokes.filter { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+}
 
 val WRITING_TOOLS = setOf(
     WhiteboardTool.PEN,
@@ -315,13 +364,30 @@ private const val SMART_WRITE_INTERVAL_KEY = "smart_write_interval"
 class CanvasViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val noteRepository: NoteRepository,
-    private val panelApi: PanelApi
+    private val panelApi: PanelApi,
+    private val aiTeacherApi: AiTeacherApi,
+    private val aiCanvasApi: AiCanvasApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
     val state: StateFlow<CanvasState> = _state.asStateFlow()
     private val _pageBitmap = MutableStateFlow<Bitmap?>(null)
     val pageBitmap: StateFlow<Bitmap?> = _pageBitmap.asStateFlow()
+
+    private val _laserTrail = MutableStateFlow<List<LaserPoint>>(emptyList())
+    val laserTrail: StateFlow<List<LaserPoint>> = _laserTrail.asStateFlow()
+
+    private val _isLaserDown = MutableStateFlow(false)
+    val isLaserDown: StateFlow<Boolean> = _isLaserDown.asStateFlow()
+
+    private val _laserHead = MutableStateFlow<Offset?>(null)
+    val laserHead: StateFlow<Offset?> = _laserHead.asStateFlow()
+
+    private val _snipMode = MutableStateFlow(SnipMode.RECTANGLE)
+    val snipMode: StateFlow<SnipMode> = _snipMode.asStateFlow()
+
+    private val _snipClipboard = MutableStateFlow<SnipResult?>(null)
+    val snipClipboard: StateFlow<SnipResult?> = _snipClipboard.asStateFlow()
 
     sealed interface CanvasUndoEntry {
         data class StrokeState(val strokes: List<Stroke>, val mathTools: List<PlacedMathTool> = emptyList()) : CanvasUndoEntry
@@ -354,6 +420,7 @@ class CanvasViewModel @Inject constructor(
     private var selectionUndoCaptured = false
     private var plainPages: List<List<Stroke>>? = null
     private val renderedPages = java.util.Collections.synchronizedMap(HashMap<Int, Bitmap>())
+    private var activeDocumentSession: DocumentSession? = null
     private var renderJob: Job? = null
     private var pdfOcrJob: Job? = null
     private var viewportWidth = 0f
@@ -372,8 +439,10 @@ class CanvasViewModel @Inject constructor(
     private val pageTitles = mutableListOf("Page 1")
     private val pageBackgroundKeys = mutableListOf(CanvasBackground.DOTTED.key)
     private val pageCustomBackgroundUris = mutableListOf("")
+    private val pageCustomBackgroundColors = mutableListOf<Int?>()
     private val pageMathTools = mutableListOf<List<PlacedMathTool>>(emptyList())
     private var strokeClipboard: List<Stroke> = emptyList()
+    private var strokeClipboardSourcePage: Int = -1
     private var pdfOcrCancelled = false
 
     init {
@@ -382,17 +451,35 @@ class CanvasViewModel @Inject constructor(
         val interval = prefs.getLong(SMART_WRITE_INTERVAL_KEY, 500L).let { if (it < 400L) 500L else it }
         val savedOrderStr = prefs.getString(TOOLBAR_ORDER_KEY, null)
         val savedOrder = if (!savedOrderStr.isNullOrBlank()) {
-            val list = savedOrderStr.split(",").filter { it.isNotBlank() && it != "color_swap" && it != "smart_write" && it != "shape_rec" && it in ALL_CUSTOMIZABLE_TOOLS }
-            val missing = DEFAULT_TOOLBAR_TOOLS.filter { it !in list }
-            val sanitized = list + missing
-            if (savedOrderStr.contains("color_swap") || savedOrderStr.contains("smart_write") || savedOrderStr.contains("shape_rec")) {
+            val list = savedOrderStr.split(",").filter { it.isNotBlank() && it != "color_swap" && it != "smart_write" && it != "shape_rec" && it != "snip" && it in ALL_CUSTOMIZABLE_TOOLS }
+            val withModels = if ("models" in list) {
+                list
+            } else {
+                val geometryIndex = list.indexOf("geometry")
+                if (geometryIndex >= 0) {
+                    list.toMutableList().apply { add(geometryIndex + 1, "models") }
+                } else {
+                    list + "models"
+                }
+            }
+            val missing = DEFAULT_TOOLBAR_TOOLS.filter { it !in withModels }
+            val sanitized = withModels + missing
+            if (
+                "models" !in list ||
+                savedOrderStr.contains("color_swap") ||
+                savedOrderStr.contains("smart_write") ||
+                savedOrderStr.contains("shape_rec") ||
+                savedOrderStr.contains("snip")
+            ) {
                 prefs.edit().putString(TOOLBAR_ORDER_KEY, sanitized.joinToString(",")).apply()
             }
             sanitized
         } else {
             DEFAULT_TOOLBAR_TOOLS
         }
-        val savedHidden = prefs.getStringSet(TOOLBAR_HIDDEN_KEY, emptySet()) ?: emptySet()
+        val savedHidden = (prefs.getStringSet(TOOLBAR_HIDDEN_KEY, emptySet()) ?: emptySet()) - "snip"
+        val savedNavbarPos = prefs.getString(NAVBAR_POSITION_KEY, NavbarPosition.BOTTOM.name)
+        val navbarPos = NavbarPosition.entries.firstOrNull { it.name == savedNavbarPos } ?: NavbarPosition.BOTTOM
         _state.update {
             it.copy(
                 isDrawToShapeEnabled = enabled,
@@ -400,7 +487,8 @@ class CanvasViewModel @Inject constructor(
                 smartWriteLanguageTag = prefs.getString(SMART_WRITE_LANG_KEY, "en") ?: "en",
                 smartWriteIntervalMs = interval,
                 toolbarToolOrder = savedOrder,
-                hiddenToolbarTools = savedHidden
+                hiddenToolbarTools = savedHidden,
+                navbarPosition = navbarPos
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -410,6 +498,9 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun setTool(tool: WhiteboardTool) {
+        if (tool != WhiteboardTool.LASER) {
+            clearLaser()
+        }
         if (tool == WhiteboardTool.LOCK) {
             _state.update { it.copy(isToolLocked = !it.isToolLocked) }
             return
@@ -478,7 +569,36 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun toggleShapeDimensions() {
-        _state.update { it.copy(showShapeDimensions = !it.showShapeDimensions) }
+        val next = !_state.value.showShapeDimensions
+        _state.update { s ->
+            val updatedStrokes = if (s.selectedStrokeIds.isNotEmpty()) {
+                s.strokes.map { st ->
+                    if (st.id in s.selectedStrokeIds) {
+                        st.copy(showDimensions = next)
+                    } else st
+                }
+            } else s.strokes
+            s.copy(showShapeDimensions = next, strokes = updatedStrokes)
+        }
+        if (_state.value.selectedStrokeIds.isNotEmpty()) {
+            saveToUndoStack()
+            scheduleSave()
+        }
+    }
+
+    fun toggleSelectedStrokesDimensions() {
+        val selectedIds = _state.value.selectedStrokeIds
+        if (selectedIds.isEmpty()) return
+        val anyActive = _state.value.strokes.any { it.id in selectedIds && it.showDimensions }
+        val next = !anyActive
+        _state.update { s ->
+            val updated = s.strokes.map { st ->
+                if (st.id in selectedIds) st.copy(showDimensions = next) else st
+            }
+            s.copy(strokes = updated)
+        }
+        saveToUndoStack()
+        scheduleSave()
     }
 
     fun setShapeStyleMode(mode: ShapeStyleMode) {
@@ -749,6 +869,15 @@ class CanvasViewModel @Inject constructor(
             .edit()
             .putBoolean(SHAPE_RECOGNITION_KEY, enabled)
             .apply()
+    }
+
+    fun toggleMultiTouch() {
+        val next = !_state.value.isMultiTouchEnabled
+        _state.update { it.copy(isMultiTouchEnabled = next) }
+    }
+
+    fun setMultiTouchEnabled(enabled: Boolean) {
+        _state.update { it.copy(isMultiTouchEnabled = enabled) }
     }
 
     fun setSmartWriteEnabled(enabled: Boolean) {
@@ -1081,14 +1210,12 @@ class CanvasViewModel @Inject constructor(
                 return@launch
             }
 
-            val extracted = withTimeoutOrNull(4_500L) {
+            val extracted = withTimeoutOrNull(15_000L) {
                 withContext(Dispatchers.Default) {
                     try {
                         imageTextExtractor.extractText(bitmap)
-                    } finally {
-                        if (!bitmap.isRecycled) {
-                            bitmap.recycle()
-                        }
+                    } catch (e: Exception) {
+                        null
                     }
                 }
             }
@@ -1137,7 +1264,7 @@ class CanvasViewModel @Inject constructor(
     private fun showToast(message: String) {
         try {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -1172,7 +1299,13 @@ class CanvasViewModel @Inject constructor(
                 _state.update { it.copy(pdfOcrCurrentPage = pageIndex + 1) }
 
                 val pageBitmap = try {
-                    DocumentRenderer.render(file, DocumentKind.PDF, pageIndex)
+                    val cached = renderedPages[pageIndex]
+                    if (cached != null && !cached.isRecycled) {
+                        cached.copy(cached.config ?: Bitmap.Config.ARGB_8888, false)
+                    } else {
+                        val session = getOrOpenDocumentSession(file, DocumentKind.PDF)
+                        session.renderPage(pageIndex)
+                    }
                 } catch (_: Exception) {
                     null
                 }
@@ -1229,29 +1362,55 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun copyPdfTextToCanvas(text: String) {
-        if (text.isBlank()) {
-            showToast("No text to copy")
+        placePdfPageExtractedText(text)
+    }
+
+    fun placePdfPageExtractedText(rawText: String) {
+        val clean = rawText.replace("\r\n", "\n").replace("\r", "\n").trim()
+            .replace(Regex("\n{3,}"), "\n\n")
+        if (clean.isBlank()) {
+            showToast("No readable text found on this page")
             return
         }
+
         val doc = _state.value.document
-        val placement = if (doc != null && doc.pageWidth > 1f) {
-            Offset(doc.pageWidth + 32f, 40f)
+        val frameX = _state.value.documentFrameX
+        val frameY = _state.value.documentFrameY
+        val frameScale = _state.value.documentFrameScale
+        val docWidth = if (doc != null && doc.pageWidth > 1f) doc.pageWidth * frameScale else 0f
+
+        val viewport = CanvasTransform.calculateViewportWorldBounds(
+            viewportSize = androidx.compose.ui.geometry.Size(viewportWidth, viewportHeight),
+            scale = _state.value.scale,
+            offset = Offset(_state.value.offsetX, _state.value.offsetY)
+        )
+
+        val candidateRight = frameX + docWidth + 36f
+        val placementX = if (doc != null && docWidth > 0f) {
+            if (candidateRight + 260f <= viewport.right || (frameX - 420f) < viewport.left) {
+                candidateRight
+            } else {
+                (frameX - 420f).coerceAtLeast(viewport.left + 24f)
+            }
         } else {
-            CanvasTransform.screenToWorld(
-                Offset(viewportWidth / 2f, viewportHeight / 2f),
-                _state.value.scale,
-                Offset(_state.value.offsetX, _state.value.offsetY)
-            )
+            viewport.center.x
         }
+
+        val placementY = if (doc != null) {
+            (frameY + 20f).coerceIn(viewport.top + 30f, (viewport.bottom - 150f).coerceAtLeast(viewport.top + 30f))
+        } else {
+            viewport.center.y
+        }
+
         val textColor = if (_state.value.isDarkCanvas) 0xFFFFFFFF.toInt() else 0xFF1B1F2A.toInt()
 
         saveToUndoStack()
         val textStroke = Stroke(
-            points = listOf(placement),
+            points = listOf(Offset(placementX, placementY)),
             colorValue = textColor,
-            strokeWidth = 20f,
+            strokeWidth = TextStrokeConfig.DEFAULT_FONT_SIZE,
             strokeType = StrokeType.TEXT,
-            text = text.trim()
+            text = clean
         )
 
         _state.update { state ->
@@ -1265,7 +1424,7 @@ class CanvasViewModel @Inject constructor(
         }
         redoStack.clear()
         scheduleSave()
-        showToast("Text placed on canvas as editable block")
+        showToast("Text placed on canvas. Tap 'Edit text' to modify.")
     }
 
     fun copyPdfTextToClipboard(text: String) {
@@ -1290,11 +1449,12 @@ class CanvasViewModel @Inject constructor(
         }
     }
 
-    fun beginTextEdit() {
-        val text = _state.value.strokes.singleOrNull {
-            it.id in _state.value.selectedStrokeIds && it.strokeType == StrokeType.TEXT
+    fun beginTextEdit(strokeId: String? = null) {
+        val targetId = strokeId ?: _state.value.selectedStrokeIds.firstOrNull() ?: return
+        val text = _state.value.strokes.firstOrNull {
+            it.id == targetId && it.strokeType == StrokeType.TEXT
         } ?: return
-        _state.update { it.copy(editingTextId = text.id) }
+        _state.update { it.copy(editingTextId = text.id, selectedStrokeIds = setOf(text.id)) }
     }
 
     fun editStrokeText(id: String, value: String) {
@@ -1395,32 +1555,266 @@ class CanvasViewModel @Inject constructor(
 
     fun startLaser(point: Offset) {
         laserJob?.cancel()
-        _state.update { it.copy(laserPoints = listOf(point)) }
+        _isLaserDown.value = true
+        _laserHead.value = point
+        _laserTrail.value = listOf(LaserPoint(point))
     }
 
     fun addLaserPoint(point: Offset) {
-        laserJob?.cancel()
-        _state.update { s ->
-            val last = s.laserPoints.lastOrNull()
-            if (last != null && (last - point).getDistanceSquared() < 9f) {
-                s
-            } else {
-                val list = if (s.laserPoints.size > 500) s.laserPoints.drop(1) else s.laserPoints
-                s.copy(laserPoints = list + point)
+        addLaserPoints(listOf(point))
+    }
+
+    fun addLaserPoints(points: List<Offset>) {
+        if (points.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        _laserHead.value = points.last()
+        val lifespan = 750L
+        val current = _laserTrail.value.filter { now - it.timestampMs <= lifespan }.toMutableList()
+        var lastPoint = current.lastOrNull()?.point
+        for (p in points) {
+            if (lastPoint == null || (lastPoint - p).getDistanceSquared() >= 1f) {
+                current.add(LaserPoint(p, now))
+                lastPoint = p
             }
         }
-        laserJob = viewModelScope.launch {
-            delay(2000L)
-            _state.update { it.copy(laserPoints = emptyList()) }
-        }
+        val trimmed = if (current.size > 200) current.subList(current.size - 200, current.size) else current
+        _laserTrail.value = trimmed.toList()
     }
 
     fun finishLaser() {
+        _isLaserDown.value = false
         laserJob?.cancel()
         laserJob = viewModelScope.launch {
-            delay(2000L)
-            _state.update { it.copy(laserPoints = emptyList()) }
+            delay(750L)
+            _laserTrail.value = emptyList()
+            _laserHead.value = null
         }
+    }
+
+    fun clearLaser() {
+        _isLaserDown.value = false
+        laserJob?.cancel()
+        _laserTrail.value = emptyList()
+        _laserHead.value = null
+    }
+
+    fun setSnipMode(mode: SnipMode) {
+        _snipMode.value = mode
+    }
+
+    fun executeUniversalSnip(
+        cropRect: Rect,
+        freeformPoints: List<Offset>?,
+        mode: SnipMode,
+        viewport: Rect? = null
+    ): Stroke? {
+        val s = _state.value
+        val density = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density)
+        val docFrame = if (s.document != null) {
+            Triple(s.documentFrameX, s.documentFrameY, s.documentFrameScale)
+        } else null
+        val result = ImageSnipEngine.captureUniversalCanvas(
+            context = context,
+            cropRect = cropRect,
+            freeformPoints = freeformPoints,
+            mode = mode,
+            strokes = s.strokes,
+            background = s.canvasBackground,
+            customBackgroundColor = s.customBackgroundColor,
+            customBackgroundBitmap = null,
+            documentBitmap = _pageBitmap.value,
+            documentFrame = docFrame,
+            showGrid = s.showGrid,
+            dark = s.isDarkCanvas,
+            density = density
+        ) ?: return null
+
+        _snipClipboard.value = result
+
+        // Position new image cleanly outside the source content
+        val (p1, p2) = if (mode == SnipMode.FULL_CANVAS) {
+            val targetW = result.worldWidth * 0.65f
+            val targetH = result.worldHeight * 0.65f
+            val pt1 = Offset(cropRect.left + 60f, cropRect.top + 60f)
+            val pt2 = Offset(pt1.x + targetW, pt1.y + targetH)
+            Pair(pt1, pt2)
+        } else {
+            // Find any source images intersecting cropRect
+            val overlappingImages = s.strokes.filter {
+                it.strokeType == StrokeType.IMAGE && it.bounds.overlaps(cropRect)
+            }
+            val sourceBounds = if (overlappingImages.isNotEmpty()) {
+                overlappingImages.map { it.bounds }.reduce { acc, r ->
+                    Rect(
+                        minOf(acc.left, r.left),
+                        minOf(acc.top, r.top),
+                        maxOf(acc.right, r.right),
+                        maxOf(acc.bottom, r.bottom)
+                    )
+                }
+            } else {
+                cropRect
+            }
+
+            val margin = 48f
+            val (targetX, targetY) = if (viewport != null) {
+                val rightCandidate = sourceBounds.right + margin
+                val leftCandidate = sourceBounds.left - result.worldWidth - margin
+                val bottomCandidate = sourceBounds.bottom + margin
+
+                val fitsRight = (rightCandidate + result.worldWidth) <= (viewport.right - 24f)
+                val fitsBottom = (bottomCandidate + result.worldHeight) <= (viewport.bottom - 24f)
+                val fitsLeft = leftCandidate >= (viewport.left + 24f)
+
+                when {
+                    fitsRight -> {
+                        val clampedY = cropRect.top.coerceIn(
+                            viewport.top + 24f,
+                            (viewport.bottom - result.worldHeight - 24f).coerceAtLeast(viewport.top + 24f)
+                        )
+                        Pair(rightCandidate, clampedY)
+                    }
+                    fitsBottom -> {
+                        val clampedX = cropRect.left.coerceIn(
+                            viewport.left + 24f,
+                            (viewport.right - result.worldWidth - 24f).coerceAtLeast(viewport.left + 24f)
+                        )
+                        Pair(clampedX, bottomCandidate)
+                    }
+                    fitsLeft -> {
+                        val clampedY = cropRect.top.coerceIn(
+                            viewport.top + 24f,
+                            (viewport.bottom - result.worldHeight - 24f).coerceAtLeast(viewport.top + 24f)
+                        )
+                        Pair(leftCandidate, clampedY)
+                    }
+                    else -> {
+                        Pair(sourceBounds.right + margin, cropRect.top)
+                    }
+                }
+            } else {
+                Pair(sourceBounds.right + margin, cropRect.top)
+            }
+
+            val pt1 = Offset(targetX, targetY)
+            val pt2 = Offset(pt1.x + result.worldWidth, pt1.y + result.worldHeight)
+            Pair(pt1, pt2)
+        }
+
+        saveToUndoStack()
+        val newStroke = Stroke(
+            points = listOf(p1, p2),
+            strokeType = StrokeType.IMAGE,
+            imageUri = result.filePath,
+            colorValue = 0xFF6366F1.toInt()
+        )
+
+        strokeClipboard = listOf(
+            Stroke(
+                points = listOf(Offset.Zero, Offset(result.worldWidth, result.worldHeight)),
+                strokeType = StrokeType.IMAGE,
+                imageUri = result.filePath,
+                colorValue = 0xFF6366F1.toInt()
+            )
+        )
+
+        setTool(WhiteboardTool.SELECT)
+        _state.update { state ->
+            state.copy(
+                strokes = state.strokes + newStroke,
+                selectedStrokeIds = setOf(newStroke.id),
+                currentTool = WhiteboardTool.SELECT,
+                hasStrokeClipboard = true,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+        return newStroke
+    }
+
+    fun executeCopySnip(targetStroke: Stroke, points: List<Offset>, mode: SnipMode): SnipResult? {
+        val r = if (points.size >= 2) {
+            Rect(
+                minOf(points.first().x, points.last().x),
+                minOf(points.first().y, points.last().y),
+                maxOf(points.first().x, points.last().x),
+                maxOf(points.first().y, points.last().y)
+            )
+        } else targetStroke.bounds
+        val density = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density)
+        val s = _state.value
+        val docFrame = if (s.document != null) {
+            Triple(s.documentFrameX, s.documentFrameY, s.documentFrameScale)
+        } else null
+        val result = ImageSnipEngine.captureUniversalCanvas(
+            context = context,
+            cropRect = r,
+            freeformPoints = if (mode == SnipMode.FREEFORM) points else null,
+            mode = mode,
+            strokes = s.strokes,
+            background = s.canvasBackground,
+            customBackgroundColor = s.customBackgroundColor,
+            customBackgroundBitmap = null,
+            documentBitmap = _pageBitmap.value,
+            documentFrame = docFrame,
+            showGrid = s.showGrid,
+            dark = s.isDarkCanvas,
+            density = density
+        ) ?: return null
+        _snipClipboard.value = result
+        val origin = Offset(0f, 0f)
+        strokeClipboard = listOf(
+            Stroke(
+                points = listOf(origin, Offset(result.worldWidth, result.worldHeight)),
+                strokeType = StrokeType.IMAGE,
+                imageUri = result.filePath,
+                colorValue = 0xFF6366F1.toInt()
+            )
+        )
+        _state.update { it.copy(hasStrokeClipboard = true) }
+        return result
+    }
+
+    fun executeCutSnip(targetStroke: Stroke, points: List<Offset>, mode: SnipMode): SnipResult? {
+        // Non-destructive: captures snipped region without deleting or altering original image
+        return executeCopySnip(targetStroke, points, mode)
+    }
+
+    fun pasteSnip(placementCenter: Offset? = null): Stroke? {
+        val clip = _snipClipboard.value ?: return null
+        val center = placementCenter ?: run {
+            val scale = _state.value.scale.coerceAtLeast(0.01f)
+            CanvasTransform.screenToWorld(
+                screenPoint = Offset(960f, 540f),
+                scale = scale,
+                offset = Offset(_state.value.offsetX, _state.value.offsetY)
+            )
+        }
+        val p1 = Offset(center.x - clip.worldWidth / 2f, center.y - clip.worldHeight / 2f)
+        val p2 = Offset(center.x + clip.worldWidth / 2f, center.y + clip.worldHeight / 2f)
+
+        saveToUndoStack()
+        val newStroke = Stroke(
+            points = listOf(p1, p2),
+            strokeType = StrokeType.IMAGE,
+            imageUri = clip.filePath,
+            colorValue = 0xFF6366F1.toInt()
+        )
+        setTool(WhiteboardTool.SELECT)
+        _state.update { s ->
+            s.copy(
+                strokes = s.strokes + newStroke,
+                selectedStrokeIds = setOf(newStroke.id),
+                currentTool = WhiteboardTool.SELECT,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+        return newStroke
     }
 
     fun strokeAt(worldPoint: Offset): Stroke? {
@@ -1625,8 +2019,32 @@ class CanvasViewModel @Inject constructor(
             )
         }
 
-        val scaleX = (newW / origW).coerceIn(0.1f, 15f)
-        val scaleY = (newH / origH).coerceIn(0.1f, 15f)
+        val isSingleAspectLocked = snapshot.size == 1 && snapshot[0].strokeType in lockedAspect
+        val rawScaleX = if (isSingleAspectLocked) {
+            maxOf(newW / origW, newH / origH).coerceIn(0.1f, 15f)
+        } else {
+            (newW / origW).coerceIn(0.1f, 15f)
+        }
+        val rawScaleY = if (isSingleAspectLocked) rawScaleX else (newH / origH).coerceIn(0.1f, 15f)
+
+        val selectedNodes = snapshot.filter { isMindMapNode(it) }
+        val (scaleX, scaleY) = if (selectedNodes.isNotEmpty()) {
+            val snapshotIds = snapshot.map { it.id }.toSet()
+            val obstacles = _state.value.strokes
+                .filter { it.id !in snapshotIds && isMindMapNode(it) }
+                .map { it.bounds }
+            val boundary = getScreenWorldBounds()
+            MindmapEngine.clampGroupScale(
+                nodeBounds = selectedNodes.map { it.bounds },
+                anchor = anchor,
+                desiredScaleX = rawScaleX,
+                desiredScaleY = rawScaleY,
+                obstacles = obstacles,
+                boundary = boundary
+            )
+        } else {
+            rawScaleX to rawScaleY
+        }
         val avgScale = (scaleX + scaleY) / 2f
 
         val scaledStrokes = snapshot.map { stroke ->
@@ -1634,6 +2052,15 @@ class CanvasViewModel @Inject constructor(
             val isMindMap = isMindMapNode(stroke) || stroke.strokeType == StrokeType.CONNECTOR
             val newPoints = if (stroke.strokeType == StrokeType.CONNECTOR) {
                 stroke.points
+            } else if (stroke.strokeType in lockedAspect && stroke.points.size >= 2) {
+                val uniformS = maxOf(scaleX, scaleY)
+                val p1 = Offset(
+                    anchor.x + (stroke.points.first().x - anchor.x) * uniformS,
+                    anchor.y + (stroke.points.first().y - anchor.y) * uniformS
+                )
+                val b = stroke.bounds
+                val side = minOf(b.width, b.height) * uniformS
+                listOf(p1, Offset(p1.x + side, p1.y + side))
             } else {
                 stroke.points.map { pt ->
                     Offset(
@@ -1697,36 +2124,7 @@ class CanvasViewModel @Inject constructor(
         val isCurrentMindmap = current.isNotEmpty() && strokes.any { it.id in current && (isMindMapNode(it) || it.strokeType == StrokeType.CONNECTOR) }
         val finalSelection = if (addToExisting && isCurrentMindmap) current + newConnected else newConnected
 
-        val vpW = if (viewportWidth > 1f) viewportWidth else 1920f
-        val vpH = if (viewportHeight > 1f) viewportHeight else 1080f
-        val selectedNodes = strokes.filter { it.id in finalSelection && isMindMapNode(it) }
-
-        if (selectedNodes.isNotEmpty()) {
-            val minX = selectedNodes.minOf { it.bounds.left }
-            val maxX = selectedNodes.maxOf { it.bounds.right }
-            val minY = selectedNodes.minOf { it.bounds.top }
-            val maxY = selectedNodes.maxOf { it.bounds.bottom }
-
-            val selWidth = (maxX - minX).coerceAtLeast(100f)
-            val selHeight = (maxY - minY).coerceAtLeast(100f)
-            val availW = (vpW - 100f).coerceAtLeast(200f)
-            val availH = (vpH - 180f).coerceAtLeast(200f)
-
-            var targetScale = _state.value.scale
-            if (selWidth * targetScale > availW || selHeight * targetScale > availH) {
-                targetScale = minOf(availW / selWidth, availH / selHeight).coerceIn(0.2f, 1.0f)
-            }
-
-            val selCenterWorldX = (minX + maxX) / 2f
-            val selCenterWorldY = (minY + maxY) / 2f
-
-            val adjOffsetX = (vpW / 2f) - selCenterWorldX * targetScale
-            val adjOffsetY = (vpH / 2f) - selCenterWorldY * targetScale
-
-            _state.update { it.copy(selectedStrokeIds = finalSelection, scale = targetScale, offsetX = adjOffsetX, offsetY = adjOffsetY) }
-        } else {
-            _state.update { it.copy(selectedStrokeIds = finalSelection) }
-        }
+        _state.update { it.copy(selectedStrokeIds = finalSelection) }
     }
 
     fun getScreenWorldBounds(): Rect {
@@ -1802,10 +2200,56 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
+    fun deleteStroke(strokeId: String) {
+        if (strokeId.isBlank()) return
+        saveToUndoStack()
+        redoActionStack.clear()
+        redoStack.clear()
+        _state.update { s ->
+            s.copy(
+                strokes = s.strokes.filterNot { it.id == strokeId },
+                selectedStrokeIds = s.selectedStrokeIds - strokeId,
+                editingTextId = if (s.editingTextId == strokeId) null else s.editingTextId,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        commitActivePage()
+        scheduleSave()
+    }
+
+    private fun updateConnectorRoute(
+        connector: Stroke,
+        strokeMap: Map<String, Stroke>
+    ): Stroke {
+        if (connector.strokeType != StrokeType.CONNECTOR) return connector
+        val from = strokeMap[connector.linkFromId] ?: return connector
+        val to = strokeMap[connector.linkToId] ?: return connector
+        if (connector.stickerKind.startsWith("flow:")) {
+            return connector.copy(points = listOf(from.bounds.center, to.bounds.center))
+        }
+        val obstacles = strokeMap.values
+            .filter { it.id != from.id && it.id != to.id && (isMindMapNode(it) || it.isPlacedMedia()) }
+            .map { it.bounds }
+        val parallelCount = strokeMap.values.count {
+            it.strokeType == StrokeType.CONNECTOR && it.id != connector.id &&
+                (it.linkFromId == from.id || it.linkToId == from.id || it.linkFromId == to.id || it.linkToId == to.id)
+        }
+        val laneOffset = if (parallelCount > 0) ((parallelCount + 1) / 2) * 14f * if (parallelCount % 2 == 1) 1f else -1f else 0f
+        val newPoints = MindmapEngine.calculateCollisionFreeRoute(
+            from = from.bounds,
+            to = to.bounds,
+            obstacles = obstacles,
+            wireStyle = if (connector.stickerKind.isEmpty()) "orthogonal" else connector.stickerKind,
+            laneOffset = laneOffset
+        )
+        return connector.copy(points = newPoints)
+    }
+
     fun moveSelectedStrokes(delta: Offset) {
         if (delta == Offset.Zero || _state.value.selectedStrokeIds.isEmpty()) return
         val selectedIds = _state.value.selectedStrokeIds
-        val boundary = getScreenWorldBounds()
+        val boundary = if (_state.value.document != null) getScreenWorldBounds() else null
         _state.update { s ->
             val selectedNodes = s.strokes.filter { it.id in selectedIds && isMindMapNode(it) }
             val otherNodes = s.strokes.filter { it.id !in selectedIds && isMindMapNode(it) }
@@ -1841,26 +2285,7 @@ class CanvasViewModel @Inject constructor(
                     val from = strokeMap[stroke.linkFromId]
                     val to = strokeMap[stroke.linkToId]
                     if (from != null && to != null && (from.id in selectedIds || to.id in selectedIds)) {
-                        if (stroke.stickerKind.isEmpty() || stroke.stickerKind.startsWith("flow:")) {
-                            stroke.copy(points = listOf(from.bounds.center, to.bounds.center))
-                        } else {
-                            val obstacles = strokeMap.values
-                                .filter { it.id != from.id && it.id != to.id && (isMindMapNode(it) || it.isPlacedMedia()) }
-                                .map { it.bounds }
-                            val parallelCount = movedStrokes.count {
-                                it.strokeType == StrokeType.CONNECTOR && it.id != stroke.id &&
-                                    (it.linkFromId == from.id || it.linkToId == from.id || it.linkFromId == to.id || it.linkToId == to.id)
-                            }
-                            val laneOffset = if (parallelCount > 0) ((parallelCount + 1) / 2) * 14f * if (parallelCount % 2 == 1) 1f else -1f else 0f
-                            val newPoints = MindmapEngine.calculateCollisionFreeRoute(
-                                from = from.bounds,
-                                to = to.bounds,
-                                obstacles = obstacles,
-                                wireStyle = stroke.stickerKind,
-                                laneOffset = laneOffset
-                            )
-                            stroke.copy(points = newPoints)
-                        }
+                        updateConnectorRoute(stroke, strokeMap)
                     } else stroke
                 } else stroke
             }
@@ -1922,7 +2347,26 @@ class CanvasViewModel @Inject constructor(
         val targetBoxId = targetMindmapBoxId
         targetMindmapBoxId = null
         viewModelScope.launch {
-            val stored = withContext(Dispatchers.IO) { storeImage(uriString) } ?: uriString
+            val (stored, dimensions) = withContext(Dispatchers.IO) {
+                val path = storeImage(uriString) ?: uriString
+                // Read image bounds to preserve true aspect ratio
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                if (path.startsWith("/")) {
+                    BitmapFactory.decodeFile(path, bounds)
+                } else {
+                    runCatching {
+                        BitmapCache.openInputStream(context, path)?.use {
+                            BitmapFactory.decodeStream(it, null, bounds)
+                        }
+                    }
+                }
+                // Pre-cache bitmap in background thread
+                val bmp = BitmapCache.decodeSampledBitmap(context, path, 2048)
+                if (bmp != null && path != uriString) {
+                    BitmapCache.put(uriString, bmp)
+                }
+                Pair(path, Pair(bounds.outWidth, bounds.outHeight))
+            }
             if (targetBoxId != null) {
                 val targetBox = _state.value.strokes.firstOrNull { it.id == targetBoxId }
                 if (targetBox != null) {
@@ -1944,7 +2388,16 @@ class CanvasViewModel @Inject constructor(
                     return@launch
                 }
             }
-            placeMedia(StrokeType.IMAGE, worldPoint, 520f, 360f, imageUri = stored)
+            val origW = dimensions.first.toFloat()
+            val origH = dimensions.second.toFloat()
+            val (imgW, imgH) = if (origW > 0 && origH > 0) {
+                val maxDim = 560f
+                val s = minOf(maxDim / origW, maxDim / origH).coerceAtMost(1f)
+                Pair((origW * s).coerceAtLeast(80f), (origH * s).coerceAtLeast(80f))
+            } else {
+                Pair(520f, 360f)
+            }
+            placeMedia(StrokeType.IMAGE, worldPoint, imgW, imgH, imageUri = stored)
         }
     }
 
@@ -2012,13 +2465,26 @@ class CanvasViewModel @Inject constructor(
             linkToId = targetBox?.id ?: ""
         )
         _state.update { s ->
-            s.copy(
-                strokes = s.strokes + newStroke,
-                selectedStrokeIds = setOf(newStroke.id),
-                currentTool = if (s.isToolLocked) s.currentTool else WhiteboardTool.SELECT,
-                canUndo = true,
-                canRedo = false
-            )
+            if (s.splitCount > 1 && s.splitPanes.isNotEmpty()) {
+                val index = s.splitActive.coerceIn(0, s.splitPanes.lastIndex)
+                s.copy(
+                    splitPanes = s.splitPanes.mapIndexed { paneIndex, pane ->
+                        if (paneIndex == index) pane.copy(strokes = pane.strokes + newStroke) else pane
+                    },
+                    selectedStrokeIds = setOf(newStroke.id),
+                    currentTool = if (s.isToolLocked) s.currentTool else WhiteboardTool.SELECT,
+                    canUndo = true,
+                    canRedo = false
+                )
+            } else {
+                s.copy(
+                    strokes = s.strokes + newStroke,
+                    selectedStrokeIds = setOf(newStroke.id),
+                    currentTool = if (s.isToolLocked) s.currentTool else WhiteboardTool.SELECT,
+                    canUndo = true,
+                    canRedo = false
+                )
+            }
         }
         redoStack.clear()
         scheduleSave()
@@ -2026,50 +2492,52 @@ class CanvasViewModel @Inject constructor(
 
     private fun storeImage(uriString: String): String? {
         return try {
-            val bitmap = decodeSampled(uriString, 1600) ?: return null
-            val dir = File(context.filesDir, "media")
-            dir.mkdirs()
-            val file = File(dir, "img_${System.currentTimeMillis()}.jpg")
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 86, it) }
-            bitmap.recycle()
-            file.absolutePath
-        } catch (_: Exception) {
+            val existing = File(uriString)
+            if (existing.isAbsolute && existing.exists() && existing.length() > 0 && !uriString.startsWith("content:")) {
+                return existing.absolutePath
+            }
+
+            if (uriString.startsWith("data:image/")) {
+                val dir = File(context.filesDir, "media").apply { mkdirs() }
+                val file = File(dir, "img_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}.png")
+                val comma = uriString.indexOf(',')
+                if (comma >= 0) {
+                    val bytes = android.util.Base64.decode(uriString.substring(comma + 1), android.util.Base64.DEFAULT)
+                    file.writeBytes(bytes)
+                    return file.absolutePath
+                }
+            }
+
+            val dir = File(context.filesDir, "media").apply { mkdirs() }
+            val ext = when {
+                uriString.contains(".png", ignoreCase = true) -> "png"
+                uriString.contains(".webp", ignoreCase = true) -> "webp"
+                else -> "jpg"
+            }
+            val file = File(dir, "img_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}.$ext")
+
+            val inputStream = BitmapCache.openInputStream(context, uriString) ?: return null
+            inputStream.use { input ->
+                file.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+
+            if (file.exists() && file.length() > 0) {
+                file.absolutePath
+            } else null
+        } catch (e: Exception) {
+            android.util.Log.e("CanvasViewModel", "Failed to store image $uriString", e)
             null
         }
     }
 
     private fun decodeSampled(uriString: String, maxEdge: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openImage(uriString)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > maxEdge * 2 || bounds.outHeight / sample > maxEdge * 2) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return openImage(uriString)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        return BitmapCache.decodeSampledBitmap(context, uriString, maxEdge)
     }
 
     private fun openImage(uriString: String): java.io.InputStream? {
-        return when {
-            uriString.startsWith("data:image/") -> {
-                val comma = uriString.indexOf(',')
-                if (comma >= 0) {
-                    val base64 = uriString.substring(comma + 1)
-                    val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-                    java.io.ByteArrayInputStream(bytes)
-                } else null
-            }
-            uriString.startsWith("/") -> File(uriString).inputStream()
-            uriString.startsWith("http://") || uriString.startsWith("https://") -> {
-                val connection = java.net.URL(uriString).openConnection()
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                connection.connectTimeout = 12000
-                connection.readTimeout = 12000
-                connection.getInputStream()
-            }
-            else -> context.contentResolver.openInputStream(Uri.parse(uriString))
-        }
+        return BitmapCache.openInputStream(context, uriString)
     }
 
     fun updateStrokeText(id: String, newText: String) {
@@ -2110,16 +2578,7 @@ class CanvasViewModel @Inject constructor(
             val strokeMap = updated.associateBy { it.id }
             val withConnectors = updated.map { stroke ->
                 if (stroke.strokeType == StrokeType.CONNECTOR && (stroke.linkFromId == id || stroke.linkToId == id)) {
-                    val from = strokeMap[stroke.linkFromId]
-                    val to = strokeMap[stroke.linkToId]
-                    if (from != null && to != null) {
-                        val (p1, p2) = if (stroke.stickerKind == "straight") {
-                            MindmapEngine.calculateStraightAnchors(from.bounds, to.bounds)
-                        } else {
-                            MindmapEngine.calculateAnchors(from.bounds, to.bounds)
-                        }
-                        stroke.copy(points = listOf(p1, p2))
-                    } else stroke
+                    updateConnectorRoute(stroke, strokeMap)
                 } else stroke
             }
 
@@ -2155,6 +2614,29 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
+    fun commitProtractorAngle(newStrokes: List<Stroke>) {
+        if (newStrokes.isEmpty()) return
+        saveToUndoStack()
+        _state.update { s ->
+            val updatedStrokes = s.strokes + newStrokes
+            if (activePage in pages.indices) {
+                pages[activePage] = updatedStrokes
+            }
+            s.copy(
+                strokes = updatedStrokes,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoActionStack.clear()
+        redoStack.clear()
+        scheduleSave()
+    }
+
+    fun commitProtractorAngle(tag: String, newStrokes: List<Stroke>) {
+        commitProtractorAngle(newStrokes)
+    }
+
     fun resizeStrokeWithInitialBounds(id: String, hit: ShapeHandleHit, point: Offset, initialBounds: Rect) {
         val orig = _state.value.strokes.find { it.id == id } ?: return
         val isParentNode = isMindMapNode(orig)
@@ -2166,100 +2648,80 @@ class CanvasViewModel @Inject constructor(
         val minW = 60f
         val minH = 36f
 
-        var left = initialBounds.left
-        var top = initialBounds.top
-        var right = initialBounds.right
-        var bottom = initialBounds.bottom
-
-        when (hit.kind) {
-            ShapeHandle.BOTTOM_RIGHT -> {
-                val desiredW = (point.x - initialBounds.left).coerceAtLeast(minW)
-                val desiredH = (point.y - initialBounds.top).coerceAtLeast(minH)
-                var candRight = minOf(initialBounds.left + desiredW, boundary.right)
-                var candBottom = minOf(initialBounds.top + desiredH, boundary.bottom)
-
-                for (o in otherBoxes) {
-                    val xOverlap = (left < o.right && candRight > o.left)
-                    if (xOverlap && initialBounds.bottom <= o.top) {
-                        candBottom = minOf(candBottom, (o.top - 8f).coerceAtLeast(top + minH))
-                    }
-                    val yOverlap = (top < o.bottom && candBottom > o.top)
-                    if (yOverlap && initialBounds.right <= o.left) {
-                        candRight = minOf(candRight, (o.left - 8f).coerceAtLeast(left + minW))
-                    }
-                }
-                right = candRight
-                bottom = candBottom
+        val isAspectLocked = orig.strokeType in lockedAspect
+        val proposed = if (isAspectLocked) {
+            val anchor = when (hit.kind) {
+                ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
+                ShapeHandle.TOP_RIGHT -> Offset(initialBounds.left, initialBounds.bottom)
+                ShapeHandle.BOTTOM_LEFT -> Offset(initialBounds.right, initialBounds.top)
+                ShapeHandle.BOTTOM_RIGHT -> Offset(initialBounds.left, initialBounds.top)
+                else -> Offset(initialBounds.left, initialBounds.top)
             }
-            ShapeHandle.TOP_RIGHT -> {
-                val desiredW = (point.x - initialBounds.left).coerceAtLeast(minW)
-                val desiredH = (initialBounds.bottom - point.y).coerceAtLeast(minH)
-                var candRight = minOf(initialBounds.left + desiredW, boundary.right)
-                var candTop = maxOf(initialBounds.bottom - desiredH, boundary.top)
-
-                for (o in otherBoxes) {
-                    val xOverlap = (left < o.right && candRight > o.left)
-                    if (xOverlap && initialBounds.top >= o.bottom) {
-                        candTop = maxOf(candTop, (o.bottom + 8f).coerceAtMost(bottom - minH))
-                    }
-                    val yOverlap = (candTop < o.bottom && bottom > o.top)
-                    if (yOverlap && initialBounds.right <= o.left) {
-                        candRight = minOf(candRight, (o.left - 8f).coerceAtLeast(left + minW))
-                    }
-                }
-                right = candRight
-                top = candTop
-            }
-            ShapeHandle.BOTTOM_LEFT -> {
-                val desiredW = (initialBounds.right - point.x).coerceAtLeast(minW)
-                val desiredH = (point.y - initialBounds.top).coerceAtLeast(minH)
-                var candLeft = maxOf(initialBounds.right - desiredW, boundary.left)
-                var candBottom = minOf(initialBounds.top + desiredH, boundary.bottom)
-
-                for (o in otherBoxes) {
-                    val xOverlap = (candLeft < o.right && right > o.left)
-                    if (xOverlap && initialBounds.bottom <= o.top) {
-                        candBottom = minOf(candBottom, (o.top - 8f).coerceAtLeast(top + minH))
-                    }
-                    val yOverlap = (top < o.bottom && candBottom > o.top)
-                    if (yOverlap && initialBounds.left >= o.right) {
-                        candLeft = maxOf(candLeft, (o.right + 8f).coerceAtMost(right - minW))
-                    }
-                }
-                left = candLeft
-                bottom = candBottom
-            }
-            ShapeHandle.TOP_LEFT -> {
-                val desiredW = (initialBounds.right - point.x).coerceAtLeast(minW)
-                val desiredH = (initialBounds.bottom - point.y).coerceAtLeast(minH)
-                var candLeft = maxOf(initialBounds.right - desiredW, boundary.left)
-                var candTop = maxOf(initialBounds.bottom - desiredH, boundary.top)
-
-                for (o in otherBoxes) {
-                    val xOverlap = (candLeft < o.right && right > o.left)
-                    if (xOverlap && initialBounds.top >= o.bottom) {
-                        candTop = maxOf(candTop, (o.bottom + 8f).coerceAtMost(bottom - minH))
-                    }
-                    val yOverlap = (candTop < o.bottom && bottom > o.top)
-                    if (yOverlap && initialBounds.left >= o.right) {
-                        candLeft = maxOf(candLeft, (o.right + 8f).coerceAtMost(right - minW))
-                    }
-                }
-                left = candLeft
-                top = candTop
-            }
-            else -> {
-                resizeStroke(id, hit, point)
-                return
+            val lockedPt = lockToSquare(anchor, point)
+            Rect(
+                minOf(anchor.x, lockedPt.x),
+                minOf(anchor.y, lockedPt.y),
+                maxOf(anchor.x, lockedPt.x),
+                maxOf(anchor.y, lockedPt.y)
+            )
+        } else {
+            when (hit.kind) {
+                ShapeHandle.BOTTOM_RIGHT -> Rect(
+                    initialBounds.left,
+                    initialBounds.top,
+                    maxOf(initialBounds.left + minW, point.x),
+                    maxOf(initialBounds.top + minH, point.y)
+                )
+                ShapeHandle.TOP_RIGHT -> Rect(
+                    initialBounds.left,
+                    minOf(initialBounds.bottom - minH, point.y),
+                    maxOf(initialBounds.left + minW, point.x),
+                    initialBounds.bottom
+                )
+                ShapeHandle.BOTTOM_LEFT -> Rect(
+                    minOf(initialBounds.right - minW, point.x),
+                    initialBounds.top,
+                    initialBounds.right,
+                    maxOf(initialBounds.top + minH, point.y)
+                )
+                ShapeHandle.TOP_LEFT -> Rect(
+                    minOf(initialBounds.right - minW, point.x),
+                    minOf(initialBounds.bottom - minH, point.y),
+                    initialBounds.right,
+                    initialBounds.bottom
+                )
+                else -> Rect(
+                    initialBounds.left,
+                    initialBounds.top,
+                    maxOf(initialBounds.left + minW, point.x),
+                    maxOf(initialBounds.top + minH, point.y)
+                )
             }
         }
 
-        val candRect = Rect(left, top, right, bottom)
-        if (otherBoxes.any { it.overlaps(candRect) }) {
-            return
+        val candRect = if (isParentNode) {
+            MindmapEngine.clampResizedBox(
+                current = initialBounds,
+                proposed = proposed,
+                otherBounds = otherBoxes,
+                boundary = boundary,
+                gap = MindmapEngine.MIN_BOX_GAP
+            )
+        } else if (isAspectLocked) {
+            val side = minOf(proposed.width, proposed.height)
+            Rect(proposed.left, proposed.top, proposed.left + side, proposed.top + side)
+        } else {
+            proposed
         }
 
-        val resizedTarget = orig.copy(points = listOf(candRect.topLeft, candRect.bottomRight))
+        if (candRect == orig.bounds) return
+
+        val resizedTarget = if (isAspectLocked) {
+            val side = minOf(candRect.width, candRect.height)
+            orig.copy(points = listOf(candRect.topLeft, Offset(candRect.left + side, candRect.top + side)))
+        } else {
+            orig.copy(points = listOf(candRect.topLeft, candRect.bottomRight))
+        }
         _state.update { s ->
             val updated = s.strokes.map { stroke ->
                 if (stroke.id == id) resizedTarget else stroke
@@ -2293,18 +2755,7 @@ class CanvasViewModel @Inject constructor(
             val strokeMap = fullyScaled.associateBy { it.id }
             val withConnectors = fullyScaled.map { stroke ->
                 if (stroke.strokeType == StrokeType.CONNECTOR && (stroke.linkFromId == id || stroke.linkToId == id)) {
-                    val from = strokeMap[stroke.linkFromId]
-                    val to = strokeMap[stroke.linkToId]
-                    if (from != null && to != null) {
-                        val (p1, p2) = if (stroke.stickerKind == "straight") {
-                            MindmapEngine.calculateStraightAnchors(from.bounds, to.bounds)
-                        } else if (from.stickerKind.startsWith("flow:") || to.stickerKind.startsWith("flow:") || stroke.stickerKind.isEmpty()) {
-                            from.bounds.center to to.bounds.center
-                        } else {
-                            MindmapEngine.calculateAnchors(from.bounds, to.bounds)
-                        }
-                        stroke.copy(points = listOf(p1, p2))
-                    } else stroke
+                    updateConnectorRoute(stroke, strokeMap)
                 } else stroke
             }
             s.copy(strokes = withConnectors)
@@ -2381,16 +2832,7 @@ class CanvasViewModel @Inject constructor(
             val strokeMap = fullyScaled.associateBy { it.id }
             val withConnectors = fullyScaled.map { stroke ->
                 if (stroke.strokeType == StrokeType.CONNECTOR && (stroke.linkFromId == id || stroke.linkToId == id)) {
-                    val from = strokeMap[stroke.linkFromId]
-                    val to = strokeMap[stroke.linkToId]
-                    if (from != null && to != null) {
-                        val (p1, p2) = if (stroke.stickerKind == "straight") {
-                            MindmapEngine.calculateStraightAnchors(from.bounds, to.bounds)
-                        } else {
-                            MindmapEngine.calculateAnchors(from.bounds, to.bounds)
-                        }
-                        stroke.copy(points = listOf(p1, p2))
-                    } else stroke
+                    updateConnectorRoute(stroke, strokeMap)
                 } else stroke
             }
             s.copy(strokes = withConnectors)
@@ -2486,6 +2928,8 @@ class CanvasViewModel @Inject constructor(
         pageTitles.add("Page ${pages.size + 1}")
         val newBgKey = if (_state.value.isDarkCanvas) CanvasBackground.DARK.key else CanvasBackground.DOTTED.key
         pageBackgroundKeys.add(newBgKey)
+        pageCustomBackgroundUris.add("")
+        pageCustomBackgroundColors.add(null)
         pageMathTools.add(emptyList())
         renumberDefaultPageTitles()
         syncPageMetadataLists()
@@ -2539,6 +2983,7 @@ class CanvasViewModel @Inject constructor(
         pageTitles.removeAt(index)
         pageBackgroundKeys.removeAt(index)
         pageCustomBackgroundUris.removeAt(index)
+        if (index in pageCustomBackgroundColors.indices) pageCustomBackgroundColors.removeAt(index)
         if (index in pageMathTools.indices) pageMathTools.removeAt(index)
         renumberDefaultPageTitles()
         activePage = activePage.coerceIn(0, pages.lastIndex)
@@ -2554,8 +2999,8 @@ class CanvasViewModel @Inject constructor(
             _state.update { it.copy(errorMessage = "Duplicating pages is disabled for document-backed boards.") }
             return
         }
-        if (index !in pages.indices || pages.size >= MAX_PAGES) return
         commitActivePage()
+        if (index !in pages.indices || pages.size >= MAX_PAGES) return
         val originalStrokes = pages[index]
         val idMap = mutableMapOf<String, String>()
         originalStrokes.forEach { idMap[it.id] = UUID.randomUUID().toString() }
@@ -2573,6 +3018,7 @@ class CanvasViewModel @Inject constructor(
         pageTitles.add(index + 1, "${pageTitles.getOrElse(index) { "Page" }} copy")
         pageBackgroundKeys.add(index + 1, pageBackgroundKeys.getOrElse(index) { CanvasBackground.DOTTED.key })
         pageCustomBackgroundUris.add(index + 1, pageCustomBackgroundUris.getOrElse(index) { "" })
+        pageCustomBackgroundColors.add(index + 1, pageCustomBackgroundColors.getOrNull(index))
         while (pageMathTools.size <= index) pageMathTools.add(emptyList())
         val copyTools = pageMathTools.getOrElse(index) { emptyList() }.map { it.copy(id = UUID.randomUUID().toString()) }
         pageMathTools.add(index + 1, copyTools)
@@ -2581,32 +3027,43 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun copySelectedStrokes() {
-        if (_state.value.document != null) {
-            _state.update {
-                it.copy(
-                    errorMessage = "Copying is not supported on document-backed boards because pages are tied to the PDF file."
-                )
-            }
-            return
-        }
         val selected = _state.value.selectedStrokeIds
         if (selected.isEmpty()) return
         strokeClipboard = _state.value.strokes.filter { it.id in selected }
+        strokeClipboardSourcePage = activePage
         _state.update { it.copy(hasStrokeClipboard = strokeClipboard.isNotEmpty()) }
+        if (strokeClipboard.isNotEmpty()) {
+            val count = strokeClipboard.size
+            val msg = if (count == 1) "Copied! Ready to paste" else "Copied $count items! Ready to paste"
+            showToast(msg)
+
+            val textToCopy = strokeClipboard.mapNotNull { it.text.takeIf { t -> t.isNotBlank() } }.joinToString("\n")
+            if (textToCopy.isNotBlank()) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Whiteboard Text", textToCopy))
+            }
+        }
     }
 
-    fun pasteStrokeClipboard() {
-        if (_state.value.document != null) {
-            _state.update {
-                it.copy(
-                    errorMessage = "Pasting is not supported on document-backed boards because pages are tied to the PDF file."
-                )
-            }
-            return
-        }
+    fun pasteStrokeClipboard(targetCenter: Offset? = null) {
         if (strokeClipboard.isEmpty()) return
         saveToUndoStack()
-        val offset = Offset(36f, 36f)
+
+        val isDifferentPage = (activePage != strokeClipboardSourcePage)
+        val offset = if (targetCenter != null) {
+            val allPoints = strokeClipboard.flatMap { it.points }
+            val minX = allPoints.minOfOrNull { it.x } ?: 0f
+            val maxX = allPoints.maxOfOrNull { it.x } ?: 0f
+            val minY = allPoints.minOfOrNull { it.y } ?: 0f
+            val maxY = allPoints.maxOfOrNull { it.y } ?: 0f
+            val currentCenter = Offset((minX + maxX) / 2f, (minY + maxY) / 2f)
+            targetCenter - currentCenter
+        } else if (isDifferentPage) {
+            Offset.Zero
+        } else {
+            Offset(36f, 36f)
+        }
+
         val idMap = mutableMapOf<String, String>()
         strokeClipboard.forEach { idMap[it.id] = UUID.randomUUID().toString() }
         val pasted = strokeClipboard.map { stroke ->
@@ -2628,10 +3085,15 @@ class CanvasViewModel @Inject constructor(
                 )
             }
         }
+        val newStrokes = _state.value.strokes + pasted
+        if (activePage in pages.indices) {
+            pages[activePage] = newStrokes
+        }
         _state.update { s ->
             s.copy(
-                strokes = s.strokes + pasted,
+                strokes = newStrokes,
                 selectedStrokeIds = pasted.map { it.id }.toSet(),
+                pagePreviews = pages.toList(),
                 canUndo = true,
                 canRedo = false
             )
@@ -2639,6 +3101,9 @@ class CanvasViewModel @Inject constructor(
         redoActionStack.clear()
         redoStack.clear()
         scheduleSave()
+        if (targetCenter == null) {
+            showToast("Pasted")
+        }
     }
 
     fun swapPenColors() {
@@ -2679,6 +3144,10 @@ class CanvasViewModel @Inject constructor(
                 currentTool = if (useSecondary) it.secondaryInkTool else it.inkTool
             )
         }
+    }
+
+    fun toggleActivePenTip() {
+        setActivePenSlot(if (_state.value.useSecondaryPenColor) 1 else 2)
     }
 
     fun setSecondaryStrokeWidth(width: Float) {
@@ -2761,21 +3230,63 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
-    fun setSelectedImageAsBackground(imageStrokeId: String? = null): Boolean {
-        val targetId = imageStrokeId ?: _state.value.selectedStrokeIds.firstOrNull()
-        val imageStroke = if (targetId != null) {
-            _state.value.strokes.firstOrNull { it.id == targetId && it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+    fun setPageBackgroundColor(color: Int?) {
+        syncPageMetadataLists()
+        if (activePage in pageCustomBackgroundColors.indices) {
+            pageCustomBackgroundColors[activePage] = color
+        }
+        val isDark = if (color != null) {
+            val r = (color shr 16) and 0xFF
+            val g = (color shr 8) and 0xFF
+            val b = color and 0xFF
+            (0.299 * r + 0.587 * g + 0.114 * b) < 128
         } else {
-            _state.value.strokes.firstOrNull { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+            _state.value.canvasBackground == CanvasBackground.DARK
+        }
+        _state.update {
+            it.copy(
+                customBackgroundColor = color,
+                pageCustomBackgroundColors = pageCustomBackgroundColors.toList(),
+                isDarkCanvas = isDark
+            )
+        }
+        scheduleSave()
+    }
+
+    fun setSelectedImageAsBackground(imageStrokeId: String? = null): Boolean {
+        val current = _state.value
+        val paneIndex = if (current.splitCount > 1) current.splitActive.coerceIn(0, current.splitPanes.lastIndex.coerceAtLeast(0)) else -1
+        val paneStrokes = current.splitPanes.getOrNull(paneIndex)?.strokes.orEmpty()
+        val candidates = if (paneStrokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }) {
+            paneStrokes
+        } else {
+            current.strokes
+        }
+        val targetId = imageStrokeId ?: current.selectedStrokeIds.firstOrNull()
+        val imageStroke = if (targetId != null) {
+            candidates.firstOrNull { it.id == targetId && it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                ?: candidates.firstOrNull { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+        } else {
+            candidates.firstOrNull { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
         } ?: return false
 
         saveToUndoStack()
         setPageBackground(CanvasBackground.CUSTOM, imageStroke.imageUri)
-        val remaining = _state.value.strokes.filterNot { it.id == imageStroke.id }
-        pages[activePage] = remaining
-        _state.update {
-            it.copy(
-                strokes = remaining,
+        val remainingMain = _state.value.strokes.filterNot { it.id == imageStroke.id }
+        if (activePage in pages.indices) {
+            pages[activePage] = remainingMain
+        }
+        _state.update { state ->
+            val panes = if (paneIndex in state.splitPanes.indices) {
+                state.splitPanes.mapIndexed { index, pane ->
+                    if (index == paneIndex) pane.copy(strokes = pane.strokes.filterNot { it.id == imageStroke.id }) else pane
+                }
+            } else {
+                state.splitPanes
+            }
+            state.copy(
+                strokes = remainingMain,
+                splitPanes = panes,
                 selectedStrokeIds = emptySet(),
                 canUndo = true
             )
@@ -2861,7 +3372,13 @@ class CanvasViewModel @Inject constructor(
         pdfOcrJob = viewModelScope.launch(Dispatchers.Default) {
             _state.update { it.copy(isPdfOcrActive = true, pdfOcrCurrentPage = 1, pdfOcrTotalPages = 1) }
             val pageBitmap = try {
-                DocumentRenderer.render(file, DocumentKind.PDF, pageIndex)
+                val cached = renderedPages[pageIndex]
+                if (cached != null && !cached.isRecycled) {
+                    cached.copy(cached.config ?: Bitmap.Config.ARGB_8888, false)
+                } else {
+                    val session = getOrOpenDocumentSession(file, DocumentKind.PDF)
+                    session.renderPage(pageIndex)
+                }
             } catch (_: Exception) {
                 null
             }
@@ -2881,9 +3398,12 @@ class CanvasViewModel @Inject constructor(
             merged.add(PdfPageOcr(pageIndex, pageText))
             val ocrDoc = PdfOcrDocument(doc.path, merged.sortedBy { it.pageIndex })
             _state.update {
-                it.copy(isPdfOcrActive = false, pdfOcrDocument = ocrDoc, showPdfSearchPanel = true)
+                it.copy(isPdfOcrActive = false, pdfOcrDocument = ocrDoc)
             }
             scheduleSave()
+            withContext(Dispatchers.Main) {
+                placePdfPageExtractedText(pageText)
+            }
         }
     }
 
@@ -3075,6 +3595,138 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
+    /**
+     * Places an AI-generated mind map / concept map / flowchart / timeline on the board.
+     * Returns the ids of every stroke it added, for a later bounded export (see
+     * [exportAiMindMapAsPng]) — a timeline's spine/markers/stems have no parent/child link to
+     * key off, so id membership is the only reliable way to re-select exactly this group later.
+     */
+    fun createAiMindMap(result: AiMindMapResult, center: Offset): List<String> {
+        saveToUndoStack()
+
+        val boundary = getScreenWorldBounds()
+        val effectiveCenter = MindmapEngine.calculateNonOverlappingCenter(
+            existingStrokes = _state.value.strokes,
+            requestedCenter = center,
+            boundary = boundary
+        )
+
+        var generated = MindmapEngine.generateFromAiNodes(result.nodes, result.type, effectiveCenter)
+
+        val rootId = when (result.type) {
+            AiMindMapType.TIMELINE -> null
+            AiMindMapType.FLOWCHART -> result.nodes.minByOrNull { it.order }?.id
+            AiMindMapType.MIND_MAP, AiMindMapType.CONCEPT_MAP -> result.nodes.firstOrNull { it.parentId == null }?.id
+        }
+        if (rootId != null) {
+            generated = MindmapEngine.layoutTree(
+                targetNodeId = rootId,
+                strokes = generated,
+                isHorizontal = result.type == AiMindMapType.MIND_MAP || result.type == AiMindMapType.CONCEPT_MAP
+            )
+        }
+
+        // Flowchart "cycle repeats" loop-back: routed after layout, around the laid-out boxes,
+        // so it doesn't participate in the tree traversal above.
+        if (result.type == AiMindMapType.FLOWCHART && result.loopBackToId != null) {
+            generated = addFlowchartLoopBack(generated, result.nodes, result.loopBackToId)
+        }
+
+        _state.update { s ->
+            s.copy(
+                strokes = s.strokes + generated,
+                selectedStrokeIds = emptySet(),
+                currentTool = WhiteboardTool.SELECT,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+        return generated.map { it.id }
+    }
+
+    /** Places an AI-generated labeled diagram (or its flowchart fallback) on the board. */
+    fun createAiDiagram(result: AiDiagramResult, center: Offset): List<String> {
+        saveToUndoStack()
+
+        val boundary = getScreenWorldBounds()
+        val effectiveCenter = MindmapEngine.calculateNonOverlappingCenter(
+            existingStrokes = _state.value.strokes,
+            requestedCenter = center,
+            boundary = boundary
+        )
+
+        var generated = when (result.kind) {
+            AiDiagramKind.LABELED_DIAGRAM -> MindmapEngine.generateFromAiDiagram(result.parts, effectiveCenter)
+            AiDiagramKind.FLOWCHART -> {
+                var chain = MindmapEngine.generateFromAiNodes(result.nodes, AiMindMapType.FLOWCHART, effectiveCenter)
+                val rootId = result.nodes.minByOrNull { it.order }?.id
+                if (rootId != null) {
+                    chain = MindmapEngine.layoutTree(targetNodeId = rootId, strokes = chain, isHorizontal = false)
+                }
+                if (result.loopBackToId != null) {
+                    chain = addFlowchartLoopBack(chain, result.nodes, result.loopBackToId)
+                }
+                chain
+            }
+        }
+
+        _state.update { s ->
+            s.copy(
+                strokes = s.strokes + generated,
+                selectedStrokeIds = emptySet(),
+                currentTool = WhiteboardTool.SELECT,
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+        return generated.map { it.id }
+    }
+
+    /** Shared by [createAiMindMap] and [createAiDiagram]'s flowchart fallback. */
+    private fun addFlowchartLoopBack(
+        strokes: List<Stroke>,
+        nodes: List<AiMindMapNode>,
+        loopBackToId: String
+    ): List<Stroke> {
+        val lastId = nodes.maxByOrNull { it.order }?.id
+        val fromNode = strokes.firstOrNull { it.id == lastId }
+        val toNode = strokes.firstOrNull { it.id == loopBackToId }
+        if (fromNode == null || toNode == null || fromNode.id == toNode.id) return strokes
+        val obstacles = strokes.filter { it.strokeType != StrokeType.CONNECTOR }.map { it.bounds }
+        val routePoints = MindmapEngine.calculateCollisionFreeRoute(fromNode.bounds, toNode.bounds, obstacles, "curved")
+        return strokes + Stroke(
+            points = routePoints,
+            colorValue = MindmapEngine.PALETTE_GREEN,
+            strokeWidth = 3.5f,
+            strokeType = StrokeType.CONNECTOR,
+            linkFromId = fromNode.id,
+            linkToId = toNode.id,
+            stickerKind = "curved-arrow",
+            text = "repeats"
+        )
+    }
+
+    /** Exports exactly the strokes [createAiMindMap]/[createAiDiagram] placed, cropped to their bounds. */
+    suspend fun exportAiCanvasPng(strokeIds: List<String>, title: String): ExportResult {
+        val idSet = strokeIds.toSet()
+        val related = _state.value.strokes.filter { it.id in idSet }
+        return WhiteboardExportManager.exportStrokesAsPng(context, related, title)
+    }
+
+    /**
+     * Exports a print-ready worksheet PDF: the student copy when [includeAnswers] is false, the
+     * teacher answer key when true. The school name is read from the signed-in panel session,
+     * never asked for in the worksheet form.
+     */
+    suspend fun exportAiWorksheetPdf(result: AiWorksheetResult, includeAnswers: Boolean): ExportResult {
+        val schoolName = PanelSessionStore(context).snapshot().schoolName
+        return WhiteboardExportManager.exportWorksheetPdf(context, result, schoolName, includeAnswers)
+    }
+
     fun addMindMapBranchDirection(parentId: String, direction: String) {
         val parent = _state.value.strokes.find { it.id == parentId } ?: return
         saveToUndoStack()
@@ -3159,16 +3811,7 @@ class CanvasViewModel @Inject constructor(
             val strokeMap = updatedNodes.associateBy { it.id }
             val fullyUpdated = updatedNodes.map { stroke ->
                 if (stroke.strokeType == StrokeType.CONNECTOR && (stroke.linkFromId == nodeId || stroke.linkToId == nodeId)) {
-                    val from = strokeMap[stroke.linkFromId]
-                    val to = strokeMap[stroke.linkToId]
-                    if (from != null && to != null) {
-                        val (p1, p2) = if (from.stickerKind.startsWith("flow:") || to.stickerKind.startsWith("flow:") || stroke.stickerKind.isEmpty()) {
-                            from.bounds.center to to.bounds.center
-                        } else {
-                            MindmapEngine.calculateAnchors(from.bounds, to.bounds)
-                        }
-                        stroke.copy(points = listOf(p1, p2))
-                    } else stroke
+                    updateConnectorRoute(stroke, strokeMap)
                 } else stroke
             }
             s.copy(
@@ -3428,20 +4071,11 @@ class CanvasViewModel @Inject constructor(
     fun moveLinkedConnectors(movedIds: Set<String>) {
         if (movedIds.isEmpty()) return
         _state.update { s ->
+            val strokeMap = s.strokes.associateBy { it.id }
             s.copy(strokes = s.strokes.map { stroke ->
-                if (stroke.strokeType != StrokeType.CONNECTOR) stroke
-                else {
-                    val from = s.strokes.find { it.id == stroke.linkFromId }
-                    val to = s.strokes.find { it.id == stroke.linkToId }
-                    if (from != null && to != null && (from.id in movedIds || to.id in movedIds)) {
-                        val (p1, p2) = if (isMindMapNode(from) || isMindMapNode(to) || stroke.stickerKind in listOf("orthogonal", "curved") || from.stickerKind.startsWith("flow:") || to.stickerKind.startsWith("flow:")) {
-                            MindmapEngine.calculateAnchors(from.bounds, to.bounds)
-                        } else {
-                            from.bounds.center to to.bounds.center
-                        }
-                        stroke.copy(points = listOf(p1, p2))
-                    } else stroke
-                }
+                if (stroke.strokeType == StrokeType.CONNECTOR && (stroke.linkFromId in movedIds || stroke.linkToId in movedIds)) {
+                    updateConnectorRoute(stroke, strokeMap)
+                } else stroke
             })
         }
     }
@@ -3466,6 +4100,10 @@ class CanvasViewModel @Inject constructor(
                 }
                 pdfOcrJob?.cancel()
                 clearRenderedPages()
+                activeDocumentSession?.close()
+                activeDocumentSession = withContext(Dispatchers.IO) {
+                    DocumentRenderer.openSession(opened.file, opened.kind)
+                }
                 pages.clear()
                 repeat(opened.pageCount) { pages.add(emptyList()) }
                 activePage = 0
@@ -3507,6 +4145,8 @@ class CanvasViewModel @Inject constructor(
         pdfOcrJob?.cancel()
         renderJob?.cancel()
         clearRenderedPages()
+        activeDocumentSession?.close()
+        activeDocumentSession = null
         _pageBitmap.value = null
         val restored = plainPages
         if (restored != null) {
@@ -3542,9 +4182,10 @@ class CanvasViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val pdf = android.graphics.pdf.PdfDocument()
+                val session = getOrOpenDocumentSession(File(document.path), document.kind)
                 layers.forEachIndexed { index, strokes ->
                     val cached = renderedPages[index]
-                    val bitmap = cached ?: DocumentRenderer.render(File(document.path), document.kind, index)
+                    val bitmap = cached ?: session.renderPage(index)
                     try {
                         val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, index + 1).create()
                         val page = pdf.startPage(pageInfo)
@@ -3626,19 +4267,48 @@ class CanvasViewModel @Inject constructor(
         }
     }
 
+    private fun getOrOpenDocumentSession(file: File, kind: DocumentKind): DocumentSession {
+        val existing = activeDocumentSession
+        if (existing != null && existing.file.absolutePath == file.absolutePath && existing.kind == kind) {
+            return existing
+        }
+        existing?.close()
+        val session = DocumentRenderer.openSession(file, kind)
+        activeDocumentSession = session
+        return session
+    }
+
     private fun renderDocumentPage(index: Int) {
         val document = _state.value.document ?: return
         renderJob?.cancel()
-        _pageBitmap.value = renderedPages[index]
+        val cached = renderedPages[index]
+        if (cached != null && !cached.isRecycled) {
+            _pageBitmap.value = cached
+            val fitted = fitDocument(cached.width.toFloat(), cached.height.toFloat())
+            _state.update {
+                it.copy(
+                    document = it.document?.copy(pageWidth = cached.width.toFloat(), pageHeight = cached.height.toFloat()),
+                    scale = fitted.first,
+                    offsetX = fitted.second,
+                    offsetY = fitted.third
+                )
+            }
+        }
         renderJob = viewModelScope.launch {
             val bitmap = withContext(Dispatchers.IO) {
-                renderedPages[index] ?: DocumentRenderer.render(File(document.path), document.kind, index).also { rendered ->
+                val existing = renderedPages[index]
+                if (existing != null && !existing.isRecycled) {
+                    existing
+                } else {
+                    val session = getOrOpenDocumentSession(File(document.path), document.kind)
+                    val rendered = session.renderPage(index)
                     renderedPages[index] = rendered
                     val stale = renderedPages.keys.filter { kotlin.math.abs(it - index) > 2 }.toList()
                     stale.forEach { key ->
                         val removed = renderedPages.remove(key)
                         if (removed != null && removed !== _pageBitmap.value && !removed.isRecycled) removed.recycle()
                     }
+                    rendered
                 }
             }
             if (!isActive || _state.value.pageIndex != index) return@launch
@@ -3653,10 +4323,21 @@ class CanvasViewModel @Inject constructor(
                 )
             }
             val next = index + 1
-            if (next < pages.size && renderedPages[next] == null) {
+            val prev = index - 1
+            if (next < pages.size && (renderedPages[next] == null || renderedPages[next]?.isRecycled == true)) {
                 launch(Dispatchers.IO) {
                     try {
-                        renderedPages[next] = DocumentRenderer.render(File(document.path), document.kind, next)
+                        val session = getOrOpenDocumentSession(File(document.path), document.kind)
+                        renderedPages[next] = session.renderPage(next)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            if (prev >= 0 && (renderedPages[prev] == null || renderedPages[prev]?.isRecycled == true)) {
+                launch(Dispatchers.IO) {
+                    try {
+                        val session = getOrOpenDocumentSession(File(document.path), document.kind)
+                        renderedPages[prev] = session.renderPage(prev)
                     } catch (_: Exception) {
                     }
                 }
@@ -3752,7 +4433,13 @@ class CanvasViewModel @Inject constructor(
             if (_state.value.isDarkCanvas) CanvasBackground.DARK.key else CanvasBackground.DOTTED.key
         }
         val bg = CanvasBackground.fromKey(bgKey)
-        val isDark = (bg == CanvasBackground.DARK)
+        val curBgColor = pageCustomBackgroundColors.getOrNull(index)
+        val isDark = if (curBgColor != null) {
+            val r = (curBgColor shr 16) and 0xFF
+            val g = (curBgColor shr 8) and 0xFF
+            val b = curBgColor and 0xFF
+            (0.299 * r + 0.587 * g + 0.114 * b) < 128
+        } else (bg == CanvasBackground.DARK)
         while (pageMathTools.size < pages.size) pageMathTools.add(emptyList())
         val currentTools = pageMathTools.getOrElse(index) { emptyList() }
         val curTool = _state.value.currentTool
@@ -3774,7 +4461,8 @@ class CanvasViewModel @Inject constructor(
             }
             if (currentTools.any { it.kind == matchingKind }) curTool else _state.value.inkTool
         } else curTool
-        val shouldReset = resetTransform || pages.getOrNull(index)?.isEmpty() == true
+        val shouldReset = resetTransform || (_state.value.document == null && pages.getOrNull(index)?.isEmpty() == true)
+        clearLaser()
         _state.update {
             it.copy(
                 strokes = pages[index],
@@ -3789,6 +4477,8 @@ class CanvasViewModel @Inject constructor(
                 pageTitles = pageTitles.toList(),
                 pageBackgroundKeys = pageBackgroundKeys.toList(),
                 pageCustomBackgroundUris = pageCustomBackgroundUris.toList(),
+                pageCustomBackgroundColors = pageCustomBackgroundColors.toList(),
+                customBackgroundColor = curBgColor,
                 canvasBackground = bg,
                 isDarkCanvas = isDark,
                 pageEpoch = it.pageEpoch + 1,
@@ -3812,12 +4502,16 @@ class CanvasViewModel @Inject constructor(
         while (pageCustomBackgroundUris.size < pages.size) {
             pageCustomBackgroundUris.add("")
         }
+        while (pageCustomBackgroundColors.size < pages.size) {
+            pageCustomBackgroundColors.add(null)
+        }
         while (pageMathTools.size < pages.size) {
             pageMathTools.add(emptyList())
         }
         while (pageTitles.size > pages.size) pageTitles.removeAt(pageTitles.lastIndex)
         while (pageBackgroundKeys.size > pages.size) pageBackgroundKeys.removeAt(pageBackgroundKeys.lastIndex)
         while (pageCustomBackgroundUris.size > pages.size) pageCustomBackgroundUris.removeAt(pageCustomBackgroundUris.lastIndex)
+        while (pageCustomBackgroundColors.size > pages.size) pageCustomBackgroundColors.removeAt(pageCustomBackgroundColors.lastIndex)
         while (pageMathTools.size > pages.size) pageMathTools.removeAt(pageMathTools.lastIndex)
         renumberDefaultPageTitles()
     }
@@ -3849,6 +4543,7 @@ class CanvasViewModel @Inject constructor(
             pageTitles.clear()
             pageBackgroundKeys.clear()
             pageCustomBackgroundUris.clear()
+            pageCustomBackgroundColors.clear()
             pageMathTools.clear()
             val restored = loaded.pages.map { page -> page.strokes.map { it.toDomain() } }
             if (restored.isEmpty()) pages.add(emptyList()) else pages.addAll(restored)
@@ -3860,6 +4555,7 @@ class CanvasViewModel @Inject constructor(
                 val defaultLegacyKey = if (index == 0 && note?.canvasBackground != null) note.canvasBackground.key else CanvasBackground.DOTTED.key
                 pageBackgroundKeys.add(page.backgroundKey ?: defaultLegacyKey)
                 pageCustomBackgroundUris.add(page.customBackgroundUri.orEmpty())
+                pageCustomBackgroundColors.add(page.customBackgroundColor)
             }
             syncPageMetadataLists()
             activePage = loaded.activePage.coerceIn(0, pages.lastIndex)
@@ -3876,12 +4572,21 @@ class CanvasViewModel @Inject constructor(
             } else {
                 CanvasBackground.DOTTED
             }
-            val dark = background == CanvasBackground.DARK
+            val activeBgColor = pageCustomBackgroundColors.getOrNull(activePage)
+            val dark = if (activeBgColor != null) {
+                val r = (activeBgColor shr 16) and 0xFF
+                val g = (activeBgColor shr 8) and 0xFF
+                val b = activeBgColor and 0xFF
+                (0.299 * r + 0.587 * g + 0.114 * b) < 128
+            } else {
+                background == CanvasBackground.DARK
+            }
             _state.update {
                 it.copy(
                     noteTitle = note?.title ?: "Untitled",
                     noteSubtitle = note?.subtitle ?: "",
                     canvasBackground = background,
+                    customBackgroundColor = activeBgColor,
                     isDarkCanvas = dark,
                     showGrid = loaded.showGrid,
                     contentJson = note?.contentJson ?: "",
@@ -3901,6 +4606,7 @@ class CanvasViewModel @Inject constructor(
                     pageTitles = pageTitles.toList(),
                     pageBackgroundKeys = pageBackgroundKeys.toList(),
                     pageCustomBackgroundUris = pageCustomBackgroundUris.toList(),
+                    pageCustomBackgroundColors = pageCustomBackgroundColors.toList(),
                     inkSampleGapMm = loaded.inkSampleGapMm ?: DEFAULT_INK_SAMPLE_GAP_MM,
                     secondaryColor = loaded.secondaryColor ?: 0xFF3B82F6.toInt(),
                     secondaryStrokeWidth = loaded.secondaryStrokeWidth ?: 12f,
@@ -4007,8 +4713,12 @@ class CanvasViewModel @Inject constructor(
             if (container != null) stroke.copy(linkToId = container.id) else stroke
         } else stroke
         _state.update { s ->
+            val updated = s.strokes + finalStroke
+            if (activePage in pages.indices) {
+                pages[activePage] = updated
+            }
             s.copy(
-                strokes = s.strokes + finalStroke,
+                strokes = updated,
                 currentStroke = null,
                 canUndo = true,
                 canRedo = false
@@ -4154,6 +4864,23 @@ class CanvasViewModel @Inject constructor(
         }
     }
 
+    fun setTextStrokeSize(strokeId: String, size: Float) {
+        val clamped = size.coerceIn(TextStrokeConfig.MIN_FONT_SIZE, TextStrokeConfig.MAX_FONT_SIZE)
+        saveToUndoStack()
+        _state.update { s ->
+            s.copy(
+                strokeWidth = clamped,
+                strokes = s.strokes.map { stroke ->
+                    if (stroke.id == strokeId) stroke.copy(strokeWidth = clamped) else stroke
+                },
+                canUndo = true,
+                canRedo = false
+            )
+        }
+        redoStack.clear()
+        scheduleSave()
+    }
+
     fun setStrokeWidth(width: Float) {
         val clamped = width.coerceIn(1f, 50f)
         val tool = _state.value.inkTool
@@ -4199,7 +4926,8 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun updateTransform(scale: Float, offsetX: Float, offsetY: Float) {
-        _state.update { it.copy(scale = scale, offsetX = offsetX, offsetY = offsetY) }
+        val clampedScale = scale.coerceIn(CanvasTransform.MIN_SCALE, CanvasTransform.MAX_SCALE)
+        _state.update { it.copy(scale = clampedScale, offsetX = offsetX, offsetY = offsetY) }
     }
 
     fun resetTransform() {
@@ -4342,6 +5070,7 @@ class CanvasViewModel @Inject constructor(
     }
 
     fun clearCanvas() {
+        clearLaser()
         if (_state.value.splitCount > 1) {
             val index = _state.value.splitActive.coerceIn(0, 5)
             val pane = _state.value.splitPanes.getOrNull(index) ?: return
@@ -4350,14 +5079,42 @@ class CanvasViewModel @Inject constructor(
             setPaneStrokes(index, emptyList())
             return
         }
-        if (_state.value.strokes.isEmpty() && _state.value.mathTools.isEmpty()) return
+        val hasContent = _state.value.strokes.isNotEmpty() || _state.value.mathTools.isNotEmpty() || _state.value.document != null
+        if (!hasContent) return
+
         saveToUndoStack()
+
+        pdfOcrJob?.cancel()
+        pdfOcrJob = null
+        renderJob?.cancel()
+        renderJob = null
+        clearRenderedPages()
+        activeDocumentSession?.close()
+        activeDocumentSession = null
+        _pageBitmap.value = null
+        plainPages = null
+
+        if (activePage in pages.indices) {
+            pages[activePage] = emptyList()
+        }
+
         _state.update { s ->
             s.copy(
                 strokes = emptyList(),
+                document = null,
                 currentStroke = null,
                 selectedStrokeIds = emptySet(),
                 mathTools = emptyList(),
+                documentFrameX = 0f,
+                documentFrameY = 0f,
+                documentFrameScale = 1f,
+                isPdfOcrActive = false,
+                pdfOcrCurrentPage = 0,
+                pdfOcrTotalPages = 0,
+                pdfOcrDocument = null,
+                showPdfSearchPanel = false,
+                pdfSearchQuery = "",
+                editingTextId = null,
                 canUndo = true,
                 canRedo = false
             )
@@ -4502,7 +5259,8 @@ class CanvasViewModel @Inject constructor(
                     strokes = strokes.map { it.toDto() },
                     title = pageTitles.getOrNull(index),
                     backgroundKey = pageBackgroundKeys.getOrNull(index),
-                    customBackgroundUri = pageCustomBackgroundUris.getOrNull(index)
+                    customBackgroundUri = pageCustomBackgroundUris.getOrNull(index),
+                    customBackgroundColor = pageCustomBackgroundColors.getOrNull(index)
                 )
             },
             documentPath = _state.value.document?.path,
@@ -4597,6 +5355,8 @@ class CanvasViewModel @Inject constructor(
             } catch (_: Exception) {
             }
         }
+        activeDocumentSession?.close()
+        activeDocumentSession = null
         super.onCleared()
     }
 
@@ -4906,6 +5666,10 @@ class CanvasViewModel @Inject constructor(
                     splitCount = currentState.splitCount,
                     splitWeights = currentState.splitWeights,
                     splitPanes = currentState.splitPanes,
+                    pageTitles = currentState.pageTitles,
+                    pageBackgroundKeys = currentState.pageBackgroundKeys,
+                    pageCustomBackgroundUris = currentState.pageCustomBackgroundUris,
+                    pageCustomBackgroundColors = currentState.pageCustomBackgroundColors,
                     format = format,
                     destination = destination,
                     onProgress = onProgress
@@ -4914,6 +5678,7 @@ class CanvasViewModel @Inject constructor(
                     onResult(result)
                 }
             } catch (e: Exception) {
+                android.util.Log.e("GSH_DEBUG", "CanvasViewModel.importIwbFile failed with exception", e)
                 withContext(Dispatchers.Main) {
                     onProgress(0f, "Export failed: ${e.message}")
                     Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
@@ -4922,33 +5687,55 @@ class CanvasViewModel @Inject constructor(
         }
     }
 
-    fun importIwbFile(context: Context, uri: Uri, onResult: (Boolean, String) -> Unit) {
+    fun importIwbFile(
+        context: Context,
+        uri: Uri,
+        targetNoteId: String? = null,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        android.util.Log.i("GSH_DEBUG", "CanvasViewModel.importIwbFile called: uri=$uri, targetNoteId=$targetNoteId")
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val pkg = WhiteboardExportManager.importIwb(context, uri)
+                val pkg = WhiteboardExportManager.importLesson(context, uri)
+                android.util.Log.i("GSH_DEBUG", "CanvasViewModel.importLesson succeeded: title=${pkg.title}, pagesCount=${pkg.pages.size}")
                 val restoredPages = pkg.pages.map { page ->
                     page.layers.flatMap { layer -> layer.strokes.map { it.toDomain() } }
                 }
-                val background = CanvasBackground.fromKey(pkg.metadata.canvasBackground)
 
                 withContext(Dispatchers.Main) {
-                    commitActivePage()
+                    val resolvedNoteId = targetNoteId?.ifEmpty { null }
+                        ?: _state.value.noteId.ifEmpty { null }
+                        ?: java.util.UUID.randomUUID().toString()
+
+                    _state.update { it.copy(isLoading = true, noteId = resolvedNoteId) }
+
                     pages.clear()
+                    pageTitles.clear()
+                    pageBackgroundKeys.clear()
+                    pageCustomBackgroundUris.clear()
+                    pageCustomBackgroundColors.clear()
+                    pageMathTools.clear()
+
                     if (restoredPages.isEmpty()) {
                         pages.add(emptyList())
                     } else {
                         pages.addAll(restoredPages)
                     }
+
+                    pkg.pages.forEachIndexed { index, p ->
+                        pageTitles.add(p.title ?: "Page ${index + 1}")
+                        pageBackgroundKeys.add(p.backgroundKey ?: pkg.metadata.canvasBackground)
+                        pageCustomBackgroundUris.add(p.customBackgroundUri.orEmpty())
+                        pageCustomBackgroundColors.add(p.customBackgroundColor)
+                        pageMathTools.add(emptyList())
+                    }
+                    syncPageMetadataLists()
+
                     activePage = pkg.metadata.activePage.coerceIn(0, pages.lastIndex)
                     undoStack.clear()
                     redoStack.clear()
 
                     val effectiveTitle = pkg.title.ifBlank { "Imported Lesson" }
-                    val currentNoteId = _state.value.noteId.ifEmpty {
-                        val newId = java.util.UUID.randomUUID().toString()
-                        _state.update { it.copy(noteId = newId) }
-                        newId
-                    }
 
                     // Restore split panes if saved in package
                     if (pkg.splitCount != null && pkg.splitCount > 1 && !pkg.splitPanes.isNullOrEmpty()) {
@@ -4978,10 +5765,31 @@ class CanvasViewModel @Inject constructor(
                         }
                     }
 
+                    val activeBgKey = pageBackgroundKeys.getOrNull(activePage) ?: pkg.metadata.canvasBackground
+                    val activeBg = CanvasBackground.fromKey(activeBgKey)
+                    val activeBgColor = pageCustomBackgroundColors.getOrNull(activePage)
+
+                    val restoredDoc = if (!pkg.documentPath.isNullOrBlank()) {
+                        val docFile = File(pkg.documentPath)
+                        if (docFile.exists()) {
+                            val kind = runCatching { DocumentKind.valueOf(pkg.documentKind ?: "PDF") }
+                                .getOrDefault(documentKind(pkg.documentName ?: docFile.name, null) ?: DocumentKind.PDF)
+                            BoardDocument(
+                                name = pkg.documentName ?: docFile.name,
+                                kind = kind,
+                                path = docFile.absolutePath,
+                                pageWidth = 1f,
+                                pageHeight = 1f
+                            )
+                        } else null
+                    } else null
+
                     _state.update {
                         it.copy(
+                            noteId = resolvedNoteId,
                             noteTitle = effectiveTitle,
-                            canvasBackground = background,
+                            canvasBackground = activeBg,
+                            customBackgroundColor = activeBgColor,
                             isDarkCanvas = pkg.metadata.isDarkCanvas,
                             showGrid = pkg.metadata.showGrid,
                             strokes = pages[activePage],
@@ -4991,19 +5799,28 @@ class CanvasViewModel @Inject constructor(
                             scale = pkg.metadata.scale.coerceIn(CanvasTransform.MIN_SCALE, CanvasTransform.MAX_SCALE),
                             offsetX = pkg.metadata.offsetX,
                             offsetY = pkg.metadata.offsetY,
-                            document = null,
-                            errorMessage = null
+                            document = restoredDoc,
+                            errorMessage = null,
+                            isLoading = false,
+                            pageTitles = pageTitles.toList(),
+                            pageBackgroundKeys = pageBackgroundKeys.toList(),
+                            pageCustomBackgroundUris = pageCustomBackgroundUris.toList(),
+                            pageCustomBackgroundColors = pageCustomBackgroundColors.toList()
                         )
+                    }
+
+                    if (restoredDoc != null) {
+                        renderDocumentPage(activePage)
                     }
 
                     // Persist to database & file
                     withContext(Dispatchers.IO) {
                         try {
-                            val existing = noteRepository.getNoteById(currentNoteId)
+                            val existing = noteRepository.getNoteById(resolvedNoteId)
                             if (existing != null) {
-                                noteRepository.updateNote(existing.copy(title = effectiveTitle, canvasBackground = background, updatedAt = System.currentTimeMillis()))
+                                noteRepository.updateNote(existing.copy(title = effectiveTitle, canvasBackground = activeBg, updatedAt = System.currentTimeMillis()))
                             } else {
-                                noteRepository.insertNote(com.avitrisphare.whiteboard.domain.model.Note(id = currentNoteId, title = effectiveTitle, canvasBackground = background))
+                                noteRepository.insertNote(com.avitrisphare.whiteboard.domain.model.Note(id = resolvedNoteId, title = effectiveTitle, canvasBackground = activeBg))
                             }
                         } catch (_: Exception) {}
                     }
@@ -5011,8 +5828,17 @@ class CanvasViewModel @Inject constructor(
                     onResult(true, "Lesson '$effectiveTitle' loaded with ${pages.size} page(s) and all layers intact!")
                 }
             } catch (e: Exception) {
+                android.util.Log.e("GSH_DEBUG", "CanvasViewModel.importIwbFile failed with exception", e)
                 withContext(Dispatchers.Main) {
-                    onResult(false, "Failed to load GYOASH IWB: ${e.message}")
+                    val message = if (e is com.avitrisphare.whiteboard.presentation.canvas.export.GshUnauthorizedDeviceException) {
+                        "This GSH file is protected and can only be opened on an authorized GSH Whiteboard device."
+                    } else if (e is com.avitrisphare.whiteboard.presentation.canvas.export.GshCorruptFileException) {
+                        e.message ?: "Invalid or corrupted GSH whiteboard file."
+                    } else {
+                        "Failed to load lesson: ${e.message}"
+                    }
+                    _state.update { it.copy(errorMessage = message, isLoading = false) }
+                    onResult(false, message)
                 }
             }
         }
@@ -5087,13 +5913,188 @@ class CanvasViewModel @Inject constructor(
             .remove(TOOLBAR_HIDDEN_KEY)
             .apply()
     }
+
+    fun setNavbarPosition(position: NavbarPosition) {
+        _state.update { it.copy(navbarPosition = position) }
+        context.getSharedPreferences(SHAPE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(NAVBAR_POSITION_KEY, position.name)
+            .apply()
+    }
+
+    fun toggleNavbarPosition() {
+        val next = if (_state.value.navbarPosition == NavbarPosition.BOTTOM) {
+            NavbarPosition.LEFT
+        } else {
+            NavbarPosition.BOTTOM
+        }
+        setNavbarPosition(next)
+    }
+
+    // ── AI Teacher: picker reads, generation calls, and board placement ──────
+
+    suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> = aiTeacherApi.getStandards()
+
+    suspend fun aiTeacherMediums(): ApiCall<List<AiMedium>> = aiTeacherApi.getMediums()
+
+    suspend fun aiTeacherSubjects(): ApiCall<List<AiSubject>> = aiTeacherApi.getSubjects()
+
+    suspend fun aiTeacherBooks(mediumName: String, grade: Int, subjectName: String): ApiCall<List<AiBook>> =
+        aiTeacherApi.getBooks(mediumName, grade, subjectName)
+
+    suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
+        aiTeacherApi.getTopicTree(bookId)
+
+    suspend fun generateLessonPlan(topicId: String): ApiCall<AiLessonPlan> =
+        aiTeacherApi.generateLessonPlan(topicId, aiTeacherBearerToken())
+
+    suspend fun generateQuiz(topicId: String, questionType: String, count: Int, difficulty: String): ApiCall<AiQuiz> =
+        aiTeacherApi.generateQuiz(topicId, questionType, count, difficulty, aiTeacherBearerToken())
+
+    suspend fun generateExplanation(topicId: String, level: String): ApiCall<AiExplanation> =
+        aiTeacherApi.generateExplanation(topicId, level, aiTeacherBearerToken())
+
+    suspend fun generateAiMindMap(topic: String, type: AiMindMapType): ApiCall<AiMindMapResult> =
+        aiCanvasApi.generateMindMap(topic, type, aiTeacherBearerToken())
+
+    suspend fun generateAiDiagram(topic: String): ApiCall<AiDiagramResult> =
+        aiCanvasApi.generateDiagram(topic, aiTeacherBearerToken())
+
+    suspend fun generateAiWorksheet(
+        topic: String,
+        className: String,
+        board: String,
+        questionTypes: List<AiWorksheetQuestionType>,
+        numberOfQuestions: Int,
+        marksPerQuestion: Float
+    ): ApiCall<AiWorksheetResult> = aiCanvasApi.generateWorksheet(
+        topic, className, board, questionTypes, numberOfQuestions, marksPerQuestion, aiTeacherBearerToken()
+    )
+
+    private fun aiTeacherBearerToken(): String =
+        PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()
+
+    /** Prefill for the Worksheet form's "class" field — the panel's own classroom, if signed in. */
+    fun currentClassroomLabel(): String = PanelSessionStore(context).snapshot().classroomName
+
+    /** Fetches the authenticated teacher's read-only profile details from avitrisphare.webapi. */
+    suspend fun loadTeacherProfile(): ApiCall<com.avitrisphare.whiteboard.data.remote.TeacherSelfProfile> {
+        val token = PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()
+        return panelApi.getTeacherProfile(token)
+    }
+
+    /** Places the full lesson plan as a single resizable FRAME card, matching the Lesson Planner design. */
+    fun placeLessonPlanOnBoard(
+        plan: AiLessonPlan,
+        topicName: String,
+        standardLabel: String,
+        subjectLabel: String,
+        worldPoint: Offset
+    ) {
+        val totalMinutes = plan.teachingFlow.sumOf { it.durationMinutes }
+        val text = buildString {
+            append("# ").append(topicName).append(" — Lesson Plan\n\n")
+            val tags = listOfNotNull(
+                standardLabel.takeIf { it.isNotBlank() },
+                subjectLabel.takeIf { it.isNotBlank() },
+                if (totalMinutes > 0) "$totalMinutes min" else null
+            )
+            if (tags.isNotEmpty()) append(tags.joinToString("  ·  ")).append("\n\n")
+            if (plan.learningObjectives.isNotEmpty()) {
+                append("## Learning objectives\n")
+                plan.learningObjectives.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
+            plan.teachingFlow.forEach { step ->
+                append("## ").append(step.stepTitle)
+                if (step.durationMinutes > 0) append(" (").append(step.durationMinutes).append(" min)")
+                append("\n")
+                if (step.description.isNotBlank()) append(step.description).append("\n")
+                append("\n")
+            }
+            if (plan.classroomActivities.isNotEmpty()) {
+                append("## Classroom activities\n")
+                plan.classroomActivities.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
+            if (plan.assignmentIdeas.isNotEmpty()) {
+                append("## Assessment ideas\n")
+                plan.assignmentIdeas.forEach { append("- ").append(it).append("\n") }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
+
+    /** Places one quiz question as its own FRAME card so each can be dragged independently. */
+    fun placeQuizQuestionOnBoard(question: AiQuizQuestion, index: Int, worldPoint: Offset) {
+        val text = buildString {
+            append("# Q").append(index + 1).append("\n")
+            append("## ").append(question.question).append("\n\n")
+            when (question) {
+                is AiQuizQuestion.Mcq -> {
+                    question.options.forEachIndexed { i, option ->
+                        val line = "${'A' + i}. $option"
+                        if (i == question.correctOptionIndex) append("* ✓ ").append(line).append("\n")
+                        else append("- ").append(line).append("\n")
+                    }
+                }
+                is AiQuizQuestion.TrueFalse -> {
+                    if (question.correctAnswer) append("* ✓ True\n") else append("- True\n")
+                    if (!question.correctAnswer) append("* ✓ False\n") else append("- False\n")
+                }
+            }
+            if (!question.explanation.isNullOrBlank()) {
+                append("\n## Explanation\n").append(question.explanation)
+            }
+        }.trimEnd()
+        val cascade = (index % 6) * 28f
+        val origin = Offset(worldPoint.x + cascade, worldPoint.y + cascade)
+        commitStroke(
+            Stroke(
+                points = listOf(origin, Offset(origin.x + 480f, origin.y + 420f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
+
+    /** Places the explanation (dynamic sections + examples) as a single FRAME card. */
+    fun placeExplanationOnBoard(explanation: AiExplanation, topicName: String, worldPoint: Offset) {
+        val title = explanation.title.ifBlank { topicName }
+        val text = buildString {
+            append("# ").append(title).append("\n\n")
+            explanation.sections.forEach { section ->
+                append("## ").append(section.heading).append("\n")
+                if (section.body.isNotBlank()) append(section.body).append("\n")
+                append("\n")
+            }
+            if (explanation.examples.isNotEmpty()) {
+                append("## Examples\n")
+                explanation.examples.forEach { append("- ").append(it).append("\n") }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 560f, worldPoint.y + 640f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
 }
 
 private data class PageSnapshot(
     val strokes: List<StrokeDto> = emptyList(),
     val title: String? = null,
     val backgroundKey: String? = null,
-    val customBackgroundUri: String? = null
+    val customBackgroundUri: String? = null,
+    val customBackgroundColor: Int? = null
 )
 
 private data class BoardSnapshot(

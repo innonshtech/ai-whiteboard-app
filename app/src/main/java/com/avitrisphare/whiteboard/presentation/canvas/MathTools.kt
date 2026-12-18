@@ -46,7 +46,10 @@ enum class MathToolZone {
     SIDE_1_PENCIL,
     SIDE_2_PENCIL,
     SIDE_3_PENCIL,
-    DRAW_MODE_TOGGLE
+    DRAW_MODE_TOGGLE,
+    FLIP_HORIZONTAL,
+    RULER_UNIT_DROPDOWN,
+    RULER_RESET_ROTATE
 }
 
 data class PlacedMathTool(
@@ -57,9 +60,11 @@ data class PlacedMathTool(
     val span: Float,
     val toolScale: Float = 1.0f,
     val markedAngleDeg: Float? = null,
-    val pointerAngleDeg: Float = 90f,
+    val pointerAngleDeg: Float = 45f,
     val angleMode: Int = 0,
-    val isDrawMode: Boolean = false
+    val isDrawMode: Boolean = false,
+    val isFlippedHorizontal: Boolean = false,
+    val rulerUnit: String = "cm"
 )
 
 /** Size, rotation, or protractor arm sent from the Geometry panel. Null fields stay as they are. */
@@ -79,7 +84,7 @@ class MathGesture {
     var toolId: String? = null
     var zone: MathToolZone = MathToolZone.NONE
     var movedPx: Float = 0f
-    var pivot: Offset = Offset.Zero
+    var pivot: Offset? = null
     var draggingPositiveEnd: Boolean = true
     var startSpan: Float = 0f
     var startDist: Float = 0f
@@ -98,7 +103,7 @@ class MathGesture {
         toolId = null
         zone = MathToolZone.NONE
         movedPx = 0f
-        pivot = Offset.Zero
+        pivot = null
         draggingPositiveEnd = true
         startSpan = 0f
         startDist = 0f
@@ -396,18 +401,26 @@ private fun hitTestRuler(tool: PlacedMathTool, point: Offset): MathToolZone {
     val half = tool.span / 2f
     val halfT = RULER_THICKNESS / 2f
 
+    // Bottom-right ruler controls: [↺] Reset Rotate, [X] Close, [cm ▼] Unit Dropdown
+    val btnY = halfT - 22f
+    val rotateBtnCenter = Offset(half - 22f, btnY)
+    val closeBtnCenter = Offset(half - 54f, btnY)
+
+    if (near(local, rotateBtnCenter, 20f)) {
+        return MathToolZone.RULER_RESET_ROTATE
+    }
+    if (near(local, closeBtnCenter, 20f) || near(local, Offset(half - 24f, -halfT + 22f), 20f)) {
+        return MathToolZone.CLOSE
+    }
+    if (local.x in (half - 150f)..(half - 74f) && local.y in 4f..(halfT + 12f)) {
+        return MathToolZone.RULER_UNIT_DROPDOWN
+    }
+
     val distToTopEdge = abs(local.y - (-halfT))
     val distToBottomEdge = abs(local.y - halfT)
     val isNearDrawingEdge = (distToTopEdge <= RULER_EDGE_SLOP || distToBottomEdge <= RULER_EDGE_SLOP) &&
         abs(local.x) <= half + RULER_EDGE_SLOP &&
         abs(local.y) >= 20f
-
-    // Close button (top right inside ruler) - safe area check:
-    // Only triggers when tapping inside ruler body, never when drawing along top edge
-    val closeBtnCenter = Offset(half - 24f, -halfT + 22f)
-    if (near(local, closeBtnCenter, 20f) && distToTopEdge > 10f) {
-        return MathToolZone.CLOSE
-    }
 
     // If touching near the top edge or bottom edge (where ticks and numbers are),
     // always return NONE so straightedge line drawing triggers seamlessly!
@@ -440,9 +453,10 @@ fun distanceToRulerEdge(tool: PlacedMathTool, point: Offset): Float {
         }
         MathToolKind.SET_SQUARE -> {
             val half = tool.span / 2f
-            val vCorner = Offset(-half, half)
-            val vBase = Offset(half, half)
-            val vTop = Offset(-half, -half)
+            val flipSign = if (tool.isFlippedHorizontal) -1f else 1f
+            val vCorner = Offset(-half * flipSign, half)
+            val vBase = Offset(half * flipSign, half)
+            val vTop = Offset(-half * flipSign, -half)
             val dBase = distanceToSegment(local, vCorner, vBase)
             val dHeight = distanceToSegment(local, vCorner, vTop)
             val dHyp = distanceToSegment(local, vTop, vBase)
@@ -478,9 +492,10 @@ fun rulerEdgeForPoint(tool: PlacedMathTool, point: Offset): Float {
     return when (tool.kind) {
         MathToolKind.SET_SQUARE -> {
             val half = tool.span / 2f
-            val vCorner = Offset(-half, half)
-            val vBase = Offset(half, half)
-            val vTop = Offset(-half, -half)
+            val flipSign = if (tool.isFlippedHorizontal) -1f else 1f
+            val vCorner = Offset(-half * flipSign, half)
+            val vBase = Offset(half * flipSign, half)
+            val vTop = Offset(-half * flipSign, -half)
             val edges = listOf(
                 vCorner to vBase, // 0: Base
                 vCorner to vTop,  // 1: Height
@@ -517,9 +532,10 @@ fun snapToRulerEdge(
     when (tool.kind) {
         MathToolKind.SET_SQUARE -> {
             val half = tool.span / 2f
-            val vCorner = Offset(-half, half)
-            val vBase = Offset(half, half)
-            val vTop = Offset(-half, -half)
+            val flipSign = if (tool.isFlippedHorizontal) -1f else 1f
+            val vCorner = Offset(-half * flipSign, half)
+            val vBase = Offset(half * flipSign, half)
+            val vTop = Offset(-half * flipSign, -half)
             val edges = listOf(
                 vCorner to vBase, // 0: Base
                 vCorner to vTop,  // 1: Height
@@ -554,27 +570,26 @@ fun snapToRulerEdge(
 
             var clampedX = local.x.coerceIn(-half, half)
 
-            if (tool.kind == MathToolKind.RULER && pxPerCm > 0f) {
+            if (tool.kind == MathToolKind.RULER) {
                 val inset = RULER_INSET
                 val zeroX = -half + inset
                 val maxMarkX = half - inset
-                val mmPx = pxPerCm / 10f
+                val unit = tool.rulerUnit.lowercase()
+                val tickStepPx = when (unit) {
+                    "inch", "in" -> (pxPerCm * 2.54f) / 16f
+                    else -> pxPerCm / 10f
+                }
 
+                // Strictly clamp to scale: never start or draw below zero, never past max mark
                 if (clampedX <= zeroX) {
                     clampedX = zeroX
                 } else if (clampedX >= maxMarkX) {
                     clampedX = maxMarkX
-                } else if (mmPx >= 1.5f) {
+                } else if (tickStepPx >= 1.5f) {
                     val relX = clampedX - zeroX
-                    val nearestMm = (relX / mmPx).roundToInt()
-                    val tickX = zeroX + nearestMm * mmPx
-                    val isCm = nearestMm % 10 == 0
-                    val isHalf = nearestMm % 5 == 0
-                    val snapThreshold = when {
-                        isCm -> 6.0f
-                        isHalf -> 4.5f
-                        else -> 3.2f
-                    }
+                    val nearestTick = (relX / tickStepPx).roundToInt()
+                    val tickX = zeroX + nearestTick * tickStepPx
+                    val snapThreshold = 4.5f
                     if (abs(clampedX - tickX) <= snapThreshold) {
                         clampedX = tickX.coerceIn(zeroX, maxMarkX)
                     }
@@ -656,6 +671,12 @@ private fun hitTestCompass(tool: PlacedMathTool, point: Offset): MathToolZone {
     val up = -perpendicular(tool.rotationDeg)
     val jointSize = 34f * scale
     val handleTop = hinge + up * (jointSize / 2f + 28f * scale)
+    val pencil = compassPencil(tool)
+
+    val pencilDir = pencil - hinge
+    val pencilLen = pencilDir.getDistance().coerceAtLeast(1f)
+    val pNorm = pencilDir / pencilLen
+    val clampPos = hinge + pNorm * (pencilLen * 0.50f)
 
     // 1. Close button (X) on right side of hinge
     val closeBtn = compassCloseBtn(tool)
@@ -673,66 +694,79 @@ private fun hitTestCompass(tool: PlacedMathTool, point: Offset): MathToolZone {
     val spreadBtn = compassSpreadBtn(tool)
     if (near(point, spreadBtn, touchR * 1.1f)) return MathToolZone.SPREAD
 
-    // 5. Pencil tip handle (🖊) at pencil tip
-    val pencil = compassPencil(tool)
-    if (near(point, pencil, touchR * 1.2f)) return MathToolZone.PENCIL
+    // 5. Pencil-shaped drawing pointer: tip & pencil body have drawing priority over MOVE
+    if (near(point, pencil, touchR * 1.35f)) return MathToolZone.PENCIL
+    if (distanceToSegment(point, clampPos, pencil) <= 32f * scale) return MathToolZone.PENCIL
 
-    // 6. Needle anchor point (left tip) -> MOVE
-    if (near(point, tool.center, touchR * 1.2f)) return MathToolZone.MOVE
+    // 6. Needle anchor point (left tip) -> MOVE (allows manually repositioning the center-point pointer)
+    if (near(point, tool.center, touchR * 1.3f)) return MathToolZone.MOVE
 
-    // 7. Touch anywhere on the compass body (hinge, handle, legs, or interior) -> MOVE smoothly across board!
+    // 7. Touch on upper compass body (hinge, handle, or needle leg) -> MOVE smoothly across board
     if (distanceToSegment(point, hinge, handleTop) <= 36f * scale) return MathToolZone.MOVE
     if (near(point, hinge, touchR * 1.5f)) return MathToolZone.MOVE
     if (distanceToSegment(point, hinge, tool.center) <= 36f * scale) return MathToolZone.MOVE
-    if (distanceToSegment(point, hinge, pencil) <= 36f * scale) return MathToolZone.MOVE
-    if (distanceToSegment(point, tool.center, pencil) <= 32f * scale) return MathToolZone.MOVE
-    if (pointInTriangle(point, hinge, tool.center, pencil)) return MathToolZone.MOVE
+    if (distanceToSegment(point, hinge, clampPos) <= 28f * scale) return MathToolZone.MOVE
+    if (pointInTriangle(point, hinge, tool.center, (tool.center + pencil) / 2f)) return MathToolZone.MOVE
 
     return MathToolZone.NONE
+}
+
+fun protractorRotateBtnLocal(span: Float): Offset {
+    val s = (span / defaultMathSpan(MathToolKind.PROTRACTOR)).coerceIn(0.40f, 3.5f)
+    val tickLaneH = (22f * s).coerceIn(16f, 44f)
+    val midR = span - tickLaneH
+    val numLaneH = (36f * s).coerceIn(24f, 64f)
+    val inR = midR - numLaneH
+    val shelfH = (span * 0.22f).coerceIn(48f, 68f)
+    val btnR = (shelfH * 0.34f).coerceIn(16f, 22f)
+    val rotR = (inR - btnR * 1.30f).coerceAtLeast(span * 0.45f)
+    val rotAngleRad = Math.toRadians(73.0).toFloat()
+    return Offset(cos(rotAngleRad) * rotR, -sin(rotAngleRad) * rotR)
+}
+
+fun protractorRotateBtn(tool: PlacedMathTool): Offset {
+    val local = protractorRotateBtnLocal(tool.span)
+    return toWorld(local, tool.center, tool.rotationDeg)
 }
 
 private fun hitTestProtractor(tool: PlacedMathTool, point: Offset): MathToolZone {
     val local = toLocal(point, tool.center, tool.rotationDeg)
     val span = tool.span
-    val shelfH = (span * 0.22f).coerceIn(48f, 64f)
+    val shelfH = (span * 0.22f).coerceIn(48f, 68f)
     val btnY = shelfH * 0.5f
-    val btnR = (shelfH * 0.36f).coerceIn(16f, 24f)
-    val touchR = btnR * 1.35f
+    val btnR = (shelfH * 0.34f).coerceIn(16f, 22f)
+    val touchR = maxOf(btnR * 1.5f, 32f)
 
-    // 1. Floating Outer Rotate Handle above top apex outside the arc
-    val topRotatePos = Offset(0f, -span - 28f)
-    if (near(local, topRotatePos, touchR * 1.2f)) return MathToolZone.ROTATE
+    // 1. Rotate Handle inside body near 73° (pink mark)
+    val rotPos = protractorRotateBtnLocal(span)
+    if (near(local, rotPos, touchR)) return MathToolZone.ROTATE
 
-    // 2. Bottom shelf buttons (from left to right):
-    val closePos = Offset(-0.75f * span, btnY)
-    if (near(local, closePos, touchR)) return MathToolZone.CLOSE
+    // 2. Red Close Circle: strictly confined to the red close button circle so clicking outside does not close it
+    val closePos = Offset(-span * 0.75f, btnY)
+    val closeR = btnR.coerceIn(12f, 18f)
+    if (near(local, closePos, closeR * 1.15f)) return MathToolZone.CLOSE
 
-    val mode1Pos = Offset(-0.45f * span, btnY)
-    if (near(local, mode1Pos, touchR)) return MathToolZone.ANGLE_MODE_1
+    // 3. Bottom shelf buttons (from left to right):
+    if (local.y in -6f..(shelfH + 16f) && abs(local.x) <= span + 24f) {
+        val relX = local.x / span
+        return when {
+            relX in -0.60f..-0.30f -> MathToolZone.ANGLE_MODE_1
+            relX in -0.30f..0.0f -> MathToolZone.ANGLE_MODE_ARC_LEFT
+            relX in 0.0f..0.30f -> MathToolZone.ANGLE_MODE_ARC
+            relX in 0.30f..0.60f -> MathToolZone.ANGLE_MODE_2
+            relX > 0.60f -> MathToolZone.SCALE
+            else -> MathToolZone.MOVE
+        }
+    }
 
-    val arcLeftPos = Offset(-0.15f * span, btnY)
-    if (near(local, arcLeftPos, touchR)) return MathToolZone.ANGLE_MODE_ARC_LEFT
-
-    val modeArcPos = Offset(0.15f * span, btnY)
-    if (near(local, modeArcPos, touchR)) return MathToolZone.ANGLE_MODE_ARC
-
-    val mode2Pos = Offset(0.45f * span, btnY)
-    if (near(local, mode2Pos, touchR)) return MathToolZone.ANGLE_MODE_2
-
-    val scalePos = Offset(0.75f * span, btnY)
-    if (near(local, scalePos, touchR)) return MathToolZone.SCALE
-
-    // 3. Interactive Pointer Arm handle tab on the arc
+    // 3. Interactive Pointer Arm handle tab on the arc (including head outside rim)
     val pRad = Math.toRadians(tool.pointerAngleDeg.toDouble()).toFloat()
-    val armTip = Offset(span * cos(pRad), -span * sin(pRad))
-    if (near(local, armTip, 36f)) return MathToolZone.ANGLE_ARM
-
-    // 4. Baseline handle tabs at 0° and 180°
-    val base0Tip = Offset(span, 0f)
-    if (near(local, base0Tip, 36f)) return MathToolZone.ANGLE_ARM
-
-    val base180Tip = Offset(-span, 0f)
-    if (near(local, base180Tip, 36f)) return MathToolZone.ANGLE_ARM
+    val pDir = Offset(cos(pRad), -sin(pRad))
+    val armTip = pDir * span
+    val s = (span / defaultMathSpan(MathToolKind.PROTRACTOR)).coerceIn(0.40f, 3.5f)
+    val tabH = (32f * s).coerceIn(18f, 60f)
+    val armTabCenter = pDir * (span + tabH * 0.52f + 3f)
+    if (near(local, armTabCenter, maxOf(tabH * 0.8f, 34f)) || near(local, armTip, 36f)) return MathToolZone.ANGLE_ARM
 
     // 5. Pointer arm segment drag
     if (distanceToSegment(local, Offset.Zero, armTip) <= 24f) return MathToolZone.ANGLE_ARM
@@ -752,25 +786,30 @@ private fun hitTestSetSquare(tool: PlacedMathTool, point: Offset): MathToolZone 
     val local = toLocal(point, tool.center, tool.rotationDeg)
     val span = tool.span
     val half = span / 2f
+    val flipSign = if (tool.isFlippedHorizontal) -1f else 1f
     val touchR = 24f
 
     // 1. Floating Outer Rotate handle [⟳] above top apex outside the figure
-    val rotPos = Offset(-half, -half - 28f)
+    val rotPos = Offset(-half * flipSign, -half - 28f)
     if (near(local, rotPos, touchR * 1.2f)) return MathToolZone.ROTATE
 
     // 2. Close [X] inside
-    val closePos = Offset(-half * 0.50f, -half * 0.30f)
+    val closePos = Offset(-half * 0.50f * flipSign, -half * 0.30f)
     if (near(local, closePos, touchR)) return MathToolZone.CLOSE
 
-    // 3. Middle Scale handle [⤡] (comfortably inside the set square interior)
-    val scalePos = Offset(half * 0.10f, half * 0.55f)
-    if (near(local, scalePos, touchR) || near(local, Offset(half * 0.40f, half * 0.40f), touchR)) return MathToolZone.SCALE
+    // 3. Middle Flip handle [⇄]
+    val flipPos = Offset(0f, half * 0.15f)
+    if (near(local, flipPos, touchR)) return MathToolZone.FLIP_HORIZONTAL
 
-    // 4. Edges: If touching near ANY of the 3 edges (Base, Height, Hypotenuse),
+    // 4. Middle Scale handle [⤡] (comfortably inside the set square interior)
+    val scalePos = Offset(half * 0.15f * flipSign, half * 0.55f)
+    if (near(local, scalePos, touchR) || near(local, Offset(half * 0.40f * flipSign, half * 0.40f), touchR)) return MathToolZone.SCALE
+
+    // 5. Edges: If touching near ANY of the 3 edges (Base, Height, Hypotenuse),
     // return NONE so edge drawing triggers seamlessly exactly like a ruler!
-    val vCorner = Offset(-half, half)
-    val vBase = Offset(half, half)
-    val vTop = Offset(-half, -half)
+    val vCorner = Offset(-half * flipSign, half)
+    val vBase = Offset(half * flipSign, half)
+    val vTop = Offset(-half * flipSign, -half)
     val dBase = distanceToSegment(local, vCorner, vBase)
     val dHeight = distanceToSegment(local, vCorner, vTop)
     val dHyp = distanceToSegment(local, vTop, vBase)
@@ -779,11 +818,8 @@ private fun hitTestSetSquare(tool: PlacedMathTool, point: Offset): MathToolZone 
         return MathToolZone.NONE
     }
 
-    // 5. Inside right triangle body -> MOVE
-    val inX = local.x in (-half - 12f)..(half + 12f)
-    val inY = local.y in (-half - 12f)..(half + 12f)
-    val inHyp = local.x - local.y <= 16f
-    if (inX && inY && inHyp) return MathToolZone.MOVE
+    // 6. Inside right triangle body -> MOVE
+    if (pointInTriangle(local, vCorner, vBase, vTop, 16f)) return MathToolZone.MOVE
 
     return MathToolZone.NONE
 }
@@ -802,11 +838,15 @@ private fun hitTestTriangle(tool: PlacedMathTool, point: Offset): MathToolZone {
     val closePos = Offset(0f, -h * 0.25f)
     if (near(local, closePos, touchR * 1.2f)) return MathToolZone.CLOSE
 
-    // 3. Middle Scale handle [⤡] (in lower-right body)
-    val scalePos = Offset(side * 0.22f, h * 0.08f)
+    // 3. Middle Flip handle [⇄]
+    val flipPos = Offset(-side * 0.20f, h * 0.08f)
+    if (near(local, flipPos, touchR * 1.2f)) return MathToolZone.FLIP_HORIZONTAL
+
+    // 4. Middle Scale handle [⤡] (in lower-right body)
+    val scalePos = Offset(side * 0.20f, h * 0.08f)
     if (near(local, scalePos, touchR * 1.2f)) return MathToolZone.SCALE
 
-    // 4. Edges: If touching near ANY of the 3 edges (Bottom, Left, Right slant),
+    // 5. Edges: If touching near ANY of the 3 edges (Bottom, Left, Right slant),
     // return NONE so edge drawing triggers seamlessly exactly like a ruler!
     val vTop = Offset(0f, -h * 0.6667f)
     val vLeft = Offset(-side / 2f, h * 0.3333f)
@@ -941,8 +981,9 @@ fun shortestAngleDelta(fromDeg: Float, toDeg: Float): Float {
  * becomes an arc instead of a radius change.
  */
 fun dragCompassPencil(tool: PlacedMathTool, pointer: Offset, gesture: MathGesture): PlacedMathTool {
-    val angle = compassAngleDeg(tool, pointer)
-    val radius = hypot(pointer.x - tool.center.x, pointer.y - tool.center.y)
+    val anchoredCenter = gesture.pivot ?: tool.center
+    val angle = compassAngleDeg(tool.copy(center = anchoredCenter), pointer)
+    val radius = hypot(pointer.x - anchoredCenter.x, pointer.y - anchoredCenter.y)
         .coerceIn(COMPASS_MIN_RADIUS, COMPASS_MAX_RADIUS)
     if (!gesture.arcMode && gesture.movedPx > MATH_TAP_SLOP) {
         val radial = abs(radius - gesture.startSpan)
@@ -954,9 +995,9 @@ fun dragCompassPencil(tool: PlacedMathTool, pointer: Offset, gesture: MathGestur
     gesture.sweepDeg += shortestAngleDelta(gesture.lastAngleDeg, angle)
     gesture.lastAngleDeg = angle
     return if (gesture.arcMode) {
-        tool.copy(rotationDeg = angle, span = gesture.startSpan)
+        tool.copy(center = anchoredCenter, rotationDeg = angle, span = gesture.startSpan)
     } else {
-        tool.copy(rotationDeg = angle, span = radius)
+        tool.copy(center = anchoredCenter, rotationDeg = angle, span = radius)
     }
 }
 
@@ -966,6 +1007,20 @@ fun compassArcScreenPoints(tool: PlacedMathTool, startDeg: Float, sweepDeg: Floa
         val deg = startDeg + sweepDeg * (index / steps.toFloat())
         val rad = deg / RAD_TO_DEG
         tool.center + Offset(cos(rad) * tool.span, sin(rad) * tool.span)
+    }
+}
+
+fun snapProtractorPointerAngle(rawDeg: Float): Float {
+    val c = rawDeg.coerceIn(0f, 180f)
+    return if (abs(c - 90f) <= 2.5f) {
+        90.0f
+    } else if (abs(c - 0f) <= 1.5f) {
+        0.0f
+    } else if (abs(c - 180f) <= 1.5f) {
+        180.0f
+    } else {
+        val near5 = kotlin.math.round(c / 5f) * 5f
+        if (abs(c - near5) <= 0.8f) near5 else kotlin.math.round(c * 10f) / 10f
     }
 }
 
@@ -1000,10 +1055,25 @@ fun droppedOnToolbar(fingerInRoot: Offset, dockInRoot: Rect?): Boolean {
     return dockInRoot.inflate(28f).contains(fingerInRoot)
 }
 
-fun formatCentimetres(screenPx: Float, pxPerCm: Float): String {
-    val cm = screenPx / pxPerCm.coerceAtLeast(1f)
-    return String.format(Locale.US, "%.1f cm", cm)
+fun formatMeasurement(screenPx: Float, pxPerCm: Float, unit: String): String {
+    val safe = pxPerCm.coerceAtLeast(1f)
+    return when (unit.lowercase()) {
+        "mm" -> {
+            val mm = (screenPx / safe) * 10f
+            String.format(Locale.US, "%.0f mm", mm)
+        }
+        "inch", "in" -> {
+            val inches = screenPx / (safe * 2.54f)
+            String.format(Locale.US, "%.2f in", inches)
+        }
+        else -> {
+            val cm = screenPx / safe
+            String.format(Locale.US, "%.1f cm", cm)
+        }
+    }
 }
+
+fun formatCentimetres(screenPx: Float, pxPerCm: Float): String = formatMeasurement(screenPx, pxPerCm, "cm")
 
 fun formatDegrees(angle: Float): String = "${angle.roundToInt().coerceIn(0, 180)}°"
 
@@ -1119,43 +1189,98 @@ private fun DrawScope.drawRulerTool(
             )
         }
 
-        // Ticks and centimeter numbers along both edges
-        val mm = (pxPerCm / 10f).coerceAtLeast(1.5f)
+        // Ticks and numbers along edge according to active measurement unit (cm, mm, inch)
+        val unit = tool.rulerUnit.lowercase()
         val inset = RULER_INSET
         val x0 = left + inset
         val usableWidth = (length - 2 * inset).coerceAtLeast(0f)
-        val totalMm = (usableWidth / mm).toInt()
+        val capacityText: String
 
-        for (index in 0..totalMm) {
-            val x = x0 + index * mm
-            val isCm = index % 10 == 0
-            val isHalf = index % 5 == 0
-            val tickHeight = when {
-                isCm -> thickness * 0.36f
-                isHalf -> thickness * 0.24f
-                else -> thickness * 0.14f
+        when (unit) {
+            "mm" -> {
+                val mmPx = (pxPerCm / 10f).coerceAtLeast(1.5f)
+                val totalMm = (usableWidth / mmPx).toInt()
+                capacityText = "$totalMm mm"
+
+                for (index in 0..totalMm) {
+                    val x = x0 + index * mmPx
+                    val is10mm = index % 10 == 0
+                    val is5mm = index % 5 == 0
+                    val tickHeight = when {
+                        is10mm -> 20f
+                        is5mm -> 14f
+                        else -> 8f
+                    }
+                    val width = if (is10mm) 1.8f else 1f
+                    val curColor = if (is10mm) Color(tick) else Color(tickSubtle)
+                    drawLine(curColor, Offset(x, top + 2f), Offset(x, top + 2f + tickHeight), width)
+
+                    if (is10mm) {
+                        val numFontSize = (12f * s).coerceIn(10.5f, 22f)
+                        drawLabel("$index", Offset(x, top + 45f), tick, numFontSize, isBold = true)
+                    }
+                }
             }
-            val width = if (isCm) 1.8f else 1f
-            val curColor = if (isCm) Color(tick) else Color(tickSubtle)
-            // Top edge ticks
-            drawLine(curColor, Offset(x, top + 2f), Offset(x, top + 2f + tickHeight), width)
-            // Bottom edge ticks
-            drawLine(curColor, Offset(x, top + thickness - 2f), Offset(x, top + thickness - 2f - tickHeight), width)
+            "inch", "in" -> {
+                val pxPerInch = pxPerCm * 2.54f
+                val subPx = (pxPerInch / 16f).coerceAtLeast(1.5f)
+                val totalSubs = (usableWidth / subPx).toInt()
+                val totalInches = totalSubs / 16f
+                capacityText = String.format(Locale.US, "%.1f in", totalInches)
 
-            if (isCm) {
-                val cmVal = index / 10
-                val cmFontSize = (14f * s).coerceIn(12.5f, 32f)
-                drawLabel("$cmVal", Offset(x, top + thickness / 2f + 5f), tick, cmFontSize, isBold = true)
-                if (cmVal == 0) {
-                    val unitFontSize = (11f * s).coerceIn(9.5f, 24f)
-                    drawLabel("cm", Offset(x + 14f * s.coerceIn(1f, 1.8f), top + thickness / 2f + 5f), tickSubtle, unitFontSize, isBold = true)
+                for (index in 0..totalSubs) {
+                    val x = x0 + index * subPx
+                    val isInch = index % 16 == 0
+                    val isHalf = index % 8 == 0
+                    val isQuarter = index % 4 == 0
+                    val isEighth = index % 2 == 0
+                    val tickHeight = when {
+                        isInch -> 20f
+                        isHalf -> 15f
+                        isQuarter -> 12f
+                        isEighth -> 9f
+                        else -> 7f
+                    }
+                    val width = if (isInch) 1.8f else 1f
+                    val curColor = if (isInch) Color(tick) else Color(tickSubtle)
+                    drawLine(curColor, Offset(x, top + 2f), Offset(x, top + 2f + tickHeight), width)
+
+                    if (isInch) {
+                        val inchVal = index / 16
+                        val numFontSize = (13f * s).coerceIn(11.5f, 24f)
+                        drawLabel("$inchVal", Offset(x, top + 45f), tick, numFontSize, isBold = true)
+                    }
+                }
+            }
+            else -> { // "cm" default
+                val mmPx = (pxPerCm / 10f).coerceAtLeast(1.5f)
+                val totalMm = (usableWidth / mmPx).toInt()
+                val capacityCm = totalMm / 10f
+                capacityText = String.format(Locale.US, "%.1f cm", capacityCm)
+
+                for (index in 0..totalMm) {
+                    val x = x0 + index * mmPx
+                    val isCm = index % 10 == 0
+                    val isHalf = index % 5 == 0
+                    val tickHeight = when {
+                        isCm -> 20f
+                        isHalf -> 14f
+                        else -> 8f
+                    }
+                    val width = if (isCm) 1.8f else 1f
+                    val curColor = if (isCm) Color(tick) else Color(tickSubtle)
+                    drawLine(curColor, Offset(x, top + 2f), Offset(x, top + 2f + tickHeight), width)
+
+                    if (isCm) {
+                        val cmVal = index / 10
+                        val cmFontSize = (13.5f * s).coerceIn(11.5f, 26f)
+                        drawLabel("$cmVal", Offset(x, top + 45f), tick, cmFontSize, isBold = true)
+                    }
                 }
             }
         }
 
         // Length readout label above ruler matching exact usable markings
-        val capacityCm = totalMm / 10f
-        val capacityText = String.format(Locale.US, "%.1f cm", capacityCm)
         val rulerTitle = "Ruler  •  $capacityText"
         drawLabel(rulerTitle, Offset(tool.center.x, top - 22f * s.coerceIn(1f, 1.5f)), tick, (15f * s).coerceIn(13f, 32f), isBold = true)
 
@@ -1163,9 +1288,63 @@ private fun DrawScope.drawRulerTool(
             drawLabel(segmentLabel, Offset(tool.center.x, top + thickness + 24f * s.coerceIn(1f, 1.5f)), tick, (14f * s).coerceIn(12f, 30f), isBold = true)
         }
 
-        // Close button (×) at top-right inside ruler
-        val closeCenter = Offset(left + length - 24f, top + 22f)
-        drawStandardCloseButton(closeCenter, 12f, isDark)
+        // Bottom-Right Controls Bar: [cm ▼] [X] [↺]
+        val btnY = top + thickness - 22f
+
+        // 1. Reset / Rotate icon [↺] (center at left + length - 22f)
+        val rotCenter = Offset(left + length - 22f, btnY)
+        drawCircle(Color(0xFFC04B37), 13f, rotCenter)
+        drawArc(
+            color = Color.White,
+            startAngle = 35f,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(rotCenter.x - 6.5f, rotCenter.y - 6.5f),
+            size = Size(13f, 13f),
+            style = DrawStroke(1.8f)
+        )
+        val arrowHead = Path().apply {
+            moveTo(rotCenter.x + 5.5f, rotCenter.y - 4.5f)
+            lineTo(rotCenter.x + 8.5f, rotCenter.y)
+            lineTo(rotCenter.x + 2.5f, rotCenter.y + 1f)
+            close()
+        }
+        drawPath(arrowHead, Color.White)
+
+        // 2. Red Close Button [X] (center at left + length - 54f)
+        val closeCenter = Offset(left + length - 54f, btnY)
+        drawRoundRect(
+            color = Color(0xFFD93829),
+            topLeft = Offset(closeCenter.x - 11f, closeCenter.y - 11f),
+            size = Size(22f, 22f),
+            cornerRadius = CornerRadius(4f, 4f)
+        )
+        val xSize = 5f
+        drawLine(Color.White, Offset(closeCenter.x - xSize, closeCenter.y - xSize), Offset(closeCenter.x + xSize, closeCenter.y + xSize), strokeWidth = 2f)
+        drawLine(Color.White, Offset(closeCenter.x - xSize, closeCenter.y + xSize), Offset(closeCenter.x + xSize, closeCenter.y - xSize), strokeWidth = 2f)
+
+        // 3. Unit Dropdown Button [cm ▼] (around left + length - 110f)
+        val unitLabel = when (unit) {
+            "mm" -> "mm"
+            "inch", "in" -> "inch"
+            else -> "cm"
+        }
+        val unitTextX = left + length - 110f
+        drawLabel(unitLabel, Offset(unitTextX - 8f, btnY + 4f), tick, 15f, isBold = true)
+        val triX = unitTextX + (if (unitLabel == "inch") 20f else 15f)
+        val arrowTriangle = Path().apply {
+            moveTo(triX, btnY - 2f)
+            lineTo(triX + 8f, btnY - 2f)
+            lineTo(triX + 4f, btnY + 4f)
+            close()
+        }
+        drawPath(arrowTriangle, Color(tick))
+
+        // 4. Live measurement readout if drawing/measuring along edge (e.g. 0.0)
+        if (segmentLabel != null) {
+            val numOnly = segmentLabel.replace(Regex("[^0-9.]"), "")
+            drawLabel(numOnly.ifEmpty { "0.0" }, Offset(unitTextX - 44f, btnY + 4f), 0xFFEA580C.toInt(), 15f, isBold = true)
+        }
 
         // Rotation & extension handles at both ends
         listOf(Offset(left, tool.center.y), Offset(left + length, tool.center.y)).forEach { handleCenter ->
@@ -1196,11 +1375,18 @@ private fun DrawScope.drawCompassTool(tool: PlacedMathTool, isDark: Boolean, pxP
 
     // 1. Compass Legs
     val legW = 8f * scaleFactor
-    // Left leg (Needle leg)
+    // Left leg (Needle leg with prominent center-point pointer)
     drawLine(legColor, hinge, tool.center, strokeWidth = legW, cap = StrokeCap.Round)
-    // Needle point at bottom-left
-    drawLine(borderColor, tool.center - (hinge - tool.center) * 0.08f, tool.center, strokeWidth = 3.5f * scaleFactor, cap = StrokeCap.Round)
-    drawCircle(borderColor, 4.5f * scaleFactor, tool.center)
+    val needleDir = tool.center - hinge
+    val needleLen = needleDir.getDistance().coerceAtLeast(1f)
+    val nNorm = needleDir / needleLen
+    val needleBase = tool.center - nNorm * (18f * scaleFactor)
+    // Steel needle pin
+    drawLine(borderColor, needleBase, tool.center, strokeWidth = 3.5f * scaleFactor, cap = StrokeCap.Round)
+    // Center-point pointer target anchor: target ring & precision center dot
+    drawCircle(borderColor, 7f * scaleFactor, tool.center, style = DrawStroke(1.6f))
+    drawCircle(if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7), 3.5f * scaleFactor, tool.center)
+    drawCircle(Color.White, 1.5f * scaleFactor, tool.center)
 
     // Right leg (Pencil Leg)
     val pencilDir = (pencil - hinge)
@@ -1234,6 +1420,10 @@ private fun DrawScope.drawCompassTool(tool: PlacedMathTool, isDark: Boolean, pxP
     val pLeftWood = pencilWoodTop - pPerp * (shaftWidth / 2f)
     val pRightWood = pencilWoodTop + pPerp * (shaftWidth / 2f)
 
+    val pencilBodyColor = if (isDark) Color(0xFFD97706) else Color(0xFFF59E0B)
+    val cedarWoodColor = if (isDark) Color(0xFFC2A278) else Color(0xFFE5C494)
+    val graphiteColor = if (isDark) Color(0xFF0F172A) else Color(0xFF1E293B)
+
     val pencilBodyPath = Path().apply {
         moveTo(pLeftTop.x, pLeftTop.y)
         lineTo(pRightTop.x, pRightTop.y)
@@ -1241,8 +1431,8 @@ private fun DrawScope.drawCompassTool(tool: PlacedMathTool, isDark: Boolean, pxP
         lineTo(pLeftWood.x, pLeftWood.y)
         close()
     }
-    drawPath(pencilBodyPath, if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0))
-    drawLine(if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1), pencilShaftTop, pencilWoodTop, strokeWidth = 2f * scaleFactor)
+    drawPath(pencilBodyPath, pencilBodyColor)
+    drawLine(if (isDark) Color(0xFFB45309) else Color(0xFFD97706), pencilShaftTop, pencilWoodTop, strokeWidth = 2f * scaleFactor)
 
     // Silver metal ferrule band
     val ferruleTop = pencilShaftTop - pNorm * (8f * scaleFactor)
@@ -1262,7 +1452,7 @@ private fun DrawScope.drawCompassTool(tool: PlacedMathTool, isDark: Boolean, pxP
         lineTo(pencilLeadTop.x, pencilLeadTop.y)
         close()
     }
-    drawPath(woodConePath, if (isDark) Color(0xFF64748B) else Color(0xFFD1D5DB))
+    drawPath(woodConePath, cedarWoodColor)
 
     // Graphite lead tip
     val leadPath = Path().apply {
@@ -1273,7 +1463,7 @@ private fun DrawScope.drawCompassTool(tool: PlacedMathTool, isDark: Boolean, pxP
         lineTo(pencil.x, pencil.y)
         close()
     }
-    drawPath(leadPath, borderColor)
+    drawPath(leadPath, graphiteColor)
 
     // 2. Central Hinge Block & Top Grip Handle
     val jointSize = 34f * scaleFactor
@@ -1342,10 +1532,18 @@ private fun DrawScope.drawCompassTool(tool: PlacedMathTool, isDark: Boolean, pxP
     drawButtonCircle(spreadBtn, btnR, borderColor, isDark)
     drawSpreadIcon(spreadBtn, btnR * 0.5f, iconColor)
 
-    // Pencil tip handle at bottom-right
-    val pencilBtn = pencil
-    drawButtonCircle(pencilBtn, btnR, borderColor, isDark)
-    drawPencilIcon(pencilBtn, btnR * 0.5f, iconColor)
+    // Pencil-shaped drawing pointer at pencil contact point
+    drawCircle(borderColor, 7.5f * scaleFactor, pencil, style = DrawStroke(1.6f))
+    drawCircle(if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706), 3.5f * scaleFactor, pencil)
+    drawCircle(Color(0xFF0F172A), 1.8f * scaleFactor, pencil)
+    val tipFinL = pencil - pNorm * (11f * scaleFactor) - pPerp * (6f * scaleFactor)
+    val tipFinR = pencil - pNorm * (11f * scaleFactor) + pPerp * (6f * scaleFactor)
+    val finPath = Path().apply {
+        moveTo(tipFinL.x, tipFinL.y)
+        lineTo(pencil.x, pencil.y)
+        lineTo(tipFinR.x, tipFinR.y)
+    }
+    drawPath(finPath, borderColor, style = DrawStroke(1.8f, cap = StrokeCap.Round))
 }
 
 private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, pxPerCm: Float) {
@@ -1354,6 +1552,7 @@ private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, p
         val half = span / 2f
         val cx = tool.center.x
         val cy = tool.center.y
+        val flipSign = if (tool.isFlippedHorizontal) -1f else 1f
 
         val bodyColor = if (isDark) Color(0x18FFFFFF) else Color(0x12000000)
         val borderColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
@@ -1361,9 +1560,9 @@ private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, p
         val tickCompose = Color(tickColorInt)
 
         // 1. Standard 45°-90°-45° Right Triangle
-        val pCorner = Offset(cx - half, cy + half)
-        val pBase = Offset(cx + half, cy + half)
-        val pTop = Offset(cx - half, cy - half)
+        val pCorner = Offset(cx - half * flipSign, cy + half)
+        val pBase = Offset(cx + half * flipSign, cy + half)
+        val pTop = Offset(cx - half * flipSign, cy - half)
 
         val triPath = Path().apply {
             moveTo(pCorner.x, pCorner.y)
@@ -1379,18 +1578,22 @@ private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, p
         val sqSize = 14f * s.coerceIn(1f, 1.4f)
         val rightAnglePath = Path().apply {
             moveTo(pCorner.x, pCorner.y - sqSize)
-            lineTo(pCorner.x + sqSize, pCorner.y - sqSize)
-            lineTo(pCorner.x + sqSize, pCorner.y)
+            lineTo(pCorner.x + sqSize * flipSign, pCorner.y - sqSize)
+            lineTo(pCorner.x + sqSize * flipSign, pCorner.y)
         }
         drawPath(rightAnglePath, borderColor, style = DrawStroke(1.4f))
-        drawCircle(borderColor, 2f * s.coerceIn(1f, 2f), pCorner + Offset(sqSize / 2f, -sqSize / 2f))
+        drawCircle(borderColor, 2f * s.coerceIn(1f, 2f), pCorner + Offset(sqSize / 2f * flipSign, -sqSize / 2f))
 
-        // 3. 45° Angle Corner Arcs at Base and Top (strictly interior between edges and hypotenuse, no angle text)
+        // 3. 45° Angle Corner Arcs at Base and Top
         val arcR = 22f * s.coerceIn(1f, 1.4f)
-        drawArc(borderColor, 180f, 45f, false, topLeft = Offset(pBase.x - arcR, pBase.y - arcR), size = Size(arcR * 2f, arcR * 2f), style = DrawStroke(1.2f))
-        drawArc(borderColor, 45f, 45f, false, topLeft = Offset(pTop.x - arcR, pTop.y - arcR), size = Size(arcR * 2f, arcR * 2f), style = DrawStroke(1.2f))
+        val baseStartAngle = if (tool.isFlippedHorizontal) 0f else 180f
+        val baseSweepAngle = if (tool.isFlippedHorizontal) -45f else 45f
+        drawArc(borderColor, baseStartAngle, baseSweepAngle, false, topLeft = Offset(pBase.x - (if (tool.isFlippedHorizontal) 0f else arcR), pBase.y - arcR), size = Size(arcR * 2f, arcR * 2f), style = DrawStroke(1.2f))
+        val topStartAngle = if (tool.isFlippedHorizontal) 135f else 45f
+        val topSweepAngle = if (tool.isFlippedHorizontal) -45f else 45f
+        drawArc(borderColor, topStartAngle, topSweepAngle, false, topLeft = Offset(pTop.x - (if (tool.isFlippedHorizontal) arcR * 2f else arcR), pTop.y - arcR), size = Size(arcR * 2f, arcR * 2f), style = DrawStroke(1.2f))
 
-        // 4. Centimeter markings along Base (pCorner -> pBase) - ALL numbers 1..maxCm
+        // 4. Centimeter markings along Base (pCorner -> pBase)
         val mm = (pxPerCm / 10f).coerceAtLeast(2.5f)
         var mmIdx = 0
         val legCm = span / pxPerCm.coerceAtLeast(1f)
@@ -1399,23 +1602,24 @@ private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, p
             val isCm = mmIdx % 10 == 0
             val is5 = mmIdx % 5 == 0
             val tH = if (isCm) 14f else if (is5) 9f else 5f
-            drawLine(tickCompose, Offset(pCorner.x + dist, pCorner.y), Offset(pCorner.x + dist, pCorner.y - tH), if (isCm) 1.5f else 1f)
+            val xPos = pCorner.x + dist * flipSign
+            drawLine(tickCompose, Offset(xPos, pCorner.y), Offset(xPos, pCorner.y - tH), if (isCm) 1.5f else 1f)
             if (isCm && mmIdx > 0 && dist < span - 10f) {
-                drawLabel("${mmIdx / 10}", Offset(pCorner.x + dist, pCorner.y - 20f * s.coerceIn(1f, 1.8f)), tickColorInt, (12f * s).coerceIn(10f, 18f), isBold = true)
+                drawLabel("${mmIdx / 10}", Offset(xPos, pCorner.y - 20f * s.coerceIn(1f, 1.8f)), tickColorInt, (12f * s).coerceIn(10f, 18f), isBold = true)
             }
             mmIdx++
         }
 
-        // 5. Centimeter markings along Vertical Height (pCorner -> pTop) - ALL numbers 1..maxCm
+        // 5. Centimeter markings along Vertical Height (pCorner -> pTop)
         mmIdx = 0
         while (mmIdx * mm <= span - 4f) {
             val dist = mmIdx * mm
             val isCm = mmIdx % 10 == 0
             val is5 = mmIdx % 5 == 0
             val tW = if (isCm) 14f else if (is5) 9f else 5f
-            drawLine(tickCompose, Offset(pCorner.x, pCorner.y - dist), Offset(pCorner.x + tW, pCorner.y - dist), if (isCm) 1.5f else 1f)
+            drawLine(tickCompose, Offset(pCorner.x, pCorner.y - dist), Offset(pCorner.x + tW * flipSign, pCorner.y - dist), if (isCm) 1.5f else 1f)
             if (isCm && mmIdx > 0 && dist < span - 10f) {
-                drawLabel("${mmIdx / 10}", Offset(pCorner.x + 22f * s.coerceIn(1f, 1.8f), pCorner.y - dist + 3f), tickColorInt, (12f * s).coerceIn(10f, 18f), isBold = true)
+                drawLabel("${mmIdx / 10}", Offset(pCorner.x + 22f * s.coerceIn(1f, 1.8f) * flipSign, pCorner.y - dist + 3f), tickColorInt, (12f * s).coerceIn(10f, 18f), isBold = true)
             }
             mmIdx++
         }
@@ -1425,14 +1629,15 @@ private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, p
         drawLabel(String.format(Locale.US, "Base: %.1f cm", legCm), Offset(cx, pCorner.y + 24f * s.coerceIn(1f, 1.4f)), tickColorInt, sideFontSize, isBold = true)
         drawLabel(
             String.format(Locale.US, "Height: %.1f cm", legCm),
-            Offset(pCorner.x - 14f * s.coerceIn(1f, 1.4f), cy),
+            Offset(pCorner.x - 14f * s.coerceIn(1f, 1.4f) * flipSign, cy),
             tickColorInt,
             sideFontSize,
             isBold = true,
-            align = Paint.Align.RIGHT
+            align = if (tool.isFlippedHorizontal) Paint.Align.LEFT else Paint.Align.RIGHT
         )
         val hypCm = legCm * 1.4142f
-        rotate(45f, pivot = Offset(cx, cy)) {
+        val hypRot = if (tool.isFlippedHorizontal) -45f else 45f
+        rotate(hypRot, pivot = Offset(cx, cy)) {
             drawLabel(
                 String.format(Locale.US, "Hyp: %.1f cm", hypCm),
                 Offset(cx, cy - 24f * s.coerceIn(1f, 1.4f)),
@@ -1442,17 +1647,22 @@ private fun DrawScope.drawSetSquareTool(tool: PlacedMathTool, isDark: Boolean, p
             )
         }
 
-        // 7. Middle Controls (responsive sizing, no extra RESIZE text)
+        // 7. Middle Controls
         val btnR = (20f * (span / 280f).coerceIn(0.75f, 1.2f)).coerceIn(15f, 22f)
         val iconColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
 
-        // Middle Scale Handle [⤡] (positioned comfortably inside the set square interior)
-        val scalePos = Offset(cx + half * 0.10f, cy + half * 0.55f)
+        // Middle Scale Handle [⤡]
+        val scalePos = Offset(cx + half * 0.15f * flipSign, cy + half * 0.55f)
         drawButtonCircle(scalePos, btnR, borderColor, isDark)
         drawScaleIcon(scalePos, btnR * 0.5f, iconColor)
 
+        // Middle Flip Handle [⇄]
+        val flipPos = Offset(cx, cy + half * 0.15f)
+        drawButtonCircle(flipPos, btnR, borderColor, isDark)
+        drawFlipIcon(flipPos, btnR * 0.55f, iconColor)
+
         // Close [X] Button
-        val closePos = Offset(cx - half * 0.50f, cy - half * 0.30f)
+        val closePos = Offset(cx - half * 0.50f * flipSign, cy - half * 0.30f)
         drawStandardCloseButton(closePos, btnR, isDark)
 
         // Floating Rotate [⟳] Button outside the figure above top apex
@@ -1495,54 +1705,63 @@ private fun DrawScope.drawProtractorTool(tool: PlacedMathTool, isDark: Boolean, 
         drawPath(bodyPath, bodyColor)
         drawPath(bodyPath, borderColor, style = DrawStroke(1.8f))
 
-        // 2. Concentric Arcs - neatly spaced lanes scaling with protractor size
-        val s = (span / defaultMathSpan(MathToolKind.PROTRACTOR)).coerceIn(0.85f, 3.5f)
-        val outerLaneH = 28f * s.coerceIn(1f, 1.8f)
-        val innerLaneH = 28f * s.coerceIn(1f, 1.8f)
-        val midR = span - outerLaneH
-        val inR = span - outerLaneH - innerLaneH
-        val hubR = span * 0.20f
+        // 2. Concentric Arcs - neatly spaced lanes matching reference protractor
+        val s = (span / defaultMathSpan(MathToolKind.PROTRACTOR)).coerceIn(0.40f, 3.5f)
+        val tickLaneH = (22f * s).coerceIn(16f, 44f)
+        val midR = span - tickLaneH
+        val numLaneH = (36f * s).coerceIn(24f, 64f)
+        val inR = midR - numLaneH
+        val hubR = span * 0.18f
 
-        drawArc(borderColor, 180f, 180f, false, topLeft = Offset(cx - span, cy - span), size = Size(span * 2f, span * 2f), style = DrawStroke(1.5f))
+        drawArc(borderColor, 180f, 180f, false, topLeft = Offset(cx - span, cy - span), size = Size(span * 2f, span * 2f), style = DrawStroke(1.6f))
         drawArc(borderColor, 180f, 180f, false, topLeft = Offset(cx - midR, cy - midR), size = Size(midR * 2f, midR * 2f), style = DrawStroke(1.1f))
         drawArc(borderColor, 180f, 180f, false, topLeft = Offset(cx - inR, cy - inR), size = Size(inR * 2f, inR * 2f), style = DrawStroke(1.1f))
-        drawArc(borderColor, 180f, 180f, false, topLeft = Offset(cx - hubR, cy - hubR), size = Size(hubR * 2f, hubR * 2f), style = DrawStroke(1.1f))
+        drawArc(borderColor, 180f, 180f, false, topLeft = Offset(cx - hubR, cy - hubR), size = Size(hubR * 2f, hubR * 2f), style = DrawStroke(1.3f))
 
         // 3. Baseline ruler edge & Origin crosshair
         drawLine(borderColor, Offset(cx - span, cy), Offset(cx + span, cy), strokeWidth = 1.8f)
-        drawLine(borderColor, Offset(cx, cy - 14f), Offset(cx, cy + 14f), strokeWidth = 1.4f)
-        drawCircle(borderColor, 4.5f, Offset(cx, cy))
-        drawCircle(if (isDark) Color(0xFF1E293B) else Color.White, 2.5f, Offset(cx, cy))
+        drawLine(borderColor, Offset(cx, cy - 14f * s), Offset(cx, cy + 14f * s), strokeWidth = 1.4f)
+        drawCircle(borderColor, 4.5f * s.coerceIn(0.8f, 1.5f), Offset(cx, cy))
+        drawCircle(if (isDark) Color(0xFF1E293B) else Color.White, 2.5f * s.coerceIn(0.8f, 1.5f), Offset(cx, cy))
 
-        // 4. Degree ticks & Non-overlapping dual numbers
+        // 4. Degree ticks & Radially rotated dual numbers matching reference image
+        val rOuter = midR - numLaneH * 0.28f
+        val rInner = midR - numLaneH * 0.72f
+        val degFontSize = (8.5f * s).coerceIn(7f, 20f)
+
         for (deg in 0..180) {
             val is10 = deg % 10 == 0
             val is5 = deg % 5 == 0
-            if (!is5 && span < 200f) continue
-            if (!is5 && deg % 2 != 0) continue
 
             val rad = Math.toRadians(deg.toDouble()).toFloat()
             val cosA = cos(rad)
             val sinA = sin(rad)
 
-            val tickLen = if (is10) (10f * s.coerceIn(1f, 1.6f)) else if (is5) (6f * s.coerceIn(1f, 1.6f)) else (4f * s.coerceIn(1f, 1.6f))
+            // Every degree line is shown (0° to 180°)
+            val tickLen = if (is10) tickLaneH else if (is5) tickLaneH * 0.65f else tickLaneH * 0.38f
             val pStart = Offset(cx + (span - tickLen) * cosA, cy - (span - tickLen) * sinA)
             val pEnd = Offset(cx + span * cosA, cy - span * sinA)
-            drawLine(tickCompose, pStart, pEnd, strokeWidth = if (is10) 1.5f else 1f)
+            val tickStroke = if (is10) 1.4f else if (is5) 1.0f else 0.85f
+            drawLine(tickCompose, pStart, pEnd, strokeWidth = tickStroke)
 
             if (is10) {
-                val gStart = Offset(cx + hubR * cosA, cy - hubR * sinA)
-                val gEnd = Offset(cx + (inR - 4f) * cosA, cy - (inR - 4f) * sinA)
-                drawLine(faintGuide, gStart, gEnd, strokeWidth = 1f)
+                // Crisp radial lines connecting every 10° down to the center semicircular hub
+                if (deg in 10..170) {
+                    val gStart = Offset(cx + hubR * cosA, cy - hubR * sinA)
+                    val gEnd = Offset(cx + inR * cosA, cy - inR * sinA)
+                    drawLine(borderColor.copy(alpha = if (isDark) 0.65f else 0.55f), gStart, gEnd, strokeWidth = 1.2f)
+                }
 
-                val degFontSize = (11f * s).coerceIn(10f, 20f)
-                // Outer scale (0° at right, 180° at left) - sits cleanly centered in outer lane [midR, span]
-                val rOuter = span - outerLaneH * 0.50f
-                drawLabel("$deg", Offset(cx + rOuter * cosA, cy - rOuter * sinA + 3f), tickColorInt, degFontSize, isBold = true)
+                // Radially rotated dual scale numbers (top of number faces outer rim, bottom faces center)
+                val rotDeg = 90f - deg
 
-                // Inner scale (180° at right, 0° at left) - sits cleanly centered in inner lane [inR, midR]
-                val rInner = span - outerLaneH - innerLaneH * 0.50f
-                drawLabel("${180 - deg}", Offset(cx + rInner * cosA, cy - rInner * sinA + 3f), tickColorInt, degFontSize, isBold = true)
+                // Outer scale: 0° at left (deg=180), 180° at right (deg=0) -> (180 - deg)
+                val posOuter = Offset(cx + rOuter * cosA, cy - rOuter * sinA)
+                drawCenteredRotatedLabel("${180 - deg}", posOuter, rotDeg, tickColorInt, degFontSize, isBold = true)
+
+                // Inner scale: 180° at left (deg=180), 0° at right (deg=0) -> deg
+                val posInner = Offset(cx + rInner * cosA, cy - rInner * sinA)
+                drawCenteredRotatedLabel("$deg", posInner, rotDeg, tickColorInt, degFontSize, isBold = true)
             }
         }
 
@@ -1603,50 +1822,46 @@ private fun DrawScope.drawProtractorTool(tool: PlacedMathTool, isDark: Boolean, 
         // 5d. Pointer Line from origin to current angle arm tip
         drawLine(borderColor, Offset(cx, cy), armTip, strokeWidth = 2.4f)
 
-        // 5e. Handle Tabs - placed slightly outside rim so degree markings remain completely visible
-        val tabW = (28f * (span / 260f).coerceIn(0.85f, 1.4f)).coerceIn(24f, 40f)
-        val tabH = (40f * (span / 260f).coerceIn(0.85f, 1.4f)).coerceIn(34f, 52f)
-        val tabRadius = CornerRadius(6f, 6f)
+        // 5e. Handle Tab on Angle Arm - placed outside rim so degree markings remain 100% visible
+        val tabW = (24f * s).coerceIn(14f, 48f)
+        val tabH = (32f * s).coerceIn(18f, 60f)
+        val tabRadius = CornerRadius(4f * s, 4f * s)
         val tabColor = if (isDark) Color(0xEE334155) else Color(0xEE0F172A)
 
-        val rightTip = Offset(cx + span + tabW * 0.35f, cy)
-        drawRoundRect(tabColor, topLeft = rightTip - Offset(tabW / 2f, tabH / 2f), size = Size(tabW, tabH), cornerRadius = tabRadius)
-        val leftTip = Offset(cx - span - tabW * 0.35f, cy)
-        drawRoundRect(tabColor, topLeft = leftTip - Offset(tabW / 2f, tabH / 2f), size = Size(tabW, tabH), cornerRadius = tabRadius)
-        val armTabCenter = Offset(cx, cy) + pDir * (span + tabH * 0.35f)
+        val armTabCenter = Offset(cx, cy) + pDir * (span + tabH * 0.52f + 3f)
         drawRoundRect(tabColor, topLeft = armTabCenter - Offset(tabW / 2f, tabH / 2f), size = Size(tabW, tabH), cornerRadius = tabRadius)
 
-        // 5f. Dual Angle Readout Badge in center - clear non-overlapping lines
-        val badgePos = Offset(cx, cy - span * 0.38f)
-        val pillW = 96f * s.coerceIn(1f, 2.2f)
-        val pillH = 50f * s.coerceIn(1f, 2.2f)
+        // 5f. Dual Angle Readout Badge in center - size dynamically scales with protractor
+        val badgePos = Offset(cx, cy - span * 0.40f)
+        val pillW = 138f * s
+        val pillH = 58f * s
+        val cornerR = 12f * s
         drawRoundRect(
             if (isDark) Color(0xEE1E293B) else Color(0xFAFFFFFF),
             topLeft = badgePos - Offset(pillW / 2f, pillH / 2f),
             size = Size(pillW, pillH),
-            cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+            cornerRadius = CornerRadius(cornerR, cornerR)
         )
         drawRoundRect(
             borderColor,
             topLeft = badgePos - Offset(pillW / 2f, pillH / 2f),
             size = Size(pillW, pillH),
-            cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
-            style = DrawStroke(1.5f * s.coerceIn(1f, 2f))
+            cornerRadius = CornerRadius(cornerR, cornerR),
+            style = DrawStroke(1.5f * s.coerceIn(0.8f, 2f))
         )
-        val badgeFontSize = (13f * s).coerceIn(11f, 32f)
-        drawLabel(String.format(Locale.US, "R: %.1f°", pDeg), Offset(badgePos.x, badgePos.y - 10f * s.coerceIn(1f, 2f)), tickColorInt, badgeFontSize, isBold = true)
-        drawLabel(String.format(Locale.US, "L: %.1f°", 180f - pDeg), Offset(badgePos.x, badgePos.y + 10f * s.coerceIn(1f, 2f)), if (isDark) 0xFFCBD5E1.toInt() else 0xFF475569.toInt(), badgeFontSize, isBold = true)
+        val badgeFontSize = (12f * s).coerceIn(8f, 26f)
+        drawLabel(String.format(Locale.US, "R: %.1f°", pDeg), Offset(badgePos.x, badgePos.y - 10f * s), tickColorInt, badgeFontSize, isBold = true)
+        drawLabel(String.format(Locale.US, "L: %.1f°", 180f - pDeg), Offset(badgePos.x, badgePos.y + 12f * s), if (isDark) 0xFFCBD5E1.toInt() else 0xFF475569.toInt(), badgeFontSize, isBold = true)
 
         // 6. Bottom Shelf Buttons
         val btnY = cy + shelfH * 0.5f
         val btnR = (shelfH * 0.34f).coerceIn(16f, 22f)
         val iconColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
 
-        // Floating Outer Rotate Handle above top apex outside the arc
-        val topRotatePos = Offset(cx, cy - span - 28f)
-        drawLine(borderColor, Offset(cx, cy - span), topRotatePos, strokeWidth = 1.8f)
-        drawButtonCircle(topRotatePos, btnR, borderColor, isDark)
-        drawRotateIcon(topRotatePos, btnR * 0.5f, iconColor)
+        // Rotate Handle inside body near 73° (pink mark)
+        val rotPos = Offset(cx, cy) + protractorRotateBtnLocal(span)
+        drawButtonCircle(rotPos, btnR, borderColor, isDark)
+        drawRotateIcon(rotPos, btnR * 0.5f, iconColor)
 
         // 1. [X] Standard Close
         val closePos = Offset(cx - span * 0.75f, btnY)
@@ -1719,7 +1934,7 @@ private fun DrawScope.drawTriangleTool(tool: PlacedMathTool, isDark: Boolean, px
             val isCm = mmIdx % 10 == 0
             val is5 = mmIdx % 5 == 0
             val tH = if (isCm) 14f else if (is5) 9f else 5f
-            val xPos = vLeft.x + dist
+            val xPos = if (tool.isFlippedHorizontal) vRight.x - dist else vLeft.x + dist
             drawLine(tickCompose, Offset(xPos, vLeft.y), Offset(xPos, vLeft.y - tH), if (isCm) 1.5f else 1f)
             if (isCm && mmIdx > 0 && dist < side - 10f) {
                 drawLabel("${mmIdx / 10}", Offset(xPos, vLeft.y - 20f * s.coerceIn(1f, 1.8f)), tickColorInt, (12f * s).coerceIn(9f, 18f), isBold = true)
@@ -1754,9 +1969,14 @@ private fun DrawScope.drawTriangleTool(tool: PlacedMathTool, isDark: Boolean, px
         val iconColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
 
         // Middle Scale Handle [⤡] (positioned towards lower-right for ample runway)
-        val scalePos = Offset(cx + side * 0.22f, cy + h * 0.08f)
+        val scalePos = Offset(cx + side * 0.20f, cy + h * 0.08f)
         drawButtonCircle(scalePos, btnR, borderColor, isDark)
         drawScaleIcon(scalePos, btnR * 0.5f, iconColor)
+
+        // Middle Flip Handle [⇄] (positioned towards lower-left)
+        val flipPos = Offset(cx - side * 0.20f, cy + h * 0.08f)
+        drawButtonCircle(flipPos, btnR, borderColor, isDark)
+        drawFlipIcon(flipPos, btnR * 0.55f, iconColor)
 
         // Floating Rotate [⟳] Button above top apex outside the figure
         val rotPos = Offset(vTop.x, vTop.y - 28f)
@@ -1879,6 +2099,24 @@ private fun DrawScope.drawScaleIcon(center: Offset, size: Float, iconColor: Colo
     drawLine(iconColor, p1, b2, strokeWidth = 2.2f)
 }
 
+private fun DrawScope.drawFlipIcon(center: Offset, size: Float, iconColor: Color = Color(0xFF0F172A)) {
+    val h = size * 0.40f
+    val w = size * 0.70f
+    val arrowLen = 4.5f
+
+    // Top arrow pointing left (<-)
+    val topY = center.y - h
+    drawLine(iconColor, Offset(center.x - w, topY), Offset(center.x + w, topY), strokeWidth = 2f, cap = StrokeCap.Round)
+    drawLine(iconColor, Offset(center.x - w, topY), Offset(center.x - w + arrowLen, topY - arrowLen), strokeWidth = 2f, cap = StrokeCap.Round)
+    drawLine(iconColor, Offset(center.x - w, topY), Offset(center.x - w + arrowLen, topY + arrowLen), strokeWidth = 2f, cap = StrokeCap.Round)
+
+    // Bottom arrow pointing right (->)
+    val botY = center.y + h
+    drawLine(iconColor, Offset(center.x - w, botY), Offset(center.x + w, botY), strokeWidth = 2f, cap = StrokeCap.Round)
+    drawLine(iconColor, Offset(center.x + w, botY), Offset(center.x + w - arrowLen, botY - arrowLen), strokeWidth = 2f, cap = StrokeCap.Round)
+    drawLine(iconColor, Offset(center.x + w, botY), Offset(center.x + w - arrowLen, botY + arrowLen), strokeWidth = 2f, cap = StrokeCap.Round)
+}
+
 private fun DrawScope.drawSpreadIcon(center: Offset, size: Float, iconColor: Color = Color(0xFF0F172A)) {
     val d = size * 0.65f
     val leftStart = center - Offset(d, 0f)
@@ -1917,6 +2155,36 @@ private fun DrawScope.drawLabel(
         at.y,
         paint
     )
+}
+
+private fun DrawScope.drawCenteredRotatedLabel(
+    text: String,
+    at: Offset,
+    rotationDeg: Float,
+    color: Int,
+    textSize: Float,
+    isBold: Boolean = true
+) {
+    val displayScale = 1.45f
+    val paint = Paint().apply {
+        this.color = color
+        this.textSize = textSize * displayScale
+        this.isAntiAlias = true
+        this.isFakeBoldText = isBold
+        this.typeface = if (isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        this.textAlign = Paint.Align.CENTER
+    }
+    val fontMetrics = paint.fontMetrics
+    val yCenterOffset = -(fontMetrics.ascent + fontMetrics.descent) / 2f
+    drawContext.canvas.nativeCanvas.save()
+    drawContext.canvas.nativeCanvas.rotate(rotationDeg, at.x, at.y)
+    drawContext.canvas.nativeCanvas.drawText(
+        text,
+        at.x,
+        at.y + yCenterOffset,
+        paint
+    )
+    drawContext.canvas.nativeCanvas.restore()
 }
 
 fun DrawScope.drawMathReadout(text: String, at: Offset) {

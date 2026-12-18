@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "labs": [
+    {
+      "id": "pendulum",
+      "title": "Simple Pendulum",
+      "subject": "Physics",
+      "description": "Vary string length, bob mass, release angle, and gravity to observe real-time harmonic motion and period.",
+      "thumbnailKey": "pendulum",
+      "assetPath": "labs/pendulum/index.html",
+      "estimatedLoadMs": 320,
+      "learningObjectives": [
+        "Verify that oscillation period T increases proportionally with √L.",
+        "Confirm that period T does not depend on the mass of the bob.",
+        "Compare pendulum oscillation on Earth, Moon, Mars, and Jupiter."
+      ],
+      "steps": [
+        "Set Length L = 1.00 m and Mass m = 1.0 kg at 20° release angle.",
+        "Wait for two full swings so the optical timer settles on the measured period.",
+        "Tap Record Observation to log Length, Mass, Gravity, and Period T.",
+        "Keep Length = 1.00 m and change Mass to 3.0 kg, then record again to test mass independence.",
+        "Increase Length to 2.00 m and compare the new Period against T = 2π√(L/g)."
+      ],
+      "observationColumns": [
+        { "key": "length", "label": "Length L", "unit": "m" },
+        { "key": "mass", "label": "Mass m", "unit": "kg" },
+        { "key": "angle", "label": "Angle θ₀", "unit": "°" },
+        { "key": "gravity", "label": "Gravity g", "unit": "m/s²" },
+        { "key": "period", "label": "Period T", "unit": "s" }
+      ],
+      "variables": [
+        { "key": "length", "label": "Length L", "unit": "m", "min": 0.2, "max": 2.5, "step": 0.05, "defaultValue": "1.0" },
+        { "key": "mass", "label": "Mass m", "unit": "kg", "min": 0.2, "max": 5.0, "step": 0.2, "defaultValue": "1.0" },
+        { "key": "angle", "label": "Release Angle", "unit": "°", "min": 5, "max": 45, "step": 1, "defaultValue": "20" },
+        { "key": "gravity", "label": "Gravity g", "unit": "m/s²", "min": 1.6, "max": 25.0, "step": 0.1, "defaultValue": "9.81" }
+      ],
+      "presets": [
+        { "id": "earth_1m", "label": "Earth 1.0 m", "description": "Standard 1 m pendulum (~2.01 s)", "values": { "length": 1.0, "mass": 1.0, "angle": 20, "gravity": 9.81 } },
+        { "id": "heavy_bob", "label": "Heavy Bob (3 kg)", "description": "Test mass independence at 1.0 m", "values": { "length": 1.0, "mass": 3.0, "angle": 20, "gravity": 9.81 } },
+        { "id": "moon", "label": "Lunar Gravity", "description": "g = 1.62 m/s² slow swing", "values": { "length": 1.0, "mass": 1.0, "angle": 20, "gravity": 1.62 } }
+      ]
+    },
+    {
+      "id": "titration",
+      "title": "Acid-Base Titration",
+      "subject": "Chemistry",
+      "description": "Add NaOH titrant into HCl flask, observe indicator color transitions, and inspect the live pH titration curve.",
+      "thumbnailKey": "titration",
+      "assetPath": "labs/titration/index.html",
+      "estimatedLoadMs": 360,
+      "learningObjectives": [
+        "Locate the equivalence point where moles of added base equal initial moles of acid.",
+        "Observe the steep S-curve pH jump around neutralization (pH 7.0).",
+        "Compare indicator transition ranges: Phenolphthalein, Methyl Orange, and Bromothymol Blue."
+      ],
+      "steps": [
+        "Select Phenolphthalein indicator for 25.0 mL of 0.10 M HCl.",
+        "Add NaOH in 5.0 mL steps initially and record pH readings.",
+        "Slow down near 22–24 mL using +0.1 mL Drop increments.",
+        "Watch for the persistent pale pink endpoint at 25.0 mL and record your observation."
+      ],
+      "observationColumns": [
+        { "key": "acidConc", "label": "HCl", "unit": "M" },
+        { "key": "baseConc", "label": "NaOH", "unit": "M" },
+        { "key": "volumeAdded", "label": "Vol Added", "unit": "mL" },
+        { "key": "pH", "label": "pH", "unit": "" },
+        { "key": "indicator", "label": "Indicator", "unit": "" },
+        { "key": "state", "label": "Endpoint", "unit": "" }
+      ],
+      "variables": [
+        { "key": "acidConc", "label": "HCl Concentration", "unit": "M", "min": 0.05, "max": 0.30, "step": 0.01, "defaultValue": "0.10" },
+        { "key": "baseConc", "label": "NaOH Concentration", "unit": "M", "min": 0.05, "max": 0.30, "step": 0.01, "defaultValue": "0.10" },
+        { "key": "volumeAdded", "label": "NaOH Added", "unit": "mL", "min": 0.0, "max": 50.0, "step": 0.1, "defaultValue": "0.0" },
+        { "key": "indicator", "label": "Indicator", "options": ["Phenolphthalein", "Methyl Orange", "Bromothymol Blue"], "defaultValue": "Phenolphthalein" }
+      ],
+      "presets": [
+        { "id": "initial", "label": "Initial Acid", "description": "0.0 mL added, pH 1.00", "values": { "acidConc": 0.10, "baseConc": 0.10, "volumeAdded": 0.0, "indicator": "Phenolphthalein" } },
+        { "id": "near_eq", "label": "Near Equivalence", "description": "24.8 mL added, sharp transition", "values": { "acidConc": 0.10, "baseConc": 0.10, "volumeAdded": 24.8, "indicator": "Phenolphthalein" } },
+        { "id": "endpoint", "label": "Equivalence (25 mL)", "description": "Neutral pH 7.00", "values": { "acidConc": 0.10, "baseConc": 0.10, "volumeAdded": 25.0, "indicator": "Bromothymol Blue" } }
+      ]
+    },
+    {
+      "id": "onion_cell",
+      "title": "Onion Epidermal Cell",
+      "subject": "Biology",
+      "description": "Examine plant cell walls, vacuoles, cytoplasm, and stained nuclei using an interactive virtual microscope.",
+      "thumbnailKey": "onion_cell",
+      "assetPath": "labs/onion-cell/index.html",
+      "estimatedLoadMs": 380,
+      "learningObjectives": [
+        "Identify rectangular plant cell walls, large central vacuoles, cytoplasm, and nuclei.",
+        "Compare visibility of organelles between unstained and stained preparations.",
+        "Calibrate focus across 40×, 100×, and 400× objective lenses."
+      ],
+      "steps": [
+        "Start at 40× with Unstained slide and adjust Focus until cell boundaries sharpen.",
+        "Apply Iodine or Methylene Blue stain to reveal the nucleus and nucleolus.",
+        "Switch to 100× then 400× magnification and re-adjust Fine Focus.",
+        "Drag the stage to inspect neighboring cells and record observations."
+      ],
+      "observationColumns": [
+        { "key": "magnification", "label": "Magnification", "unit": "" },
+        { "key": "stain", "label": "Stain", "unit": "" },
+        { "key": "focus", "label": "Focus", "unit": "%" },
+        { "key": "clarity", "label": "Clarity", "unit": "" },
+        { "key": "visibleStructures", "label": "Visible Structures", "unit": "" }
+      ],
+      "variables": [
+        { "key": "magnification", "label": "Magnification", "options": ["40x", "100x", "400x"], "defaultValue": "100x" },
+        { "key": "stain", "label": "Stain", "options": ["Unstained", "Iodine", "Methylene Blue", "Safranin"], "defaultValue": "Unstained" },
+        { "key": "focus", "label": "Focus", "unit": "%", "min": 0, "max": 100, "step": 1, "defaultValue": "55" },
+        { "key": "brightness", "label": "Illumination", "unit": "%", "min": 25, "max": 100, "step": 5, "defaultValue": "80" }
+      ],
+      "presets": [
+        { "id": "unstained_40", "label": "40× Unstained", "description": "Low-power survey of cell wall grid", "values": { "magnification": "40x", "stain": "Unstained", "focus": 52, "brightness": 85 } },
+        { "id": "iodine_100", "label": "100× Iodine", "description": "Golden-amber nucleus contrast", "values": { "magnification": "100x", "stain": "Iodine", "focus": 64, "brightness": 80 } },
+        { "id": "blue_400", "label": "400× Methylene Blue", "description": "High-detail stained nucleus", "values": { "magnification": "400x", "stain": "Methylene Blue", "focus": 78, "brightness": 85 } }
+      ]
+    },
+    {
+      "id": "logic_gates",
+      "title": "Digital Logic Gates",
+      "subject": "Computer Science",
+      "description": "Switch logic gates, toggle binary inputs A and B, and verify live circuit output and truth tables.",
+      "thumbnailKey": "logic_gates",
+      "assetPath": "labs/logic-gates/index.html",
+      "estimatedLoadMs": 220,
+      "learningObjectives": [
+        "Understand signal flow through AND, OR, NOT, NAND, NOR, XOR, and XNOR gates.",
+        "Verify all four binary input combinations against the Boolean expression.",
+        "Recognize universal gates (NAND, NOR) and exclusive logic (XOR)."
+      ],
+      "steps": [
+        "Select a logic gate from the top selector bar.",
+        "Toggle inputs A and B between 0 (LOW) and 1 (HIGH).",
+        "Observe live wire signal colors, LED state, and highlighted truth table row.",
+        "Record each combination into the observation table to document the truth table."
+      ],
+      "observationColumns": [
+        { "key": "gate", "label": "Gate", "unit": "" },
+        { "key": "inputA", "label": "Input A", "unit": "" },
+        { "key": "inputB", "label": "Input B", "unit": "" },
+        { "key": "outputY", "label": "Output Y", "unit": "" },
+        { "key": "expression", "label": "Boolean", "unit": "" }
+      ],
+      "variables": [
+        { "key": "gate", "label": "Gate Type", "options": ["AND", "OR", "NOT", "NAND", "NOR", "XOR", "XNOR"], "defaultValue": "AND" },
+        { "key": "inputA", "label": "Input A", "options": ["0", "1"], "defaultValue": "0" },
+        { "key": "inputB", "label": "Input B", "options": ["0", "1"], "defaultValue": "1" }
+      ],
+      "presets": [
+        { "id": "and_high", "label": "AND (1, 1)", "description": "Both inputs HIGH -> Output 1", "values": { "gate": "AND", "inputA": 1, "inputB": 1 } },
+        { "id": "xor_diff", "label": "XOR (1, 0)", "description": "Different inputs -> Output 1", "values": { "gate": "XOR", "inputA": 1, "inputB": 0 } },
+        { "id": "nand_low", "label": "NAND (1, 1)", "description": "Inverted AND -> Output 0", "values": { "gate": "NAND", "inputA": 1, "inputB": 1 } }
+      ]
+    },
+    {
+      "id": "ohms_law",
+      "title": "Ohm's Law Circuit",
+      "subject": "Physics",
+      "description": "Adjust DC voltage and resistance to measure real-time current, power dissipation, and plot the V–I graph.",
+      "thumbnailKey": "ohms_law",
+      "assetPath": "labs/ohms-law/index.html",
+      "estimatedLoadMs": 260,
+      "learningObjectives": [
+        "Verify I = V / R across changing supply voltages and resistor loads.",
+        "Interpret the slope of the V–I graph as 1/R (conductance).",
+        "Calculate electrical power dissipation P = V × I."
+      ],
+      "steps": [
+        "Keep Resistance R = 100 Ω and adjust Voltage V from 2 V to 12 V.",
+        "Tap Record Observation at multiple voltages to build points on the V–I graph.",
+        "Fix Voltage at 12 V and vary Resistance from 50 Ω to 500 Ω.",
+        "Observe electron drift speed and compare calculated current against I = V/R."
+      ],
+      "observationColumns": [
+        { "key": "voltage", "label": "Voltage V", "unit": "V" },
+        { "key": "resistance", "label": "Resistance R", "unit": "Ω" },
+        { "key": "currentMa", "label": "Current I", "unit": "mA" },
+        { "key": "powerMw", "label": "Power P", "unit": "mW" }
+      ],
+      "variables": [
+        { "key": "voltage", "label": "Voltage V", "unit": "V", "min": 0, "max": 24, "step": 0.5, "defaultValue": "6.0" },
+        { "key": "resistance", "label": "Resistance R", "unit": "Ω", "min": 10, "max": 1000, "step": 10, "defaultValue": "100" }
+      ],
+      "presets": [
+        { "id": "baseline", "label": "6 V / 100 Ω", "description": "60 mA baseline load", "values": { "voltage": 6.0, "resistance": 100 } },
+        { "id": "double_v", "label": "12 V / 100 Ω", "description": "Double voltage -> 120 mA", "values": { "voltage": 12.0, "resistance": 100 } },
+        { "id": "high_r", "label": "12 V / 470 Ω", "description": "Higher load -> 25.5 mA", "values": { "voltage": 12.0, "resistance": 470 } }
+      ]
+    }
+  ]
+}

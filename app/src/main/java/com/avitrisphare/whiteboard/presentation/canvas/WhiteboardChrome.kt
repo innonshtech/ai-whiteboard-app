@@ -1,19 +1,25 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiTeacherEntryPoint
 
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -61,6 +67,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Curtains
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -71,16 +80,20 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -123,14 +136,19 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Refresh
@@ -145,9 +163,11 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
@@ -190,8 +210,8 @@ import com.avitrisphare.whiteboard.domain.model.StrokeType
 
 private val KNOWN_TOOLBAR_TOOLS = setOf(
     "select", "pen", "smart_write", "shape_rec", "flowchart", "stickers", "shapes", "eraser",
-    "laser", "geometry", "tools", "text", "image", "clear", "background",
-    "undo", "redo", "save"
+    "laser", "geometry", "models", "tools", "text", "image", "clear", "background",
+    "undo", "redo", "save", "curtain"
 )
 
 val LocalDarkTheme = androidx.compose.runtime.compositionLocalOf { false }
@@ -206,6 +226,7 @@ fun localizedToolLabel(tool: WhiteboardTool): String = when (tool) {
     WhiteboardTool.BRUSH -> stringResource(R.string.tool_brush)
     WhiteboardTool.ERASER -> stringResource(R.string.tool_eraser)
     WhiteboardTool.LASER -> stringResource(R.string.tool_laser)
+    WhiteboardTool.SNIP -> stringResource(R.string.tool_snip)
     WhiteboardTool.SHAPE -> stringResource(R.string.tool_shapes)
     WhiteboardTool.LASSO -> stringResource(R.string.util_lasso)
     else -> tool.label
@@ -213,11 +234,6 @@ fun localizedToolLabel(tool: WhiteboardTool): String = when (tool) {
 
 private val DockColor = Color(0x66FFFFFF) // Figma: #FFFFFF 40%
 private val DockLabel = Color(0xFF475569)
-// Brand gradient: 2E2466, F26A1B
-private val ButtonGradient = listOf(
-    Color(0xFFF26A1B), // 0%
-    Color(0xFF2E2466)  // 100%
-)
 
 // Plain solid white background (#FFFFFF) + orange border (#F26A1B)
 private val DockBackgroundColor = Color.White
@@ -324,6 +340,8 @@ fun AvitriSphareWhiteboardChrome(
     onWebEmbed: () -> Unit,
     onSearchImages: () -> Unit,
     onInsertVideo: () -> Unit,
+    onOpen3DLibrary: () -> Unit = {},
+    onOpenVirtualLabs: () -> Unit = {},
     onYouTube: () -> Unit,
     shadeFromTop: Boolean,
     onToggleShadeSide: () -> Unit,
@@ -332,12 +350,14 @@ fun AvitriSphareWhiteboardChrome(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onFit: () -> Unit,
+    worldViewportCenter: () -> Offset = { Offset.Zero },
     placedMathTools: List<PlacedMathTool> = emptyList(),
     pxPerCm: Float = 96f / 2.54f,
     onMathDrag: (MathToolKind, Offset) -> Unit,
     onMathDragEnd: (MathToolKind, Offset, Boolean) -> Unit,
     onMathAdjust: (MathToolKind, MathToolAdjust) -> Unit = { _, _ -> },
     onDockBounds: (Rect) -> Unit,
+    onSideDockBounds: (Rect) -> Unit = {},
     onFrostedBounds: (List<Rect>) -> Unit = {},
     onOpenDocument: () -> Unit,
     demoMode: Boolean = false,
@@ -354,10 +374,20 @@ fun AvitriSphareWhiteboardChrome(
     onToggleTimer: () -> Unit = {},
     isStopwatchVisible: Boolean = false,
     onToggleStopwatch: () -> Unit = {},
+    onOpenFlashCards: () -> Unit = {},
+    onOpenSpinWheel: () -> Unit = {},
+    onOpenCrossword: () -> Unit = {},
+    onOpenWordSearch: () -> Unit = {},
+    onOpenQuizLeaderboard: () -> Unit = {},
     isCalculatorVisible: Boolean = false,
     onToggleCalculator: () -> Unit = {},
+    isTranslatorVisible: Boolean = false,
+    onToggleTranslator: () -> Unit = {},
+    onOpenQuickTranslate: (String, String) -> Unit = { _, _ -> },
     isPeriodicTableVisible: Boolean = false,
     onTogglePeriodicTable: () -> Unit = {},
+    isCurtainVisible: Boolean = false,
+    onToggleCurtain: () -> Unit = {},
     onPickCustomBackground: () -> Unit = {},
     onOpenStickerEmoji: () -> Unit = {},
     onSelectSticker: (String, String) -> Unit = { _, _ -> },
@@ -367,10 +397,24 @@ fun AvitriSphareWhiteboardChrome(
     val context = LocalContext.current
     var panel by remember { mutableStateOf<String?>(null) }
     var shapesWindowOffset by remember { mutableStateOf(Offset.Zero) }
+    var geometryWindowOffset by remember { mutableStateOf(Offset.Zero) }
     var selectionToolbarOffset by remember { mutableStateOf(Offset.Zero) }
     var pageMenuIndex by remember { mutableStateOf<Int?>(null) }
     var pageToDeleteIndex by remember { mutableStateOf<Int?>(null) }
     var selectionColorTarget by remember { mutableStateOf("border") }
+    var showBgColorWheel by remember { mutableStateOf(false) }
+    var showSelectionColorWheel by remember { mutableStateOf(false) }
+    var showStrokeColorWheel by remember { mutableStateOf(false) }
+    var showInkColorWheel by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.selectedStrokeIds) {
+        if (state.selectedStrokeIds.isEmpty()) showSelectionColorWheel = false
+    }
+    LaunchedEffect(panel) {
+        if (panel != "color") showStrokeColorWheel = false
+        if (panel != "background") showBgColorWheel = false
+        if (panel != "ink") showInkColorWheel = false
+    }
 
     val toolIconBounds = remember { mutableStateMapOf<String, Rect>() }
     var chromeRootBounds by remember { mutableStateOf<Rect?>(null) }
@@ -378,17 +422,48 @@ fun AvitriSphareWhiteboardChrome(
     var leftBarBounds by remember { mutableStateOf<Rect?>(null) }
     var centerBarBounds by remember { mutableStateOf<Rect?>(null) }
     var rightBarBounds by remember { mutableStateOf<Rect?>(null) }
+    var verticalDockBounds by remember { mutableStateOf<Rect?>(null) }
     var isNavbarVisible by rememberSaveable { mutableStateOf(true) }
     var isPagesListVisible by rememberSaveable { mutableStateOf(true) }
     var leftBarOffset by remember { mutableStateOf(Offset.Zero) }
     var centerBarOffset by remember { mutableStateOf(Offset.Zero) }
-    var rightBarOffset by remember { mutableStateOf(Offset.Zero) }
+    var verticalDockOffset by remember { mutableStateOf(Offset.Zero) }
     var draggedToolId by remember { mutableStateOf<String?>(null) }
     var draggedOffset by remember { mutableStateOf(Offset.Zero) }
+    val isLeftNavbar = state.navbarPosition == NavbarPosition.LEFT
 
-    androidx.compose.runtime.LaunchedEffect(topBarBounds, leftBarBounds, centerBarBounds, rightBarBounds, isNavbarVisible) {
+    androidx.compose.runtime.LaunchedEffect(state.navbarPosition) {
+        panel = null
+        leftBarOffset = Offset.Zero
+        centerBarOffset = Offset.Zero
+        verticalDockOffset = Offset.Zero
+        shapesWindowOffset = Offset.Zero
+        geometryWindowOffset = Offset.Zero
+        toolIconBounds.clear()
+        if (state.navbarPosition == NavbarPosition.LEFT) {
+            leftBarBounds = null
+            centerBarBounds = null
+        } else {
+            verticalDockBounds = null
+            onSideDockBounds(Rect.Zero)
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(
+        topBarBounds,
+        leftBarBounds,
+        centerBarBounds,
+        rightBarBounds,
+        verticalDockBounds,
+        isNavbarVisible,
+        isLeftNavbar
+    ) {
         val list = if (isNavbarVisible) {
-            listOfNotNull(topBarBounds, leftBarBounds, centerBarBounds, rightBarBounds)
+            if (isLeftNavbar) {
+                listOfNotNull(topBarBounds, verticalDockBounds, rightBarBounds)
+            } else {
+                listOfNotNull(topBarBounds, leftBarBounds, centerBarBounds, rightBarBounds)
+            }
         } else {
             listOfNotNull(topBarBounds)
         }
@@ -398,6 +473,7 @@ fun AvitriSphareWhiteboardChrome(
     androidx.compose.runtime.LaunchedEffect(isNavbarVisible) {
         if (!isNavbarVisible) {
             onDockBounds(Rect.Zero)
+            onSideDockBounds(Rect.Zero)
         }
     }
 
@@ -417,7 +493,15 @@ fun AvitriSphareWhiteboardChrome(
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .onGloballyPositioned { chromeRootBounds = it.boundsInRoot() }
     ) {
-        if (panel != null) {
+        var allowPanelDismiss by remember { mutableStateOf(false) }
+        LaunchedEffect(panel) {
+            allowPanelDismiss = false
+            if (panel != null) {
+                kotlinx.coroutines.delay(50)
+                allowPanelDismiss = true
+            }
+        }
+        if (panel != null && allowPanelDismiss) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -430,16 +514,16 @@ fun AvitriSphareWhiteboardChrome(
             )
         }
 
-        // Top Left Board Header: Back button + Title & Subtitle + Edit Button
+        // Top Board Header: Back button + Title & Subtitle + Edit Button
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = if (state.isDarkTheme) Color(0xF01E293B) else Color.White.copy(alpha = 0.95f),
             border = BorderStroke(1.dp, if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)),
             shadowElevation = 6.dp,
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(if (isLeftNavbar) Alignment.TopCenter else Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(top = 4.dp, start = 4.dp)
+                .padding(top = 4.dp, start = if (isLeftNavbar) 0.dp else 4.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -500,12 +584,16 @@ fun AvitriSphareWhiteboardChrome(
             }
         }
 
-
-
+        AiTeacherEntryPoint(
+            viewModel = viewModel,
+            isDark = state.isDarkTheme,
+            isNavbarVisible = isNavbarVisible,
+            worldViewportCenter = worldViewportCenter
+        )
 
         // Floating Selection Toolbar Layer (Anchored above dock, never pushes dock down!)
         AnimatedVisibility(
-            visible = state.selectedStrokeIds.isNotEmpty() && !selectionToolbarDismissed,
+            visible = state.selectedStrokeIds.isNotEmpty() && !selectionToolbarDismissed && state.currentTool != WhiteboardTool.SNIP,
             enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
             exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
             modifier = Modifier
@@ -518,6 +606,7 @@ fun AvitriSphareWhiteboardChrome(
             val isDiagram = remember(selectedStrokes) {
                 selectedStrokes.any { isMindMapNode(it) || it.strokeType == StrokeType.CONNECTOR }
             }
+            Box {
             if (!isDiagram) {
                 val hasImage = remember(selectedStrokes) {
                     selectedStrokes.any { it.strokeType == StrokeType.IMAGE }
@@ -603,6 +692,32 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
 
+                            val hasDimsOnSelection = remember(selectedStrokes) {
+                                selectedStrokes.any { it.showDimensions }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
+                                    .clickable { viewModel.toggleSelectedStrokesDimensions() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Straighten,
+                                    contentDescription = "Dimensions",
+                                    tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = "Dims",
+                                    color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -627,17 +742,28 @@ fun AvitriSphareWhiteboardChrome(
                             }
 
                             if (state.hasStrokeClipboard) {
-                                Text(
-                                    text = "Paste",
-                                    color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9))
                                         .clickable { onPasteClipboard() }
                                         .padding(horizontal = 8.dp, vertical = 5.dp)
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentPaste,
+                                        contentDescription = "Paste",
+                                        tint = if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Paste",
+                                        color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
 
                             Row(
@@ -854,73 +980,27 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
 
-                            // Color swatches (16.dp dots)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (hasFillableShape && selectionColorTarget == "fill") {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFFF1F5F9))
-                                            .border(
-                                                if (currentFillColor == 0) 2.dp else 1.dp,
-                                                if (currentFillColor == 0) BrandOrange else Color(0xFFCBD5E1),
-                                                CircleShape
-                                            )
-                                            .clickable { viewModel.setSelectionFillColor(0) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("⊘", color = Color(0xFF64748B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            // Color swatches: 4–5 common colors plus More Colors (+)
+                            ToolbarColorSwatches(
+                                selected = if (hasFillableShape && selectionColorTarget == "fill") currentFillColor else currentBorderColor,
+                                isDark = state.isDarkTheme,
+                                swatchSize = 16.dp,
+                                spacing = 4.dp,
+                                showCheck = false,
+                                showNone = hasFillableShape && selectionColorTarget == "fill",
+                                isPaletteOpen = showSelectionColorWheel,
+                                onTogglePalette = { showSelectionColorWheel = !showSelectionColorWheel },
+                                onPick = { color ->
+                                    if (hasFillableShape && selectionColorTarget == "fill") {
+                                        viewModel.setSelectionFillColor(color)
+                                    } else if (hasFillableShape) {
+                                        viewModel.setSelectionBorderColor(color)
+                                    } else {
+                                        viewModel.recolorSelected(color)
                                     }
-
-                                    val fillPalette = listOf(
-                                        0xFFFFFFFF.toInt(),
-                                        0xFF1B1F2A.toInt(),
-                                        0xFFFF6B6B.toInt(),
-                                        0xFF3ECF8E.toInt(),
-                                        0xFF4ECDC4.toInt(),
-                                        0xFFFFE66D.toInt(),
-                                        0xFF60A5FA.toInt(),
-                                        0xFFAA96DA.toInt()
-                                    )
-                                    fillPalette.forEach { color ->
-                                        val isSelected = currentFillColor == color
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(color))
-                                                .then(
-                                                    if (isSelected) Modifier.border(2.dp, BrandOrange, CircleShape)
-                                                    else Modifier.border(0.8.dp, Color(0x33000000), CircleShape)
-                                                )
-                                                .clickable { viewModel.setSelectionFillColor(color) }
-                                        )
-                                    }
-                                } else {
-                                    val borderPalette = PEN_COLORS.take(7)
-                                    borderPalette.forEach { color ->
-                                        val isSelected = (if (hasFillableShape) currentBorderColor else state.selectedColor) == color
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(color))
-                                                .then(
-                                                    if (isSelected) Modifier.border(2.dp, BrandOrange, CircleShape)
-                                                    else Modifier.border(0.8.dp, Color(0x33000000), CircleShape)
-                                                )
-                                                .clickable {
-                                                    if (hasFillableShape) viewModel.setSelectionBorderColor(color)
-                                                    else viewModel.recolorSelected(color)
-                                                }
-                                        )
-                                    }
-                                }
-                            }
+                                },
+                                onNone = { viewModel.setSelectionFillColor(0) }
+                            )
 
                             if (canEdit && editableStroke != null && state.editingTextId == null) {
                                 Text(
@@ -933,13 +1013,41 @@ fun AvitriSphareWhiteboardChrome(
                                         .background(BrandOrange)
                                         .clickable {
                                             if (editableStroke.strokeType == StrokeType.TEXT) {
-                                                viewModel.beginTextEdit()
+                                                viewModel.beginTextEdit(editableStroke.id)
                                             } else {
                                                 onEditNodeText(editableStroke.id, editableStroke.text)
                                             }
                                         }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
+                            }
+
+                            val translatableStroke = remember(selectedStrokes) {
+                                selectedStrokes.firstOrNull { it.text.isNotBlank() }
+                            }
+                            if (translatableStroke != null && state.editingTextId == null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF6366F1))
+                                        .clickable { onOpenQuickTranslate(translatableStroke.id, translatableStroke.text) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Language,
+                                        contentDescription = "Translate",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Translate",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
 
                             if (canConvert) {
@@ -953,6 +1061,32 @@ fun AvitriSphareWhiteboardChrome(
                                         .background(BrandOrange)
                                         .clickable(enabled = !state.smartWriteBusy) { viewModel.convertSelectionToText() }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            val hasDimsOnSelection = remember(selectedStrokes) {
+                                selectedStrokes.any { it.showDimensions }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
+                                    .clickable { viewModel.toggleSelectedStrokesDimensions() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Straighten,
+                                    contentDescription = "Dimensions",
+                                    tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = "Dims",
+                                    color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
 
@@ -980,17 +1114,28 @@ fun AvitriSphareWhiteboardChrome(
                             }
 
                             if (state.hasStrokeClipboard) {
-                                Text(
-                                    text = "Paste",
-                                    color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9))
                                         .clickable { onPasteClipboard() }
                                         .padding(horizontal = 8.dp, vertical = 5.dp)
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentPaste,
+                                        contentDescription = "Paste",
+                                        tint = if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Paste",
+                                        color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
 
                             Row(
@@ -1084,22 +1229,16 @@ fun AvitriSphareWhiteboardChrome(
                             )
                         }
 
-                        // Color swatches for border/node color
-                        val borderPalette = PEN_COLORS.take(7)
-                        borderPalette.forEach { color ->
-                            val isSelected = mindmapBorderColor == color
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(color))
-                                    .then(
-                                        if (isSelected) Modifier.border(2.dp, BrandOrange, CircleShape)
-                                        else Modifier.border(0.8.dp, Color(0x33000000), CircleShape)
-                                    )
-                                    .clickable { viewModel.recolorSelected(color) }
-                            )
-                        }
+                        ToolbarColorSwatches(
+                            selected = mindmapBorderColor,
+                            isDark = state.isDarkTheme,
+                            swatchSize = 16.dp,
+                            spacing = 4.dp,
+                            showCheck = false,
+                            isPaletteOpen = showSelectionColorWheel,
+                            onTogglePalette = { showSelectionColorWheel = !showSelectionColorWheel },
+                            onPick = { viewModel.recolorSelected(it) }
+                        )
 
                         // Edit text button for single mindmap node
                         if (mindmapNode != null && state.editingTextId == null) {
@@ -1138,6 +1277,32 @@ fun AvitriSphareWhiteboardChrome(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
+                        }
+
+                        // Paste button
+                        if (state.hasStrokeClipboard) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9))
+                                    .clickable { onPasteClipboard() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Paste",
+                                    tint = if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = "Paste",
+                                    color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
 
                         // Delete button
@@ -1182,7 +1347,88 @@ fun AvitriSphareWhiteboardChrome(
                     }
                 }
             }
+
+            if (showSelectionColorWheel) {
+                val fillable = selectedStrokes.any { isFillableShape(it.strokeType) }
+                val activeShape = selectedStrokes.firstOrNull { isFillableShape(it.strokeType) }
+                val pickerColor = if (fillable && selectionColorTarget == "fill") {
+                    activeShape?.fillColor ?: 0
+                } else {
+                    activeShape?.colorValue
+                        ?: selectedStrokes.firstOrNull()?.colorValue
+                        ?: state.selectedColor
+                }
+                ColorWheelDialog(
+                    initialColor = if (pickerColor == 0) 0xFF1B1F2A.toInt() else pickerColor,
+                    isDark = state.isDarkTheme,
+                    title = if (fillable && selectionColorTarget == "fill") {
+                        stringResource(R.string.shape_fill_color)
+                    } else {
+                        stringResource(R.string.custom_color)
+                    },
+                    onColorSelected = { color ->
+                        if (fillable && selectionColorTarget == "fill") {
+                            viewModel.setSelectionFillColor(color)
+                        } else {
+                            viewModel.recolorSelected(color)
+                        }
+                    },
+                    onDismiss = { showSelectionColorWheel = false }
+                )
+            }
+            }
         }
+
+        val shapeTools = setOf(
+            WhiteboardTool.RECTANGLE,
+            WhiteboardTool.CIRCLE,
+            WhiteboardTool.DIAMOND,
+            WhiteboardTool.LINE,
+            WhiteboardTool.ARROW,
+            WhiteboardTool.SHAPE,
+            WhiteboardTool.TRIANGLE,
+            WhiteboardTool.STAR,
+            WhiteboardTool.ELLIPSE,
+            WhiteboardTool.SQUARE,
+            WhiteboardTool.HEXAGON,
+            WhiteboardTool.ROUND_RECT,
+            WhiteboardTool.CUBE,
+            WhiteboardTool.CYLINDER,
+            WhiteboardTool.CONE,
+            WhiteboardTool.PYRAMID
+        )
+        val activeDockTool = when {
+            panel == "ink" -> ActiveDockTool.PEN
+            panel == "shapes" -> ActiveDockTool.SHAPES
+            panel == "flowchart" -> ActiveDockTool.FLOWCHART
+            panel == "stickers" -> ActiveDockTool.STICKERS
+            panel == "eraser" -> ActiveDockTool.ERASER
+            panel == "geometry" -> ActiveDockTool.GEOMETRY
+            panel == "utilities" || panel == "background" -> ActiveDockTool.TOOLS
+            state.currentTool in WRITING_TOOLS || state.currentTool == WhiteboardTool.LASSO -> ActiveDockTool.PEN
+            state.currentTool == WhiteboardTool.RULER ||
+                state.currentTool == WhiteboardTool.COMPASS ||
+                state.currentTool == WhiteboardTool.PROTRACTOR ||
+                state.currentTool == WhiteboardTool.SET_SQUARE ||
+                state.currentTool == WhiteboardTool.FRAME ||
+                (state.currentTool == WhiteboardTool.TRIANGLE &&
+                    placedMathTools.any { it.kind == MathToolKind.TRIANGLE }) -> ActiveDockTool.GEOMETRY
+            state.currentTool in shapeTools -> ActiveDockTool.SHAPES
+            state.currentTool == WhiteboardTool.ERASER -> ActiveDockTool.ERASER
+            state.currentTool == WhiteboardTool.LASER -> ActiveDockTool.LASER
+            state.currentTool == WhiteboardTool.SNIP ||
+                state.currentTool == WhiteboardTool.TEXT ||
+                state.currentTool == WhiteboardTool.SPOTLIGHT ||
+                state.currentTool == WhiteboardTool.SHADE ||
+                state.currentTool == WhiteboardTool.MAGNIFIER -> ActiveDockTool.TOOLS
+            else -> ActiveDockTool.SELECT
+        }
+        val visibleTools = remember(state.toolbarToolOrder, state.hiddenToolbarTools) {
+            state.toolbarToolOrder.filter { it !in state.hiddenToolbarTools && it in KNOWN_TOOLBAR_TOOLS }
+        }
+        val density = LocalDensity.current
+        val currentVisibleTools by rememberUpdatedState(visibleTools)
+        val currentToolOrder by rememberUpdatedState(state.toolbarToolOrder)
 
         AnimatedVisibility(
             visible = isNavbarVisible,
@@ -1199,96 +1445,22 @@ fun AvitriSphareWhiteboardChrome(
             Spacer(Modifier.height(8.dp))
 
             AnimatedVisibility(
-                visible = isPagesListVisible,
-                enter = fadeIn(tween(250)) + slideInHorizontally(tween(300)) { -it } + expandHorizontally(tween(300), expandFrom = Alignment.Start),
-                exit = fadeOut(tween(250)) + slideOutHorizontally(tween(300)) { -it } + shrinkHorizontally(tween(300), shrinkTowards = Alignment.Start),
-                modifier = Modifier.align(Alignment.Start)
+                visible = isPagesListVisible && !isLeftNavbar,
+                enter = fadeIn(tween(250)) + slideInVertically(tween(300)) { it } + expandVertically(tween(300)),
+                exit = fadeOut(tween(250)) + slideOutVertically(tween(300)) { it } + shrinkVertically(tween(300)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp)
             ) {
-                Row(
+                PagesThumbnailStrip(
+                    state = state,
+                    viewModel = viewModel,
+                    onPageMenuIndex = { pageMenuIndex = it },
+                    onHidePagesList = { isPagesListVisible = false },
                     modifier = Modifier
-                        .wrapContentWidth(Alignment.Start)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    val count = state.pageCount.coerceAtLeast(1)
-                    val documentOpen = state.document != null
-                    val firstThumb = if (documentOpen) (state.pageIndex - 2).coerceAtLeast(0) else 0
-                    val lastThumb = if (documentOpen) (state.pageIndex + 3).coerceAtMost(count - 1) else count - 1
-                    for (index in firstThumb..lastThumb) {
-                        val strokes = if (index == state.pageIndex) {
-                            state.strokes
-                        } else {
-                            state.pagePreviews.getOrElse(index) { emptyList() }
-                        }
-                        val pageBgKey = state.pageBackgroundKeys.getOrElse(index) {
-                            if (state.isDarkCanvas) CanvasBackground.DARK.key else CanvasBackground.DOTTED.key
-                        }
-                        val isPageDark = CanvasBackground.fromKey(pageBgKey) == CanvasBackground.DARK
-                        PageThumbnail(
-                            index = index,
-                            title = state.pageTitles.getOrElse(index) { "Page ${index + 1}" },
-                            strokes = strokes,
-                            selected = index == state.pageIndex,
-                            dark = isPageDark,
-                            onClick = { viewModel.selectPage(index) },
-                            onOptionsClick = { pageMenuIndex = index },
-                            onLongClick = { pageMenuIndex = index }
-                        )
-                    }
-                    if (state.document == null && state.pageCount < 50) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { viewModel.addPage() }
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(width = 76.dp, height = 48.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (state.isDarkTheme) Color(0xFF262626) else Color(0xFFF1F5F9),
-                                border = BorderStroke(1.dp, if (state.isDarkTheme) Color(0xFF404040) else Color(0xFFCBD5E1)),
-                                shadowElevation = 0.dp
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.Add,
-                                        contentDescription = "Add page",
-                                        tint = Color(0xFF2563EB),
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "",
-                                fontSize = 10.sp
-                            )
-                        }
-                    }
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 44.dp, height = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Brush.horizontalGradient(ButtonGradient))
-                                .clickable { isPagesListVisible = false },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.ChevronLeft,
-                                contentDescription = "Hide pages list",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Text(
-                            text = "",
-                            fontSize = 10.sp
-                        )
-                    }
-                }
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
             }
 
             pageToDeleteIndex?.let { idx ->
@@ -1336,6 +1508,49 @@ fun AvitriSphareWhiteboardChrome(
                 )
             }
 
+            if (isLeftNavbar) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 84.dp, end = 8.dp)
+                ) {
+                    val maxPagesStripWidth = maxWidth
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .wrapContentWidth()
+                            .onGloballyPositioned {
+                                val next = it.boundsInRoot().snapped()
+                                onDockBounds(next)
+                            }
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isPagesListVisible,
+                            enter = fadeIn(tween(250)) + expandHorizontally(tween(300)),
+                            exit = fadeOut(tween(250)) + shrinkHorizontally(tween(300))
+                        ) {
+                            PagesThumbnailStrip(
+                                state = state,
+                                viewModel = viewModel,
+                                onPageMenuIndex = { pageMenuIndex = it },
+                                onHidePagesList = { isPagesListVisible = false },
+                                modifier = Modifier.widthIn(max = maxPagesStripWidth)
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !isPagesListVisible,
+                            enter = fadeIn(tween(250)) + expandHorizontally(tween(300)),
+                            exit = fadeOut(tween(250)) + shrinkHorizontally(tween(300))
+                        ) {
+                            PagesRestoreButton(
+                                modifier = Modifier.padding(bottom = 4.dp),
+                                onClick = { isPagesListVisible = true }
+                            )
+                        }
+                    }
+                }
+            } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1343,550 +1558,16 @@ fun AvitriSphareWhiteboardChrome(
                         val next = it.boundsInRoot().snapped()
                         onDockBounds(next)
                     },
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                // 1) Left Bar: Main Menu, Exit
-                DockBar(
-                    modifier = Modifier
-                        .offset { IntOffset(leftBarOffset.x.roundToInt(), leftBarOffset.y.roundToInt()) }
-                        .onGloballyPositioned {
-                            leftBarBounds = it.boundsInRoot().keptIfSame(leftBarBounds)
-                        },
-                    isDark = state.isDarkTheme
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 2.dp)
-                            .size(width = 16.dp, height = 36.dp)
-                            .pointerInput(Unit) {
-                                detectDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    leftBarOffset = Offset(
-                                        (leftBarOffset.x + dragAmount.x).coerceIn(-1200f, 1200f),
-                                        (leftBarOffset.y + dragAmount.y).coerceIn(-1600f, 100f)
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DragHandle,
-                            contentDescription = "Drag Left Bar",
-                            tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-
-                    if (leftBarOffset != Offset.Zero) {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(BrandOrange)
-                                .clickable {
-                                    leftBarOffset = Offset.Zero
-                                    Toast.makeText(context, "Left bar reset", Toast.LENGTH_SHORT).show()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Reset position",
-                                tint = Color.White,
-                                modifier = Modifier.size(10.dp)
-                            )
-                        }
-                    }
-
-                    DockItem(
-                        icon = Icons.Default.Menu,
-                        label = stringResource(R.string.tool_main_menu),
-                        tint = BrandOrange
-                    ) { panel = null; onOpenMenu() }
-                }
-
-                // 2) Center Bar: Main Tools
-                DockBar(
-                    modifier = Modifier
-                        .offset { IntOffset(centerBarOffset.x.roundToInt(), centerBarOffset.y.roundToInt()) }
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 8.dp)
-                        .onGloballyPositioned {
-                            centerBarBounds = it.boundsInRoot().keptIfSame(centerBarBounds)
-                        },
-                    isDark = state.isDarkTheme
-                ) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val shapeTools = setOf(
-                            WhiteboardTool.RECTANGLE,
-                            WhiteboardTool.CIRCLE,
-                            WhiteboardTool.DIAMOND,
-                            WhiteboardTool.LINE,
-                            WhiteboardTool.ARROW,
-                            WhiteboardTool.SHAPE,
-                            WhiteboardTool.TRIANGLE,
-                            WhiteboardTool.STAR,
-                            WhiteboardTool.ELLIPSE,
-                            WhiteboardTool.SQUARE,
-                            WhiteboardTool.HEXAGON,
-                            WhiteboardTool.ROUND_RECT,
-                            WhiteboardTool.CUBE,
-                            WhiteboardTool.CYLINDER,
-                            WhiteboardTool.CONE,
-                            WhiteboardTool.PYRAMID
-                        )
-                        val activeDockTool = when {
-                            panel == "ink" -> ActiveDockTool.PEN
-                            panel == "shapes" -> ActiveDockTool.SHAPES
-                            panel == "flowchart" -> ActiveDockTool.FLOWCHART
-                            panel == "stickers" -> ActiveDockTool.STICKERS
-                            panel == "eraser" -> ActiveDockTool.ERASER
-                            panel == "geometry" -> ActiveDockTool.GEOMETRY
-                            panel == "utilities" || panel == "background" -> ActiveDockTool.TOOLS
-                            state.currentTool in WRITING_TOOLS || state.currentTool == WhiteboardTool.LASSO -> ActiveDockTool.PEN
-                            state.currentTool == WhiteboardTool.RULER ||
-                                state.currentTool == WhiteboardTool.COMPASS ||
-                                state.currentTool == WhiteboardTool.PROTRACTOR ||
-                                state.currentTool == WhiteboardTool.SET_SQUARE ||
-                                state.currentTool == WhiteboardTool.FRAME ||
-                                (state.currentTool == WhiteboardTool.TRIANGLE &&
-                                    placedMathTools.any { it.kind == MathToolKind.TRIANGLE }) -> ActiveDockTool.GEOMETRY
-                            state.currentTool in shapeTools -> ActiveDockTool.SHAPES
-                            state.currentTool == WhiteboardTool.ERASER -> ActiveDockTool.ERASER
-                            state.currentTool == WhiteboardTool.LASER -> ActiveDockTool.LASER
-                            state.currentTool == WhiteboardTool.TEXT ||
-                                state.currentTool == WhiteboardTool.SPOTLIGHT ||
-                                state.currentTool == WhiteboardTool.SHADE ||
-                                state.currentTool == WhiteboardTool.MAGNIFIER -> ActiveDockTool.TOOLS
-                            else -> ActiveDockTool.SELECT
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 2.dp)
-                                .size(width = 16.dp, height = 36.dp)
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        centerBarOffset = Offset(
-                                            (centerBarOffset.x + dragAmount.x).coerceIn(-1200f, 1200f),
-                                            (centerBarOffset.y + dragAmount.y).coerceIn(-1600f, 100f)
-                                        )
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DragHandle,
-                                contentDescription = "Drag Center Bar",
-                                tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        if (centerBarOffset != Offset.Zero) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(BrandOrange)
-                                    .clickable {
-                                        centerBarOffset = Offset.Zero
-                                        Toast.makeText(context, "Tools bar reset", Toast.LENGTH_SHORT).show()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Reset position",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                            }
-                        }
-
-                        val visibleTools = remember(state.toolbarToolOrder, state.hiddenToolbarTools) {
-                            state.toolbarToolOrder.filter { it !in state.hiddenToolbarTools && it in KNOWN_TOOLBAR_TOOLS }
-                        }
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val defaultItemWidthPx = with(density) { 42.dp.toPx() }
-                        val swipeUpThresholdPx = with(density) { 36.dp.toPx() }
-                        val toolItemWidths = remember { mutableStateMapOf<String, Float>() }
-
-                        val currentVisibleTools by rememberUpdatedState(visibleTools)
-                        val currentToolOrder by rememberUpdatedState(state.toolbarToolOrder)
-
-                        visibleTools.forEach { toolId ->
-                            key(toolId) {
-                                val isDraggingThis = draggedToolId == toolId
-                                val isAboveNavbar = isDraggingThis && draggedOffset.y < -swipeUpThresholdPx
-                                val itemOffset = if (isDraggingThis) draggedOffset else Offset.Zero
-
-                                Box(
-                                    modifier = Modifier
-                                        .zIndex(if (isDraggingThis) 100f else 1f)
-                                        .offset { IntOffset(itemOffset.x.roundToInt(), itemOffset.y.roundToInt()) }
-                                        .graphicsLayer {
-                                            if (isDraggingThis) {
-                                                scaleX = 1.08f
-                                                scaleY = 1.08f
-                                                shadowElevation = 8f
-                                                alpha = 0.92f
-                                            }
-                                        }
-                                        .onSizeChanged { size ->
-                                            if (size.width > 0) {
-                                                toolItemWidths[toolId] = size.width.toFloat()
-                                            }
-                                        }
-                                        .pointerInput(toolId) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    draggedToolId = toolId
-                                                    draggedOffset = Offset.Zero
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    draggedOffset += dragAmount
-                                                    val tools = currentVisibleTools
-                                                    val currentIdx = tools.indexOf(toolId)
-                                                    val draggingAbove = draggedOffset.y < -swipeUpThresholdPx
-                                                    if (!draggingAbove && currentIdx != -1) {
-                                                        // Dragging right: swap when dragged offset exceeds half neighbor width
-                                                        if (draggedOffset.x > 0 && currentIdx < tools.size - 1) {
-                                                            val nextToolId = tools[currentIdx + 1]
-                                                            val nextWidth = toolItemWidths[nextToolId] ?: defaultItemWidthPx
-                                                            if (draggedOffset.x > nextWidth * 0.5f) {
-                                                                val order = currentToolOrder
-                                                                val orderFrom = order.indexOf(toolId)
-                                                                val orderTo = order.indexOf(nextToolId)
-                                                                if (orderFrom != -1 && orderTo != -1) {
-                                                                    viewModel.moveToolbarTool(orderFrom, orderTo)
-                                                                    draggedOffset = Offset(draggedOffset.x - nextWidth, draggedOffset.y)
-                                                                }
-                                                            }
-                                                        }
-                                                        // Dragging left: swap when dragged offset exceeds half neighbor width
-                                                        else if (draggedOffset.x < 0 && currentIdx > 0) {
-                                                            val prevToolId = tools[currentIdx - 1]
-                                                            val prevWidth = toolItemWidths[prevToolId] ?: defaultItemWidthPx
-                                                            if (draggedOffset.x < -prevWidth * 0.5f) {
-                                                                val order = currentToolOrder
-                                                                val orderFrom = order.indexOf(toolId)
-                                                                val orderTo = order.indexOf(prevToolId)
-                                                                if (orderFrom != -1 && orderTo != -1) {
-                                                                    viewModel.moveToolbarTool(orderFrom, orderTo)
-                                                                    draggedOffset = Offset(draggedOffset.x + prevWidth, draggedOffset.y)
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = {
-                                                    if (draggedOffset.y < -swipeUpThresholdPx) {
-                                                        viewModel.hideToolbarTool(toolId)
-                                                        val toolName = getToolName(context, toolId)
-                                                        Toast.makeText(context, context.getString(R.string.toast_moved_to_more, toolName), Toast.LENGTH_SHORT).show()
-                                                    }
-                                                    draggedToolId = null
-                                                    draggedOffset = Offset.Zero
-                                                },
-                                                onDragCancel = {
-                                                    draggedToolId = null
-                                                    draggedOffset = Offset.Zero
-                                                }
-                                            )
-                                        }
-                                ) {
-                                    if (isAboveNavbar) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = Color(0xFFEF4444),
-                                            shadowElevation = 6.dp,
-                                            modifier = Modifier
-                                                .align(Alignment.TopCenter)
-                                                .offset(y = (-28).dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.ArrowUpward,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                                Spacer(Modifier.width(2.dp))
-                                                Text(
-                                                    text = stringResource(R.string.release_to_move_more),
-                                                    color = Color.White,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                when (toolId) {
-                                    "select" -> {
-                                        DockItem(
-                                            icon = Icons.Default.NearMe,
-                                            label = stringResource(R.string.tool_select),
-                                            active = activeDockTool == ActiveDockTool.SELECT,
-                                            tint = BrandOrange,
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["select"] = it.boundsInRoot() }
-                                        ) {
-                                            panel = null
-                                            viewModel.setTool(WhiteboardTool.SELECT)
-                                        }
-                                    }
-                                    "pen" -> {
-                                        val activePenTool = if (state.useSecondaryPenColor) state.secondaryInkTool else state.inkTool
-                                        PenSplitDockItem(
-                                            icon = writingToolIcon(activePenTool),
-                                            label = localizedToolLabel(activePenTool),
-                                            active = activeDockTool == ActiveDockTool.PEN,
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["ink"] = it.boundsInRoot() },
-                                            onPenClick = {
-                                                if (activeDockTool == ActiveDockTool.PEN) {
-                                                    val nextSlot = if (state.useSecondaryPenColor) 1 else 2
-                                                    viewModel.setActivePenSlot(nextSlot)
-                                                    val label = if (nextSlot == 1) "Slot A" else "Slot B"
-                                                    Toast.makeText(context, "$label active", Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    if (state.useSecondaryPenColor) {
-                                                        viewModel.setSecondaryInkTool(state.secondaryInkTool)
-                                                    } else {
-                                                        viewModel.setTool(state.inkTool)
-                                                    }
-                                                }
-                                                panel = null
-                                            },
-                                            onDropdownClick = {
-                                                toggle("ink")
-                                            }
-                                        )
-                                    }
-                                    "smart_write" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Draw,
-                                            label = "Smart Write",
-                                            active = state.smartWriteEnabled,
-                                            tint = BrandOrange,
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["smart_write"] = it.boundsInRoot() }
-                                        ) {
-                                            viewModel.setSmartWriteEnabled(!state.smartWriteEnabled)
-                                            val msg = if (!state.smartWriteEnabled) "Smart Write enabled" else "Smart Write disabled"
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    "shape_rec" -> {
-                                        DockItem(
-                                            icon = Icons.Default.AutoFixHigh,
-                                            label = "Shape Rec",
-                                            active = state.isDrawToShapeEnabled,
-                                            tint = BrandOrange,
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["shape_rec"] = it.boundsInRoot() }
-                                        ) {
-                                            viewModel.toggleDrawToShape()
-                                            val msg = if (!state.isDrawToShapeEnabled) "Shape Recognition enabled" else "Shape Recognition disabled"
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-
-                                    "flowchart" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Hub,
-                                            label = "Mind Map",
-                                            active = false,
-                                            tint = BrandOrange,
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["flowchart"] = it.boundsInRoot() }
-                                        ) {
-                                            panel = null
-                                            onOpenMindmapTemplates()
-                                        }
-                                    }
-                                    "stickers" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Star,
-                                            label = stringResource(R.string.tool_stickers),
-                                            active = activeDockTool == ActiveDockTool.STICKERS,
-                                            tint = Color(0xFFF59E0B),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["stickers"] = it.boundsInRoot() }
-                                        ) {
-                                            viewModel.clearSelection()
-                                            toggle("stickers")
-                                        }
-                                    }
-                                    "shapes" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Category,
-                                            label = stringResource(R.string.tool_shapes),
-                                            active = activeDockTool == ActiveDockTool.SHAPES,
-                                            tint = Color(0xFF8B5CF6),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["shapes"] = it.boundsInRoot() }
-                                        ) {
-                                            if (panel == "shapes") {
-                                                panel = null
-                                            } else {
-                                                panel = "shapes"
-                                                viewModel.setTool(WhiteboardTool.SHAPE)
-                                            }
-                                        }
-                                    }
-                                    "eraser" -> {
-                                        DockItem(
-                                            icon = Icons.Default.AutoFixNormal,
-                                            label = stringResource(R.string.tool_eraser),
-                                            active = activeDockTool == ActiveDockTool.ERASER,
-                                            tint = Color(0xFFEC4899),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["eraser"] = it.boundsInRoot() }
-                                        ) {
-                                            viewModel.setTool(WhiteboardTool.ERASER)
-                                            toggle("eraser")
-                                        }
-                                    }
-                                    "laser" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Highlight,
-                                            label = stringResource(R.string.tool_laser),
-                                            active = activeDockTool == ActiveDockTool.LASER,
-                                            tint = Color(0xFFEAB308),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["laser"] = it.boundsInRoot() }
-                                        ) {
-                                            panel = null
-                                            viewModel.setTool(WhiteboardTool.LASER)
-                                        }
-                                    }
-                                    "geometry" -> {
-                                        DockItem(
-                                            icon = Icons.Default.ChangeHistory,
-                                            label = stringResource(R.string.tool_geometry),
-                                            active = activeDockTool == ActiveDockTool.GEOMETRY,
-                                            tint = Color(0xFF10B981),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["geometry"] = it.boundsInRoot() }
-                                        ) { toggle("geometry") }
-                                    }
-                                    "tools" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Widgets,
-                                            label = stringResource(R.string.tool_tools),
-                                            active = activeDockTool == ActiveDockTool.TOOLS,
-                                            tint = Color(0xFF8B5CF6),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["utilities"] = it.boundsInRoot() }
-                                        ) { toggle("utilities") }
-                                    }
-                                    "text" -> {
-                                        DockItem(
-                                            icon = Icons.Default.TextFields,
-                                            label = stringResource(R.string.util_text),
-                                            active = state.currentTool == WhiteboardTool.TEXT,
-                                            tint = BrandOrange
-                                        ) {
-                                            panel = null
-                                            viewModel.setTool(WhiteboardTool.TEXT)
-                                        }
-                                    }
-                                    "image" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Image,
-                                            label = stringResource(R.string.util_image),
-                                            active = false,
-                                            tint = Color(0xFF0EA5E9)
-                                        ) {
-                                            panel = null
-                                            onInsertImage()
-                                        }
-                                    }
-                                    "clear" -> {
-                                        DockItem(
-                                            icon = Icons.Default.LayersClear,
-                                            label = stringResource(R.string.clear_all),
-                                            active = false,
-                                            tint = Color(0xFFEF4444)
-                                        ) {
-                                            panel = null
-                                            onClear()
-                                        }
-                                    }
-                                    "background" -> {
-                                        DockItem(
-                                            icon = Icons.Default.GridOn,
-                                            label = stringResource(R.string.popover_background),
-                                            active = panel == "background",
-                                            tint = Color(0xFF10B981),
-                                            modifier = Modifier.onGloballyPositioned { toolIconBounds["background"] = it.boundsInRoot() }
-                                        ) {
-                                            toggle("background")
-                                        }
-                                    }
-                                    "undo" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Undo,
-                                            label = stringResource(R.string.tool_undo),
-                                            enabled = state.canUndo,
-                                            tint = Color(0xFFF59E0B)
-                                        ) {
-                                            panel = null
-                                            viewModel.undo()
-                                        }
-                                    }
-                                    "redo" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Redo,
-                                            label = stringResource(R.string.tool_redo),
-                                            enabled = state.canRedo,
-                                            tint = Color(0xFFF97316)
-                                        ) {
-                                            panel = null
-                                            viewModel.redo()
-                                        }
-                                    }
-                                    "save" -> {
-                                        DockItem(
-                                            icon = Icons.Default.Save,
-                                            label = stringResource(R.string.tool_save),
-                                            tint = Color(0xFF10B981)
-                                        ) {
-                                            panel = null
-                                            onSave()
-                                            Toast.makeText(context, context.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                        // More item (three dots)
-                        DockItem(
-                            icon = Icons.Default.MoreHoriz,
-                            label = stringResource(R.string.tool_more),
-                            active = panel == "more_tools",
-                            tint = BrandOrange,
-                            modifier = Modifier.onGloballyPositioned { toolIconBounds["more_tools"] = it.boundsInRoot() }
-                        ) {
-                            toggle("more_tools")
-                        }
-                    }
-                }
-
-                // 3) Right Bar: Prev, Page Counter, Next (compact DockBar) + Hide Arrow button
-                Row(
-                    modifier = Modifier.offset { IntOffset(rightBarOffset.x.roundToInt(), rightBarOffset.y.roundToInt()) },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                if (!isLeftNavbar) {
+                    // 1) Left Bar: Main Menu, Exit
                     DockBar(
-                        modifier = Modifier.onGloballyPositioned {
-                            rightBarBounds = it.boundsInRoot().keptIfSame(rightBarBounds)
-                        },
+                        modifier = Modifier
+                            .offset { IntOffset(leftBarOffset.x.roundToInt(), leftBarOffset.y.roundToInt()) }
+                            .onGloballyPositioned {
+                                leftBarBounds = it.boundsInRoot().keptIfSame(leftBarBounds)
+                            },
                         isDark = state.isDarkTheme
                     ) {
                         Box(
@@ -1896,9 +1577,9 @@ fun AvitriSphareWhiteboardChrome(
                                 .pointerInput(Unit) {
                                     detectDragGestures { change, dragAmount ->
                                         change.consume()
-                                        rightBarOffset = Offset(
-                                            (rightBarOffset.x + dragAmount.x).coerceIn(-1200f, 1200f),
-                                            (rightBarOffset.y + dragAmount.y).coerceIn(-1600f, 100f)
+                                        leftBarOffset = Offset(
+                                            (leftBarOffset.x + dragAmount.x).coerceIn(-1200f, 1200f),
+                                            (leftBarOffset.y + dragAmount.y).coerceIn(-1600f, 100f)
                                         )
                                     }
                                 },
@@ -1906,13 +1587,13 @@ fun AvitriSphareWhiteboardChrome(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DragHandle,
-                                contentDescription = "Drag Right Bar",
+                                contentDescription = "Drag Left Bar",
                                 tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
                                 modifier = Modifier.size(14.dp)
                             )
                         }
 
-                        if (rightBarOffset != Offset.Zero) {
+                        if (leftBarOffset != Offset.Zero) {
                             Box(
                                 modifier = Modifier
                                     .padding(end = 4.dp)
@@ -1920,8 +1601,8 @@ fun AvitriSphareWhiteboardChrome(
                                     .clip(CircleShape)
                                     .background(BrandOrange)
                                     .clickable {
-                                        rightBarOffset = Offset.Zero
-                                        Toast.makeText(context, "Right bar reset", Toast.LENGTH_SHORT).show()
+                                        leftBarOffset = Offset.Zero
+                                        Toast.makeText(context, "Left bar reset", Toast.LENGTH_SHORT).show()
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1935,114 +1616,544 @@ fun AvitriSphareWhiteboardChrome(
                         }
 
                         DockItem(
-                            icon = Icons.Default.ChevronLeft,
-                            label = stringResource(R.string.tool_prev_page),
-                            enabled = state.pageIndex > 0,
+                            icon = Icons.Default.Menu,
+                            label = stringResource(R.string.tool_main_menu),
                             tint = BrandOrange
-                        ) {
-                            viewModel.selectPage(state.pageIndex - 1)
-                        }
+                        ) { panel = null; onOpenMenu() }
+                    }
 
-                        Text(
-                            text = "${state.pageIndex + 1}/${state.pageCount.coerceAtLeast(1)}",
-                            color = Color(0xFF1E293B),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFE2E8F0))
-                                .clickable { isPagesListVisible = !isPagesListVisible }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-
-                        DockItem(
-                            icon = Icons.Default.ChevronRight,
-                            label = stringResource(R.string.tool_next_page),
-                            enabled = state.pageIndex < state.pageCount - 1,
-                            tint = BrandOrange
+                    // 2) Center Bar: Main Tools + Collapse arrow placed close to navbar
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Row(
+                            modifier = Modifier.offset { IntOffset(centerBarOffset.x.roundToInt(), centerBarOffset.y.roundToInt()) },
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            viewModel.selectPage(state.pageIndex + 1)
+                            DockBar(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(start = 8.dp, end = 4.dp)
+                                    .onGloballyPositioned {
+                                        centerBarBounds = it.boundsInRoot().keptIfSame(centerBarBounds)
+                                    },
+                                isDark = state.isDarkTheme
+                            ) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 2.dp)
+                                    .size(width = 16.dp, height = 36.dp)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            centerBarOffset = Offset(
+                                                (centerBarOffset.x + dragAmount.x).coerceIn(-1200f, 1200f),
+                                                (centerBarOffset.y + dragAmount.y).coerceIn(-1600f, 100f)
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DragHandle,
+                                    contentDescription = "Drag Center Bar",
+                                    tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            if (centerBarOffset != Offset.Zero) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 4.dp)
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(BrandOrange)
+                                        .clickable {
+                                            centerBarOffset = Offset.Zero
+                                            Toast.makeText(context, "Tools bar reset", Toast.LENGTH_SHORT).show()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Reset position",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                }
+                            }
+
+                            val defaultItemWidthPx = with(density) { 42.dp.toPx() }
+                            val swipeUpThresholdPx = with(density) { 36.dp.toPx() }
+                            val toolItemWidths = remember { mutableStateMapOf<String, Float>() }
+
+                            visibleTools.forEach { toolId ->
+                                key(toolId) {
+                                    val isDraggingThis = draggedToolId == toolId
+                                    val isAboveNavbar = isDraggingThis && draggedOffset.y < -swipeUpThresholdPx
+                                    val itemOffset = if (isDraggingThis) draggedOffset else Offset.Zero
+
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(if (isDraggingThis) 100f else 1f)
+                                            .offset { IntOffset(itemOffset.x.roundToInt(), itemOffset.y.roundToInt()) }
+                                            .graphicsLayer {
+                                                if (isDraggingThis) {
+                                                    scaleX = 1.08f
+                                                    scaleY = 1.08f
+                                                    shadowElevation = 8f
+                                                    alpha = 0.92f
+                                                }
+                                            }
+                                            .onSizeChanged { size ->
+                                                if (size.width > 0) {
+                                                    toolItemWidths[toolId] = size.width.toFloat()
+                                                }
+                                            }
+                                            .pointerInput(toolId) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = {
+                                                        draggedToolId = toolId
+                                                        draggedOffset = Offset.Zero
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        draggedOffset += dragAmount
+                                                        val tools = currentVisibleTools
+                                                        val currentIdx = tools.indexOf(toolId)
+                                                        val draggingAbove = draggedOffset.y < -swipeUpThresholdPx
+                                                        if (!draggingAbove && currentIdx != -1) {
+                                                            // Dragging right: swap when dragged offset exceeds half neighbor width
+                                                            if (draggedOffset.x > 0 && currentIdx < tools.size - 1) {
+                                                                val nextToolId = tools[currentIdx + 1]
+                                                                val nextWidth = toolItemWidths[nextToolId] ?: defaultItemWidthPx
+                                                                if (draggedOffset.x > nextWidth * 0.5f) {
+                                                                    val order = currentToolOrder
+                                                                    val orderFrom = order.indexOf(toolId)
+                                                                    val orderTo = order.indexOf(nextToolId)
+                                                                    if (orderFrom != -1 && orderTo != -1) {
+                                                                        viewModel.moveToolbarTool(orderFrom, orderTo)
+                                                                        draggedOffset = Offset(draggedOffset.x - nextWidth, draggedOffset.y)
+                                                                    }
+                                                                }
+                                                            }
+                                                            // Dragging left: swap when dragged offset exceeds half neighbor width
+                                                            else if (draggedOffset.x < 0 && currentIdx > 0) {
+                                                                val prevToolId = tools[currentIdx - 1]
+                                                                val prevWidth = toolItemWidths[prevToolId] ?: defaultItemWidthPx
+                                                                if (draggedOffset.x < -prevWidth * 0.5f) {
+                                                                    val order = currentToolOrder
+                                                                    val orderFrom = order.indexOf(toolId)
+                                                                    val orderTo = order.indexOf(prevToolId)
+                                                                    if (orderFrom != -1 && orderTo != -1) {
+                                                                        viewModel.moveToolbarTool(orderFrom, orderTo)
+                                                                        draggedOffset = Offset(draggedOffset.x + prevWidth, draggedOffset.y)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        if (draggedOffset.y < -swipeUpThresholdPx) {
+                                                            viewModel.hideToolbarTool(toolId)
+                                                            val toolName = getToolName(context, toolId)
+                                                            Toast.makeText(context, context.getString(R.string.toast_moved_to_more, toolName), Toast.LENGTH_SHORT).show()
+                                                        }
+                                                        draggedToolId = null
+                                                        draggedOffset = Offset.Zero
+                                                    },
+                                                    onDragCancel = {
+                                                        draggedToolId = null
+                                                        draggedOffset = Offset.Zero
+                                                    }
+                                                )
+                                            }
+                                    ) {
+                                        if (isAboveNavbar) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color(0xFFEF4444),
+                                                shadowElevation = 6.dp,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopCenter)
+                                                    .offset(y = (-28).dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.ArrowUpward,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                    Spacer(Modifier.width(2.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.release_to_move_more),
+                                                        color = Color.White,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        ToolbarToolItemButton(
+                                            toolId = toolId,
+                                            state = state,
+                                            viewModel = viewModel,
+                                            activeDockTool = activeDockTool,
+                                            panel = panel,
+                                            isCurtainVisible = isCurtainVisible,
+                                            fillWidth = false,
+                                            onSetPanel = { panel = it },
+                                            onTogglePanel = { toggle(it) },
+                                            onToolIconBounds = { key, bounds -> toolIconBounds[key] = bounds },
+                                            onOpenMindmapTemplates = onOpenMindmapTemplates,
+                                            onInsertImage = onInsertImage,
+                                            onClear = onClear,
+                                            onSave = onSave,
+                                            onToggleCurtain = onToggleCurtain,
+                                            onOpen3DLibrary = onOpen3DLibrary,
+                                            context = context
+                                        )
+                                    }
+                                }
+                            }
+
+                            // More item (three dots)
+                            DockItem(
+                                icon = Icons.Default.MoreHoriz,
+                                label = stringResource(R.string.tool_more),
+                                active = panel == "more_tools",
+                                tint = BrandOrange,
+                                modifier = Modifier.onGloballyPositioned { toolIconBounds["more_tools"] = it.boundsInRoot() }
+                            ) {
+                                toggle("more_tools")
+                            }
                         }
                     }
 
-                    Spacer(Modifier.width(8.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .width(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Brush.horizontalGradient(ButtonGradient))
-                            .clickable {
-                                panel = null
-                                isNavbarVisible = false
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.ChevronLeft,
-                            contentDescription = "Hide navigation bar",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
+                            HideNavbarButton(
+                                onBoundsChanged = { bounds ->
+                                    rightBarBounds = bounds.keptIfSame(rightBarBounds)
+                                },
+                                onClick = {
+                                    panel = null
+                                    isNavbarVisible = false
+                                }
+                            )
+                        }
                     }
                 }
+            }
             }
         }
     }
 
+        // Left Vertical Dock (when user selects Left Navbar in Main Menu)
         AnimatedVisibility(
-            visible = !isNavbarVisible,
+            visible = isNavbarVisible && isLeftNavbar,
             enter = fadeIn() + slideInHorizontally { -it },
             exit = fadeOut() + slideOutHorizontally { -it },
-            modifier = Modifier.align(Alignment.BottomStart)
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .statusBarsPadding()
+                .padding(top = 4.dp, bottom = 4.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .height(42.dp)
-                    .width(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.horizontalGradient(ButtonGradient))
-                    .clickable { isNavbarVisible = true },
-                contentAlignment = Alignment.Center
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
             ) {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = "Show navigation bar",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+            VerticalDockBar(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(bottom = 4.dp)
+                    .width(76.dp)
+                    .offset { IntOffset(verticalDockOffset.x.roundToInt(), verticalDockOffset.y.roundToInt()) }
+                    .onGloballyPositioned {
+                        val b = it.boundsInRoot()
+                        verticalDockBounds = b.keptIfSame(verticalDockBounds)
+                        onSideDockBounds(b.snapped())
+                    },
+                isDark = state.isDarkTheme
+            ) {
+                // Drag Handle (=) at top of left dock so user can move it anywhere (e.g. to right side)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                verticalDockOffset = Offset(
+                                    (verticalDockOffset.x + dragAmount.x).coerceIn(-100f, 1800f),
+                                    (verticalDockOffset.y + dragAmount.y).coerceIn(-900f, 900f)
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DragHandle,
+                        contentDescription = "Drag Left Navbar",
+                        tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                if (verticalDockOffset != Offset.Zero) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(BrandOrange)
+                            .clickable {
+                                verticalDockOffset = Offset.Zero
+                                Toast.makeText(context, "Toolbar reset", Toast.LENGTH_SHORT).show()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Reset position",
+                            tint = Color.White,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+
+                DockItem(
+                    icon = Icons.Default.Menu,
+                    label = stringResource(R.string.tool_main_menu),
+                    tint = BrandOrange,
+                    fillWidth = true
+                ) { panel = null; onOpenMenu() }
+
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .width(42.dp)
+                        .height(1.dp)
+                        .background(if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0))
                 )
+
+                val defaultItemHeightPx = with(density) { 46.dp.toPx() }
+                val swipeOutThresholdPx = with(density) { 44.dp.toPx() }
+                val toolItemHeights = remember { mutableStateMapOf<String, Float>() }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    visibleTools.forEach { toolId ->
+                        key(toolId) {
+                            val isDraggingThis = draggedToolId == toolId
+                            val isSwipedOut = isDraggingThis && draggedOffset.x > swipeOutThresholdPx
+                            val itemOffset = if (isDraggingThis) draggedOffset else Offset.Zero
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDraggingThis) 100f else 1f)
+                                    .offset { IntOffset(itemOffset.x.roundToInt(), itemOffset.y.roundToInt()) }
+                                    .graphicsLayer {
+                                        if (isDraggingThis) {
+                                            scaleX = 1.06f
+                                            scaleY = 1.06f
+                                            shadowElevation = 8f
+                                            alpha = 0.92f
+                                        }
+                                    }
+                                    .onSizeChanged { size ->
+                                        if (size.height > 0) {
+                                            toolItemHeights[toolId] = size.height.toFloat()
+                                        }
+                                    }
+                                    .pointerInput(toolId, isLeftNavbar) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                draggedToolId = toolId
+                                                draggedOffset = Offset.Zero
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                draggedOffset += dragAmount
+                                                val tools = currentVisibleTools
+                                                val currentIdx = tools.indexOf(toolId)
+                                                val draggingOut = draggedOffset.x > swipeOutThresholdPx
+                                                if (!draggingOut && currentIdx != -1) {
+                                                    if (draggedOffset.y > 0 && currentIdx < tools.size - 1) {
+                                                        val nextToolId = tools[currentIdx + 1]
+                                                        val nextH = toolItemHeights[nextToolId] ?: defaultItemHeightPx
+                                                        if (draggedOffset.y > nextH * 0.5f) {
+                                                            val order = currentToolOrder
+                                                            val orderFrom = order.indexOf(toolId)
+                                                            val orderTo = order.indexOf(nextToolId)
+                                                            if (orderFrom != -1 && orderTo != -1) {
+                                                                viewModel.moveToolbarTool(orderFrom, orderTo)
+                                                                draggedOffset = Offset(draggedOffset.x, draggedOffset.y - nextH)
+                                                            }
+                                                        }
+                                                    } else if (draggedOffset.y < 0 && currentIdx > 0) {
+                                                        val prevToolId = tools[currentIdx - 1]
+                                                        val prevH = toolItemHeights[prevToolId] ?: defaultItemHeightPx
+                                                        if (draggedOffset.y < -prevH * 0.5f) {
+                                                            val order = currentToolOrder
+                                                            val orderFrom = order.indexOf(toolId)
+                                                            val orderTo = order.indexOf(prevToolId)
+                                                            if (orderFrom != -1 && orderTo != -1) {
+                                                                viewModel.moveToolbarTool(orderFrom, orderTo)
+                                                                draggedOffset = Offset(draggedOffset.x, draggedOffset.y + prevH)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                if (draggedOffset.x > swipeOutThresholdPx) {
+                                                    viewModel.hideToolbarTool(toolId)
+                                                    val toolName = getToolName(context, toolId)
+                                                    Toast.makeText(context, context.getString(R.string.toast_moved_to_more, toolName), Toast.LENGTH_SHORT).show()
+                                                }
+                                                draggedToolId = null
+                                                draggedOffset = Offset.Zero
+                                            },
+                                            onDragCancel = {
+                                                draggedToolId = null
+                                                draggedOffset = Offset.Zero
+                                            }
+                                        )
+                                    }
+                            ) {
+                                ToolbarToolItemButton(
+                                    toolId = toolId,
+                                    state = state,
+                                    viewModel = viewModel,
+                                    activeDockTool = activeDockTool,
+                                    panel = panel,
+                                    isCurtainVisible = isCurtainVisible,
+                                    fillWidth = true,
+                                    onSetPanel = { panel = it },
+                                    onTogglePanel = { toggle(it) },
+                                    onToolIconBounds = { key, bounds -> toolIconBounds[key] = bounds },
+                                    onOpenMindmapTemplates = onOpenMindmapTemplates,
+                                    onInsertImage = onInsertImage,
+                                    onClear = onClear,
+                                    onSave = onSave,
+                                    onToggleCurtain = onToggleCurtain,
+                                    onOpen3DLibrary = onOpen3DLibrary,
+                                    context = context
+                                )
+
+                                if (isSwipedOut) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFEF4444),
+                                        shadowElevation = 6.dp,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .offset(x = 84.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Default.ArrowForward,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Spacer(Modifier.width(2.dp))
+                                            Text(
+                                                text = stringResource(R.string.release_to_move_more),
+                                                color = Color.White,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .width(42.dp)
+                        .height(1.dp)
+                        .background(if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0))
+                )
+
+                DockItem(
+                    icon = Icons.Default.MoreHoriz,
+                    label = stringResource(R.string.tool_more),
+                    active = panel == "more_tools",
+                    tint = BrandOrange,
+                    fillWidth = true,
+                    modifier = Modifier.onGloballyPositioned { toolIconBounds["more_tools"] = it.boundsInRoot() }
+                ) {
+                    toggle("more_tools")
+                }
+            }
+
+            HideNavbarButton(
+                compactVertical = true,
+                onBoundsChanged = { bounds ->
+                    rightBarBounds = bounds.keptIfSame(rightBarBounds)
+                },
+                onClick = {
+                    panel = null
+                    isNavbarVisible = false
+                }
+            )
             }
         }
 
         AnimatedVisibility(
-            visible = !isPagesListVisible && isNavbarVisible,
+            visible = !isNavbarVisible,
+            enter = if (isLeftNavbar) fadeIn() else fadeIn() + slideInHorizontally { -it },
+            exit = if (isLeftNavbar) fadeOut() else fadeOut() + slideOutHorizontally { -it },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .then(
+                    if (isLeftNavbar) Modifier.padding(start = 14.dp, bottom = 4.dp) else Modifier
+                )
+        ) {
+            NavbarGradientArrowButton(
+                icon = if (isLeftNavbar) Icons.Default.KeyboardArrowDown else Icons.Default.ChevronRight,
+                contentDescription = "Show navigation bar",
+                compactVertical = isLeftNavbar,
+                onClick = { isNavbarVisible = true }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = !isPagesListVisible && isNavbarVisible && !isLeftNavbar,
             enter = fadeIn(tween(250)) + slideInHorizontally(tween(300)) { -it },
             exit = fadeOut(tween(250)) + slideOutHorizontally(tween(300)) { -it },
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = 76.dp, start = 8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .height(42.dp)
-                    .width(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.horizontalGradient(ButtonGradient))
-                    .clickable { isPagesListVisible = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = "Show pages list",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            PagesRestoreButton(onClick = { isPagesListVisible = true })
         }
 
-        val density = LocalDensity.current
         val expectedPopoverWidthPx = remember(panel) {
             val dpWidth = when (panel) {
                 "eraser" -> 280.dp
@@ -2055,69 +2166,130 @@ fun AvitriSphareWhiteboardChrome(
                 "more" -> 320.dp
                 "profile" -> 300.dp
                 "background" -> 340.dp
-                "color" -> 260.dp
+                "color" -> 300.dp
                 else -> 320.dp
             }
             with(density) { dpWidth.toPx() }
         }
-        var popoverMeasuredWidthPx by remember(panel) { mutableFloatStateOf(0f) }
+        var popoverMeasuredWidthPx by remember { mutableFloatStateOf(0f) }
+        var popoverMeasuredHeightPx by remember { mutableFloatStateOf(0f) }
         val activePopoverWidthPx = if (popoverMeasuredWidthPx > 0f) popoverMeasuredWidthPx else expectedPopoverWidthPx
+        val activePopoverHeightPx = if (popoverMeasuredHeightPx > 0f) popoverMeasuredHeightPx else with(density) { 360.dp.toPx() }
 
         if (panel != null) {
             val iconBounds = toolIconBounds[panel]
             val chromeBounds = chromeRootBounds
-            val localX = if (iconBounds != null && chromeBounds != null) {
+            val minMarginPx = with(density) { 6.dp.toPx() }
+            val dockGapPx = with(density) { 10.dp.toPx() }
+            val localX = if (isLeftNavbar) {
+                val sideDock = verticalDockBounds
+                if (chromeBounds != null && sideDock != null) {
+                    val dockRightInChrome = sideDock.right - chromeBounds.left
+                    val dockLeftInChrome = sideDock.left - chromeBounds.left
+                    val maxX = (chromeBounds.width - activePopoverWidthPx - minMarginPx).coerceAtLeast(minMarginPx)
+                    val preferredRightX = dockRightInChrome + dockGapPx
+                    if (preferredRightX + activePopoverWidthPx <= chromeBounds.width - minMarginPx) {
+                        preferredRightX.coerceIn(minMarginPx, maxX)
+                    } else {
+                        (dockLeftInChrome - dockGapPx - activePopoverWidthPx).coerceIn(minMarginPx, maxX)
+                    }
+                } else {
+                    with(density) { 92.dp.toPx() }
+                }
+            } else if (iconBounds != null && chromeBounds != null) {
                 val iconCenterXInChrome = iconBounds.center.x - chromeBounds.left
                 val idealLeft = iconCenterXInChrome - (activePopoverWidthPx / 2f)
-                val minX = with(density) { 6.dp.toPx() }
-                val maxX = (chromeBounds.width - activePopoverWidthPx - minX).coerceAtLeast(minX)
-                idealLeft.coerceIn(minX, maxX)
+                val maxX = (chromeBounds.width - activePopoverWidthPx - minMarginPx).coerceAtLeast(minMarginPx)
+                idealLeft.coerceIn(minMarginPx, maxX)
+            } else {
+                0f
+            }
+            val localY = if (isLeftNavbar) {
+                if (chromeBounds != null) {
+                    val minY = with(density) { 64.dp.toPx() }
+                    val maxY = (chromeBounds.height - activePopoverHeightPx - minMarginPx).coerceAtLeast(minY)
+                    val anchorBounds = iconBounds ?: verticalDockBounds
+                    val anchorCenterYInChrome = if (anchorBounds != null) {
+                        anchorBounds.center.y - chromeBounds.top
+                    } else {
+                        chromeBounds.height / 2f
+                    }
+                    (anchorCenterYInChrome - (activePopoverHeightPx / 2f)).coerceIn(minY, maxY)
+                } else {
+                    with(density) { 80.dp.toPx() }
+                }
             } else {
                 0f
             }
 
-            val dragOffsetX = when (panel) {
-                "shapes" -> shapesWindowOffset.x
-                "profile" -> leftBarOffset.x
-                else -> centerBarOffset.x
+            val dragOffsetX = if (isLeftNavbar) {
+                when (panel) {
+                    "shapes" -> shapesWindowOffset.x
+                    "geometry" -> geometryWindowOffset.x
+                    else -> 0f
+                }
+            } else {
+                when (panel) {
+                    "shapes" -> shapesWindowOffset.x
+                    "geometry" -> geometryWindowOffset.x
+                    "profile" -> leftBarOffset.x
+                    else -> centerBarOffset.x
+                }
             }
-            val dragOffsetY = when (panel) {
-                "shapes" -> shapesWindowOffset.y + centerBarOffset.y
-                "profile" -> leftBarOffset.y
-                else -> centerBarOffset.y
+            val dragOffsetY = if (isLeftNavbar) {
+                when (panel) {
+                    "shapes" -> shapesWindowOffset.y
+                    "geometry" -> geometryWindowOffset.y
+                    else -> 0f
+                }
+            } else {
+                when (panel) {
+                    "shapes" -> shapesWindowOffset.y + centerBarOffset.y
+                    "geometry" -> geometryWindowOffset.y + centerBarOffset.y
+                    "profile" -> leftBarOffset.y
+                    else -> centerBarOffset.y
+                }
             }
 
             Box(
                 modifier = Modifier
-                    .align(if (iconBounds != null) Alignment.BottomStart else Alignment.BottomCenter)
-                    .padding(bottom = 86.dp)
+                    .align(
+                        if (isLeftNavbar) {
+                            Alignment.TopStart
+                        } else if (iconBounds != null) {
+                            Alignment.BottomStart
+                        } else {
+                            Alignment.BottomCenter
+                        }
+                    )
+                    .then(if (isLeftNavbar) Modifier else Modifier.padding(bottom = 60.dp))
                     .offset {
-                        if (iconBounds != null) {
+                        if (isLeftNavbar) {
+                            IntOffset((localX + dragOffsetX).roundToInt(), (localY + dragOffsetY).roundToInt())
+                        } else if (iconBounds != null) {
                             IntOffset((localX + dragOffsetX).roundToInt(), dragOffsetY.roundToInt())
                         } else {
                             IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt())
                         }
                     }
                     .onGloballyPositioned {
-                        popoverMeasuredWidthPx = it.size.width.toFloat()
+                        val width = it.size.width.toFloat()
+                        if (kotlin.math.abs(width - popoverMeasuredWidthPx) > 2f) {
+                            popoverMeasuredWidthPx = width
+                        }
+                        val height = it.size.height.toFloat()
+                        if (kotlin.math.abs(height - popoverMeasuredHeightPx) > 2f) {
+                            popoverMeasuredHeightPx = height
+                        }
                     }
             ) {
                 when (panel) {
                     "profile" -> DockPopover(title = "Profile", maxWidth = 300.dp, onClose = { panel = null }) {
-                        OutlinedTextField(
-                            value = state.userName,
-                            onValueChange = { viewModel.setUserName(it) },
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.label_your_name)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1E293B),
-                                unfocusedTextColor = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1E293B),
-                                focusedBorderColor = Color(0xFF6366F1),
-                                unfocusedBorderColor = if (state.isDarkTheme) Color(0xFF475569) else Color(0xFFCBD5E1),
-                                focusedLabelColor = Color(0xFF6366F1),
-                                unfocusedLabelColor = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)
-                            )
+                        Text(
+                            text = state.userName.ifBlank { "Teacher" },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1E293B)
                         )
                         Spacer(Modifier.height(6.dp))
                         PopoverRow(Icons.Default.Edit, "Rename board") {
@@ -2152,13 +2324,7 @@ fun AvitriSphareWhiteboardChrome(
                             onClose = { panel = null }
                         )
                     }
-                    "shapes" -> Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (state.isDarkTheme) Color(0xFF1E293B) else Color.White,
-                        shadowElevation = 14.dp,
-                        border = BorderStroke(1.dp, if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)),
-                        modifier = Modifier.widthIn(min = 200.dp, max = 340.dp)
-                    ) {
+                    "shapes" -> {
                         ShapeToolPanel(
                             state = state,
                             viewModel = viewModel,
@@ -2166,13 +2332,12 @@ fun AvitriSphareWhiteboardChrome(
                             onDrag = { dragAmount ->
                                 shapesWindowOffset = Offset(
                                     (shapesWindowOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
-                                    (shapesWindowOffset.y + dragAmount.y).coerceIn(-1800f, 60f)
+                                    (shapesWindowOffset.y + dragAmount.y).coerceIn(-1800f, if (isLeftNavbar) 1800f else 0f)
                                 )
                             }
                         )
                     }
-                    "geometry" -> DockPopover(maxWidth = 380.dp, maxHeight = 240.dp, scrollable = false) {
-
+                    "geometry" -> {
                         GeometryToolPanel(
                             state = state,
                             viewModel = viewModel,
@@ -2181,7 +2346,13 @@ fun AvitriSphareWhiteboardChrome(
                             onMathDrag = onMathDrag,
                             onMathDragEnd = onMathDragEnd,
                             onMathAdjust = onMathAdjust,
-                            onClose = { panel = null }
+                            onClose = { panel = null },
+                            onDrag = { dragAmount ->
+                                geometryWindowOffset = Offset(
+                                    (geometryWindowOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
+                                    (geometryWindowOffset.y + dragAmount.y).coerceIn(-1800f, if (isLeftNavbar) 1800f else 0f)
+                                )
+                            }
                         )
                     }
                     "media" -> DockPopover(title = "Media", onClose = { panel = null }) {
@@ -2194,14 +2365,9 @@ fun AvitriSphareWhiteboardChrome(
                         PopoverRow(Icons.Default.CenterFocusStrong, "Spotlight", state.currentTool == WhiteboardTool.SPOTLIGHT) {
                             viewModel.setTool(WhiteboardTool.SPOTLIGHT); panel = null
                         }
-                        PopoverRow(Icons.Default.VisibilityOff, "Screen shade", state.currentTool == WhiteboardTool.SHADE) {
-                            viewModel.setTool(WhiteboardTool.SHADE)
-                        }
-                        if (state.currentTool == WhiteboardTool.SHADE) {
-                            PopoverRow(
-                                Icons.Default.SwapVert,
-                                if (shadeFromTop) "Shade from top" else "Shade from bottom"
-                            ) { onToggleShadeSide() }
+                        PopoverRow(Icons.Default.Curtains, stringResource(R.string.curtain_title), isCurtainVisible) {
+                            onToggleCurtain()
+                            panel = null
                         }
                         if (state.currentTool == WhiteboardTool.SPOTLIGHT) {
                             Text(stringResource(R.string.label_spotlight_size), fontSize = 12.sp, color = Color(0xFF6B7280))
@@ -2231,6 +2397,14 @@ fun AvitriSphareWhiteboardChrome(
                         }
                         PopoverRow(Icons.Default.Image, "Image") { panel = null; onInsertImage() }
                         PopoverRow(Icons.Default.Code, "Web embed") { panel = null; onWebEmbed() }
+                        PopoverRow(Icons.Default.ViewInAr, "3D model") {
+                            panel = null
+                            onOpen3DLibrary()
+                        }
+                        PopoverRow(Icons.Default.Science, "Virtual Labs") {
+                            panel = null
+                            onOpenVirtualLabs()
+                        }
                     }
                     "split" -> DockPopover(title = "Split Screen", onClose = { panel = null }) {
                         Text(
@@ -2280,14 +2454,12 @@ fun AvitriSphareWhiteboardChrome(
                         PopoverRow(Icons.Default.Timer, stringResource(R.string.util_stopwatch), isStopwatchVisible) { panel = null; onToggleStopwatch() }
                         PopoverRow(Icons.Default.Calculate, stringResource(R.string.util_calculator), isCalculatorVisible) { panel = null; onToggleCalculator() }
                         PopoverRow(Icons.Default.Science, stringResource(R.string.util_periodic), isPeriodicTableVisible) { panel = null; onTogglePeriodicTable() }
+                        PopoverRow(Icons.Default.Science, "Virtual Labs") { panel = null; onOpenVirtualLabs() }
+                        PopoverRow(Icons.Default.Language, "AI Translator", isTranslatorVisible) { panel = null; onToggleTranslator() }
                         PopoverRow(Icons.Default.CleaningServices, stringResource(R.string.tool_clean_all)) { panel = null; onCleanAll() }
                         PopoverRow(Icons.Default.LayersClear, stringResource(R.string.clear_all)) { panel = null; onClear() }
                         PopoverRow(Icons.Default.Save, stringResource(R.string.tool_save)) { panel = null; onSave() }
                         PopoverRow(Icons.Default.Description, stringResource(R.string.save_slides_pdf)) { panel = null; onSaveSlides() }
-                        PopoverRow(Icons.Default.Language, stringResource(R.string.change_language)) {
-                            panel = null
-                            onOpenLanguageDialog()
-                        }
                         PopoverRow(Icons.Default.Add, stringResource(R.string.popover_zoom_in)) { onZoomIn() }
                         PopoverRow(Icons.Default.ChevronLeft, stringResource(R.string.popover_zoom_out)) { onZoomOut() }
                         PopoverRow(Icons.Default.CropFree, stringResource(R.string.popover_fit)) { panel = null; onFit() }
@@ -2351,6 +2523,7 @@ fun AvitriSphareWhiteboardChrome(
                                                         "eraser" -> { viewModel.setTool(WhiteboardTool.ERASER); toggle("eraser") }
                                                         "laser" -> viewModel.setTool(WhiteboardTool.LASER)
                                                         "geometry" -> toggle("geometry")
+                                                        "models" -> onOpen3DLibrary()
                                                         "tools" -> toggle("utilities")
                                                         "text" -> viewModel.setTool(WhiteboardTool.TEXT)
                                                         "image" -> onInsertImage()
@@ -2445,14 +2618,15 @@ fun AvitriSphareWhiteboardChrome(
                             WhiteboardTool.TEXT
                         )
                         var toolTab by remember {
-                            mutableStateOf(if (state.currentTool in utilityTools) 2 else 0)
+                            mutableStateOf(if (state.currentTool in utilityTools || isCurtainVisible) 2 else 0)
                         }
                         val tabs = listOf(
                             stringResource(R.string.tab_board),
                             stringResource(R.string.tab_media),
                             stringResource(R.string.tab_utilities),
                             stringResource(R.string.tab_lesson),
-                            stringResource(R.string.tab_view)
+                            stringResource(R.string.tab_view),
+                            "Activities"
                         )
                         ToolCategoryTabs(tabs, toolTab) { toolTab = it }
                         Spacer(Modifier.height(8.dp))
@@ -2463,6 +2637,14 @@ fun AvitriSphareWhiteboardChrome(
                                 },
                                 ToolTile(Icons.Default.Gesture, stringResource(R.string.util_lasso), Color(0xFF0EA5E9), state.currentTool == WhiteboardTool.LASSO) {
                                     viewModel.setTool(WhiteboardTool.LASSO); panel = null
+                                },
+                                ToolTile(Icons.Default.Crop, stringResource(R.string.tool_snip), Color(0xFF06B6D4), state.currentTool == WhiteboardTool.SNIP) {
+                                    if (state.currentTool == WhiteboardTool.SNIP) {
+                                        viewModel.setTool(WhiteboardTool.PEN)
+                                    } else {
+                                        viewModel.setTool(WhiteboardTool.SNIP)
+                                    }
+                                    panel = null
                                 },
                                 ToolTile(Icons.Default.FormatColorFill, stringResource(R.string.util_bucket_fill), Color(0xFF8B5CF6), state.currentTool == WhiteboardTool.BUCKET_FILL) {
                                     viewModel.setTool(WhiteboardTool.BUCKET_FILL); panel = null
@@ -2475,13 +2657,6 @@ fun AvitriSphareWhiteboardChrome(
                                     state.isDarkTheme
                                 ) {
                                     viewModel.toggleAppTheme()
-                                },
-                                ToolTile(
-                                    Icons.Default.MoreHoriz,
-                                    stringResource(R.string.more_tools_title),
-                                    Color(0xFF8B5CF6)
-                                ) {
-                                    panel = "more_tools"
                                 }
                             )
                             1 -> listOf(
@@ -2502,8 +2677,17 @@ fun AvitriSphareWhiteboardChrome(
                                 ToolTile(Icons.Default.Calculate, stringResource(R.string.util_calculator), Color(0xFF0EA5E9), isCalculatorVisible) {
                                     panel = null; onToggleCalculator()
                                 },
+                                ToolTile(Icons.Default.Language, "AI Translator", Color(0xFF6366F1), isTranslatorVisible) {
+                                    panel = null; onToggleTranslator()
+                                },
                                 ToolTile(Icons.Default.Science, stringResource(R.string.util_periodic), Color(0xFF10B981), isPeriodicTableVisible) {
                                     panel = null; onTogglePeriodicTable()
+                                },
+                                ToolTile(Icons.Default.Science, "Virtual Labs", Color(0xFF2563EB)) {
+                                    panel = null; onOpenVirtualLabs()
+                                },
+                                ToolTile(Icons.Default.Curtains, stringResource(R.string.curtain_title), Color(0xFF8B5CF6), isCurtainVisible) {
+                                    panel = null; onToggleCurtain()
                                 },
                                 ToolTile(Icons.Default.ZoomIn, stringResource(R.string.util_magnifier), Color(0xFF6366F1), state.currentTool == WhiteboardTool.MAGNIFIER) {
                                     viewModel.setTool(WhiteboardTool.MAGNIFIER); panel = null
@@ -2518,17 +2702,7 @@ fun AvitriSphareWhiteboardChrome(
                                 ToolTile(Icons.Default.Description, stringResource(R.string.save_slides_pdf), Color(0xFFEF4444)) { panel = null; onSaveSlides() },
                                 ToolTile(Icons.Default.HelpOutline, stringResource(R.string.menu_help), Color(0xFF6B7280)) { panel = null; onHelp() }
                             )
-                            else -> buildList {
-                                add(
-                                    ToolTile(
-                                        Icons.Default.Language,
-                                        stringResource(R.string.change_language),
-                                        Color(0xFF2563EB)
-                                    ) {
-                                        panel = null
-                                        onOpenLanguageDialog()
-                                    }
-                                )
+                            4 -> buildList {
                                 add(ToolTile(Icons.Default.ZoomIn, stringResource(R.string.popover_zoom_in), Color(0xFF0EA5E9)) { onZoomIn() })
                                 add(ToolTile(Icons.Default.ZoomOut, stringResource(R.string.popover_zoom_out), Color(0xFF6366F1)) { onZoomOut() })
                                 add(ToolTile(Icons.Default.CropFree, stringResource(R.string.popover_fit), Color(0xFF10B981)) { panel = null; onFit() })
@@ -2554,6 +2728,23 @@ fun AvitriSphareWhiteboardChrome(
                                     )
                                 }
                             }
+                            else -> listOf(
+                                ToolTile(Icons.Default.Style, "Flash Cards", Color(0xFF8B5CF6)) {
+                                    panel = null; onOpenFlashCards()
+                                },
+                                ToolTile(Icons.Default.Casino, "Spin Wheel", Color(0xFFF59E0B)) {
+                                    panel = null; onOpenSpinWheel()
+                                },
+                                ToolTile(Icons.Default.GridOn, "Crossword", Color(0xFF10B981)) {
+                                    panel = null; onOpenCrossword()
+                                },
+                                ToolTile(Icons.Default.Search, "Word Search", Color(0xFF14B8A6)) {
+                                    panel = null; onOpenWordSearch()
+                                },
+                                ToolTile(Icons.Default.EmojiEvents, "Quiz", Color(0xFF0EA5E9)) {
+                                    panel = null; onOpenQuizLeaderboard()
+                                },
+                            )
                         }
                         Column(
                             modifier = Modifier
@@ -2586,37 +2777,80 @@ fun AvitriSphareWhiteboardChrome(
                             onClose = { panel = null }
                         )
                     }
-                    "ink" -> DockPopover(maxWidth = 360.dp, maxHeight = 210.dp, scrollable = false) {
-                        InkToolPanel(state = state, viewModel = viewModel, onClose = {
-                            panel = null
-                        })
-                    }
-                    "color" -> DockPopover(title = "Stroke & Width", onClose = { panel = null }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PEN_COLORS.take(8).forEach { color ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(color))
-                                        .clickable { viewModel.setColor(color) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Slider(
-                            value = state.strokeWidth,
-                            onValueChange = { viewModel.setStrokeWidth(it) },
-                            valueRange = 1f..50f,
-                            modifier = Modifier.width(220.dp),
-                            colors = SliderDefaults.colors(
-                                thumbColor = BrandOrange,
-                                activeTrackColor = BrandOrange,
-                                inactiveTrackColor = Color(0xFFFFEDD5)
+                    "ink" -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        DockPopover(maxWidth = 360.dp, maxHeight = 210.dp, scrollable = false) {
+                            InkToolPanel(
+                                state = state,
+                                viewModel = viewModel,
+                                showColorWheel = showInkColorWheel,
+                                onToggleColorWheel = { showInkColorWheel = !showInkColorWheel },
+                                onClose = {
+                                    panel = null
+                                    showInkColorWheel = false
+                                }
                             )
-                        )
+                        }
+                        if (showInkColorWheel) {
+                            val activeColor = if (state.useSecondaryPenColor) state.secondaryColor else state.selectedColor
+                            ColorWheelPanel(
+                                initialColor = if (activeColor == 0) 0xFF1B1F2A.toInt() else activeColor,
+                                isDark = state.isDarkTheme,
+                                title = stringResource(R.string.ink_colour),
+                                onColorSelected = { color ->
+                                    if (state.useSecondaryPenColor) {
+                                        viewModel.setSecondaryColor(color)
+                                    } else {
+                                        viewModel.setColor(color)
+                                    }
+                                },
+                                onClose = { showInkColorWheel = false }
+                            )
+                        }
                     }
-                    "background" -> DockPopover(title = "Background", onClose = { panel = null }) {
+                    "color" -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        DockPopover(title = "Stroke & Width", onClose = { panel = null; showStrokeColorWheel = false }) {
+                            ToolbarColorSwatches(
+                                selected = state.selectedColor,
+                                isDark = state.isDarkTheme,
+                                swatchSize = 22.dp,
+                                isPaletteOpen = showStrokeColorWheel,
+                                onTogglePalette = { showStrokeColorWheel = !showStrokeColorWheel },
+                                onPick = { viewModel.setColor(it) }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Slider(
+                                value = state.strokeWidth,
+                                onValueChange = { viewModel.setStrokeWidth(it) },
+                                valueRange = 1f..50f,
+                                modifier = Modifier.width(220.dp),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = BrandOrange,
+                                    activeTrackColor = BrandOrange,
+                                    inactiveTrackColor = Color(0xFFFFEDD5)
+                                )
+                            )
+                        }
+                        if (showStrokeColorWheel) {
+                            ColorWheelPanel(
+                                initialColor = if (state.selectedColor == 0) 0xFF1B1F2A.toInt() else state.selectedColor,
+                                isDark = state.isDarkTheme,
+                                title = stringResource(R.string.custom_color),
+                                onColorSelected = { viewModel.setColor(it) },
+                                onClose = { showStrokeColorWheel = false }
+                            )
+                        }
+                    }
+                    "background" -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        DockPopover(title = "Background", onClose = { panel = null; showBgColorWheel = false }) {
                         Text(stringResource(R.string.bg_board_styles), fontSize = 11.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
 
@@ -2641,7 +2875,7 @@ fun AvitriSphareWhiteboardChrome(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.clickable {
                                         if (type == CanvasBackground.CUSTOM) {
-                                            val hasImage = state.strokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                                            val hasImage = state.boardImages().isNotEmpty()
                                             if (hasImage) {
                                                 viewModel.setSelectedImageAsBackground()
                                             } else {
@@ -2658,7 +2892,7 @@ fun AvitriSphareWhiteboardChrome(
                                         isSelected = state.canvasBackground == type,
                                         onClick = {
                                             if (type == CanvasBackground.CUSTOM) {
-                                                val hasImage = state.strokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                                                val hasImage = state.boardImages().isNotEmpty()
                                                 if (hasImage) {
                                                     viewModel.setSelectedImageAsBackground()
                                                 } else {
@@ -2685,11 +2919,143 @@ fun AvitriSphareWhiteboardChrome(
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
                         Spacer(Modifier.height(8.dp))
 
+                        Text("Canvas Background Color", fontSize = 11.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+
+                        val bgPresets = listOf(
+                            0xFFFFFFFF.toInt() to "White",
+                            0xFFFFFBEB.toInt() to "Cream",
+                            0xFF1B4332.toInt() to "Green",
+                            0xFF1E293B.toInt() to "Navy",
+                            0xFF18181B.toInt() to "Black"
+                        )
+                        val isCustomActive = state.customBackgroundColor != null && state.customBackgroundColor !in bgPresets.map { it.first }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            bgPresets.forEach { (color, label) ->
+                                val isSelected = if (state.customBackgroundColor != null) {
+                                    state.customBackgroundColor == color
+                                } else {
+                                    (color == 0xFFFFFFFF.toInt() && state.canvasBackground != CanvasBackground.DARK) ||
+                                    (color == 0xFF18181B.toInt() && state.canvasBackground == CanvasBackground.DARK)
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.clickable {
+                                        viewModel.setPageBackgroundColor(color)
+                                    }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(color))
+                                            .border(
+                                                width = if (isSelected) 3.dp else 1.dp,
+                                                color = if (isSelected) BrandOrange else Color(0xFFD1D5DB),
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            val isLight = color == 0xFFFFFFFF.toInt() || color == 0xFFFFFBEB.toInt()
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = if (isLight) Color(0xFF1E293B) else Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = label,
+                                        fontSize = 10.sp,
+                                        color = if (isSelected) BrandOrange else Color(0xFF6B7280),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+
+                            // Custom Color Picker Button
+                            val pickerBrush = if (isCustomActive && state.customBackgroundColor != null) {
+                                androidx.compose.ui.graphics.SolidColor(Color(state.customBackgroundColor))
+                            } else {
+                                Brush.sweepGradient(
+                                    listOf(
+                                        Color.Red, Color.Yellow, Color.Green, Color.Cyan,
+                                        Color.Blue, Color.Magenta, Color.Red
+                                    )
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable {
+                                    showBgColorWheel = !showBgColorWheel
+                                }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(pickerBrush)
+                                        .border(
+                                            width = if (isCustomActive) 3.dp else 1.5.dp,
+                                            color = if (isCustomActive) BrandOrange else Color(0xFFE2E8F0),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isCustomActive) {
+                                        val isLight = state.customBackgroundColor?.let { col ->
+                                            val r = (col shr 16) and 0xFF
+                                            val g = (col shr 8) and 0xFF
+                                            val b = col and 0xFF
+                                            (0.299 * r + 0.587 * g + 0.114 * b) >= 128
+                                        } ?: true
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = if (isLight) Color(0xFF1E293B) else Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Palette,
+                                            contentDescription = "Custom Color",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = if (isCustomActive && state.customBackgroundColor != null) {
+                                        String.format("#%06X", state.customBackgroundColor and 0xFFFFFF)
+                                    } else "Picker",
+                                    fontSize = 10.sp,
+                                    color = if (isCustomActive) BrandOrange else Color(0xFF6B7280),
+                                    fontWeight = if (isCustomActive) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+                        Spacer(Modifier.height(8.dp))
+
                         Text(stringResource(R.string.bg_selected_image_title), fontSize = 11.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
 
-                        val hasSelectedImage = state.strokes.any { it.id in state.selectedStrokeIds && it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
-                        val hasAnyImage = state.strokes.any { it.strokeType == StrokeType.IMAGE && it.imageUri.isNotBlank() }
+                        val boardImages = state.boardImages()
+                        val hasSelectedImage = boardImages.any { it.id in state.selectedStrokeIds }
+                        val hasAnyImage = boardImages.isNotEmpty()
 
                         Row(
                             modifier = Modifier
@@ -2771,6 +3137,19 @@ fun AvitriSphareWhiteboardChrome(
                             }
                         }
                     }
+
+                    if (showBgColorWheel) {
+                        ColorWheelPanel(
+                            initialColor = state.customBackgroundColor ?: 0xFFFFFFFF.toInt(),
+                            isDark = state.isDarkTheme,
+                            title = "Background Color",
+                            onColorSelected = { color: Int ->
+                                viewModel.setPageBackgroundColor(color)
+                            },
+                            onClose = { showBgColorWheel = false }
+                        )
+                    }
+                }
                 }
             }
         }
@@ -2799,6 +3178,7 @@ fun getToolDisplayInfo(id: String): ToolDisplayInfo {
         "eraser" -> ToolDisplayInfo(id, stringResource(R.string.tool_eraser), Icons.Default.AutoFixNormal, Color(0xFFEC4899))
         "laser" -> ToolDisplayInfo(id, stringResource(R.string.tool_laser), Icons.Default.Highlight, Color(0xFFEAB308))
         "geometry" -> ToolDisplayInfo(id, stringResource(R.string.tool_geometry), Icons.Default.ChangeHistory, Color(0xFF10B981))
+        "models" -> ToolDisplayInfo(id, stringResource(R.string.tool_3d_models), Icons.Default.ViewInAr, Color(0xFF6366F1))
         "tools" -> ToolDisplayInfo(id, stringResource(R.string.tool_tools), Icons.Default.Widgets, Color(0xFF8B5CF6))
         "undo" -> ToolDisplayInfo(id, stringResource(R.string.tool_undo), Icons.Default.Undo, Color(0xFFF59E0B))
         "redo" -> ToolDisplayInfo(id, stringResource(R.string.tool_redo), Icons.Default.Redo, Color(0xFFF97316))
@@ -2822,6 +3202,7 @@ fun getToolName(context: android.content.Context, id: String): String {
         "eraser" -> context.getString(R.string.tool_eraser)
         "laser" -> context.getString(R.string.tool_laser)
         "geometry" -> context.getString(R.string.tool_geometry)
+        "models" -> context.getString(R.string.tool_3d_models)
         "tools" -> context.getString(R.string.tool_tools)
         "undo" -> context.getString(R.string.tool_undo)
         "redo" -> context.getString(R.string.tool_redo)
@@ -2835,6 +3216,38 @@ fun getToolName(context: android.content.Context, id: String): String {
 }
 
 @Composable
+private fun VerticalDockBar(
+    modifier: Modifier = Modifier,
+    cornerRadius: androidx.compose.ui.unit.Dp = 22.dp,
+    isDark: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { /* consume toolbar taps so the canvas cannot dismiss the panel */ }
+            .figmaDropShadow(
+                cornerRadius = cornerRadius,
+                offsetY = 8.dp,
+                blurRadius = 20.dp,
+                shadowColor = if (isDark) Color(0x40000000) else Color(0x30F26A1B)
+            ),
+        shape = RoundedCornerShape(cornerRadius),
+        color = if (isDark) Color(0xFF1E293B) else DockBackgroundColor,
+        border = if (isDark) BorderStroke(1.dp, Color(0xFF334155)) else DockBorder,
+        shadowElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content
+        )
+    }
+}
+
+@Composable
 private fun DockBar(
     modifier: Modifier = Modifier,
     cornerRadius: androidx.compose.ui.unit.Dp = 22.dp,
@@ -2842,7 +3255,12 @@ private fun DockBar(
     content: @Composable RowScope.() -> Unit
 ) {
     Surface(
-        modifier = modifier.figmaDropShadow(
+        modifier = modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { /* consume toolbar taps so the canvas cannot dismiss the panel */ }
+            .figmaDropShadow(
             cornerRadius = cornerRadius,
             offsetY = 8.dp,
             blurRadius = 20.dp,
@@ -2869,6 +3287,7 @@ private fun DockItem(
     enabled: Boolean = true,
     tint: Color = Color(0xFF2563EB),
     swatch: Int? = null,
+    fillWidth: Boolean = false,
     modifier: Modifier = Modifier,
     isDark: Boolean = LocalDarkTheme.current,
     onClick: () -> Unit
@@ -2878,7 +3297,9 @@ private fun DockItem(
 
     Box(
         modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .padding(horizontal = 2.dp)
+            .heightIn(min = 44.dp)
             .then(
                 if (active) {
                     Modifier
@@ -2898,7 +3319,10 @@ private fun DockItem(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = if (active) 12.dp else 6.dp, vertical = if (active) 5.dp else 4.dp),
+            .padding(
+                horizontal = if (fillWidth) 4.dp else if (active) 12.dp else 6.dp,
+                vertical = if (active) 5.dp else 4.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -2931,7 +3355,8 @@ private fun DockItem(
                         else (if (isDark) Color(0xFFCBD5E1) else DockLabel),
                 fontSize = 9.5.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -2942,9 +3367,11 @@ private fun PenSplitDockItem(
     icon: ImageVector = Icons.Default.Draw,
     label: String,
     active: Boolean,
+    fillWidth: Boolean = false,
     modifier: Modifier = Modifier,
     isDark: Boolean = LocalDarkTheme.current,
     onPenClick: () -> Unit,
+    onPenDoubleClick: () -> Unit = {},
     onDropdownClick: () -> Unit
 ) {
     val activeBg = Color(0xFFF26A1B)
@@ -2952,9 +3379,12 @@ private fun PenSplitDockItem(
     val inactiveIconColor = Color(0xFF2563EB)
     val inactiveTextColor = if (isDark) Color(0xFFCBD5E1) else DockLabel
     val activeShape = RoundedCornerShape(14.dp)
+    val currentOnPenClick by rememberUpdatedState(onPenClick)
+    val currentOnPenDoubleClick by rememberUpdatedState(onPenDoubleClick)
 
     Row(
         modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(46.dp)
             .padding(horizontal = 2.dp)
             .then(
@@ -2972,14 +3402,26 @@ private fun PenSplitDockItem(
                     Modifier.clip(RoundedCornerShape(12.dp))
                 }
             ),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (fillWidth) Arrangement.Center else Arrangement.Start
     ) {
         // Left: Pen Tool Button (Activates Pen when tapped)
         Box(
             modifier = Modifier
+                .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                 .fillMaxHeight()
-                .clickable(onClick = onPenClick)
-                .padding(start = if (active) 10.dp else 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { currentOnPenClick() },
+                        onDoubleTap = { currentOnPenDoubleClick() }
+                    )
+                }
+                .padding(
+                    start = if (fillWidth) 3.dp else if (active) 10.dp else 6.dp,
+                    end = if (fillWidth) 2.dp else 4.dp,
+                    top = 2.dp,
+                    bottom = 2.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -2998,7 +3440,8 @@ private fun PenSplitDockItem(
                     color = if (active) activeContentColor else inactiveTextColor,
                     fontSize = 9.5.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -3019,7 +3462,10 @@ private fun PenSplitDockItem(
             modifier = Modifier
                 .fillMaxHeight()
                 .clickable(onClick = onDropdownClick)
-                .padding(start = 2.dp, end = if (active) 8.dp else 4.dp),
+                .padding(
+                    start = 2.dp,
+                    end = if (fillWidth) 3.dp else if (active) 8.dp else 4.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -3028,6 +3474,533 @@ private fun PenSplitDockItem(
                 tint = if (active) activeContentColor else (if (isDark) Color(0xFFCBD5E1) else Color(0xFF64748B)),
                 modifier = Modifier.size(13.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun ToolbarToolItemButton(
+    toolId: String,
+    state: CanvasState,
+    viewModel: CanvasViewModel,
+    activeDockTool: ActiveDockTool,
+    panel: String?,
+    isCurtainVisible: Boolean,
+    fillWidth: Boolean,
+    onSetPanel: (String?) -> Unit,
+    onTogglePanel: (String) -> Unit,
+    onToolIconBounds: (String, Rect) -> Unit,
+    onOpenMindmapTemplates: () -> Unit,
+    onInsertImage: () -> Unit,
+    onClear: () -> Unit,
+    onSave: () -> Unit,
+    onToggleCurtain: () -> Unit,
+    onOpen3DLibrary: () -> Unit,
+    context: android.content.Context
+) {
+    when (toolId) {
+        "select" -> {
+            DockItem(
+                icon = Icons.Default.NearMe,
+                label = stringResource(R.string.tool_select),
+                active = activeDockTool == ActiveDockTool.SELECT,
+                tint = BrandOrange,
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("select", it.boundsInRoot()) }
+            ) {
+                onSetPanel(null)
+                viewModel.setTool(WhiteboardTool.SELECT)
+            }
+        }
+        "pen" -> {
+            val activePenTool = if (state.useSecondaryPenColor) state.secondaryInkTool else state.inkTool
+            PenSplitDockItem(
+                icon = writingToolIcon(activePenTool),
+                label = localizedToolLabel(activePenTool),
+                active = activeDockTool == ActiveDockTool.PEN,
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("ink", it.boundsInRoot()) },
+                onPenClick = {
+                    val current = viewModel.state.value
+                    if (current.useSecondaryPenColor) {
+                        viewModel.setSecondaryInkTool(current.secondaryInkTool)
+                    } else {
+                        viewModel.setTool(current.inkTool)
+                    }
+                    onTogglePanel("ink")
+                },
+                onPenDoubleClick = {
+                    viewModel.toggleActivePenTip()
+                    val next = viewModel.state.value.useSecondaryPenColor
+                    Toast.makeText(
+                        context,
+                        if (next) "Tip 2 active" else "Tip 1 active",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDropdownClick = {
+                    onTogglePanel("ink")
+                }
+            )
+        }
+        "smart_write" -> {
+            DockItem(
+                icon = Icons.Default.Draw,
+                label = "Smart Write",
+                active = state.smartWriteEnabled,
+                tint = BrandOrange,
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("smart_write", it.boundsInRoot()) }
+            ) {
+                viewModel.setSmartWriteEnabled(!state.smartWriteEnabled)
+                val msg = if (!state.smartWriteEnabled) "Smart Write enabled" else "Smart Write disabled"
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+        "shape_rec" -> {
+            DockItem(
+                icon = Icons.Default.AutoFixHigh,
+                label = "Shape Rec",
+                active = state.isDrawToShapeEnabled,
+                tint = BrandOrange,
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("shape_rec", it.boundsInRoot()) }
+            ) {
+                viewModel.toggleDrawToShape()
+                val msg = if (!state.isDrawToShapeEnabled) "Shape Recognition enabled" else "Shape Recognition disabled"
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+        "flowchart" -> {
+            DockItem(
+                icon = Icons.Default.Hub,
+                label = "Mind Map",
+                active = false,
+                tint = BrandOrange,
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("flowchart", it.boundsInRoot()) }
+            ) {
+                onSetPanel(null)
+                onOpenMindmapTemplates()
+            }
+        }
+        "stickers" -> {
+            DockItem(
+                icon = Icons.Default.Star,
+                label = stringResource(R.string.tool_stickers),
+                active = activeDockTool == ActiveDockTool.STICKERS,
+                tint = Color(0xFFF59E0B),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("stickers", it.boundsInRoot()) }
+            ) {
+                viewModel.clearSelection()
+                onTogglePanel("stickers")
+            }
+        }
+        "shapes" -> {
+            DockItem(
+                icon = Icons.Default.Category,
+                label = stringResource(R.string.tool_shapes),
+                active = activeDockTool == ActiveDockTool.SHAPES,
+                tint = Color(0xFF8B5CF6),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("shapes", it.boundsInRoot()) }
+            ) {
+                if (panel == "shapes") {
+                    onSetPanel(null)
+                } else {
+                    onSetPanel("shapes")
+                    viewModel.setTool(WhiteboardTool.SHAPE)
+                }
+            }
+        }
+        "eraser" -> {
+            DockItem(
+                icon = Icons.Default.AutoFixNormal,
+                label = stringResource(R.string.tool_eraser),
+                active = activeDockTool == ActiveDockTool.ERASER,
+                tint = Color(0xFFEC4899),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("eraser", it.boundsInRoot()) }
+            ) {
+                viewModel.setTool(WhiteboardTool.ERASER)
+                onTogglePanel("eraser")
+            }
+        }
+        "laser" -> {
+            DockItem(
+                icon = Icons.Default.Highlight,
+                label = stringResource(R.string.tool_laser),
+                active = activeDockTool == ActiveDockTool.LASER,
+                tint = Color(0xFFEAB308),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("laser", it.boundsInRoot()) }
+            ) {
+                onSetPanel(null)
+                viewModel.setTool(WhiteboardTool.LASER)
+            }
+        }
+        "geometry" -> {
+            DockItem(
+                icon = Icons.Default.ChangeHistory,
+                label = stringResource(R.string.tool_geometry),
+                active = activeDockTool == ActiveDockTool.GEOMETRY,
+                tint = Color(0xFF10B981),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("geometry", it.boundsInRoot()) }
+            ) { onTogglePanel("geometry") }
+        }
+        "models" -> {
+            DockItem(
+                icon = Icons.Default.ViewInAr,
+                label = stringResource(R.string.tool_3d_models),
+                tint = Color(0xFF6366F1),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("models", it.boundsInRoot()) }
+            ) {
+                onSetPanel(null)
+                onOpen3DLibrary()
+            }
+        }
+        "tools" -> {
+            DockItem(
+                icon = Icons.Default.Widgets,
+                label = stringResource(R.string.tool_tools),
+                active = activeDockTool == ActiveDockTool.TOOLS,
+                tint = Color(0xFF8B5CF6),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("utilities", it.boundsInRoot()) }
+            ) { onTogglePanel("utilities") }
+        }
+        "text" -> {
+            DockItem(
+                icon = Icons.Default.TextFields,
+                label = stringResource(R.string.util_text),
+                active = state.currentTool == WhiteboardTool.TEXT,
+                tint = BrandOrange,
+                fillWidth = fillWidth
+            ) {
+                onSetPanel(null)
+                viewModel.setTool(WhiteboardTool.TEXT)
+            }
+        }
+        "image" -> {
+            DockItem(
+                icon = Icons.Default.Image,
+                label = stringResource(R.string.util_image),
+                active = false,
+                tint = Color(0xFF0EA5E9),
+                fillWidth = fillWidth
+            ) {
+                onSetPanel(null)
+                onInsertImage()
+            }
+        }
+        "clear" -> {
+            DockItem(
+                icon = Icons.Default.LayersClear,
+                label = stringResource(R.string.clear_all),
+                active = false,
+                tint = Color(0xFFEF4444),
+                fillWidth = fillWidth
+            ) {
+                onSetPanel(null)
+                onClear()
+            }
+        }
+        "background" -> {
+            DockItem(
+                icon = Icons.Default.GridOn,
+                label = stringResource(R.string.popover_background),
+                active = panel == "background",
+                tint = Color(0xFF10B981),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("background", it.boundsInRoot()) }
+            ) {
+                onTogglePanel("background")
+            }
+        }
+        "undo" -> {
+            DockItem(
+                icon = Icons.Default.Undo,
+                label = stringResource(R.string.tool_undo),
+                enabled = state.canUndo,
+                tint = Color(0xFFF59E0B),
+                fillWidth = fillWidth
+            ) {
+                onSetPanel(null)
+                viewModel.undo()
+            }
+        }
+        "redo" -> {
+            DockItem(
+                icon = Icons.Default.Redo,
+                label = stringResource(R.string.tool_redo),
+                enabled = state.canRedo,
+                tint = Color(0xFFF97316),
+                fillWidth = fillWidth
+            ) {
+                onSetPanel(null)
+                viewModel.redo()
+            }
+        }
+        "save" -> {
+            DockItem(
+                icon = Icons.Default.Save,
+                label = stringResource(R.string.tool_save),
+                tint = Color(0xFF10B981),
+                fillWidth = fillWidth
+            ) {
+                onSetPanel(null)
+                onSave()
+                Toast.makeText(context, context.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show()
+            }
+        }
+        "curtain" -> {
+            DockItem(
+                icon = Icons.Default.Curtains,
+                label = stringResource(R.string.curtain_title),
+                active = isCurtainVisible,
+                tint = Color(0xFF8B5CF6),
+                fillWidth = fillWidth,
+                modifier = Modifier.onGloballyPositioned { onToolIconBounds("curtain", it.boundsInRoot()) }
+            ) {
+                onSetPanel(null)
+                onToggleCurtain()
+            }
+        }
+    }
+}
+
+/**
+ * Primary-colored arrow icon control shared by navbar collapse and restore triggers.
+ */
+@Composable
+private fun NavbarGradientArrowButton(
+    icon: ImageVector,
+    contentDescription: String,
+    compactVertical: Boolean = false,
+    iconSize: androidx.compose.ui.unit.Dp = 28.dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(if (compactVertical) 34.dp else 42.dp)
+            .width(if (compactVertical) 48.dp else 36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = BrandOrange,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Arrow control to collapse/hide the navigation bar, pointing toward the dock.
+ */
+@Composable
+private fun HideNavbarButton(
+    compactVertical: Boolean = false,
+    onBoundsChanged: (Rect) -> Unit,
+    onClick: () -> Unit
+) {
+    NavbarGradientArrowButton(
+        icon = if (compactVertical) Icons.Default.KeyboardArrowUp else Icons.Default.ChevronLeft,
+        contentDescription = "Hide navigation bar",
+        compactVertical = compactVertical,
+        modifier = Modifier.onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) },
+        onClick = onClick
+    )
+}
+
+/**
+ * Primary-colored arrow shown when the page thumbnail strip is collapsed to restore it.
+ */
+@Composable
+private fun PagesRestoreButton(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .width(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = "Show pages list",
+            tint = BrandOrange,
+            modifier = Modifier.size(28.dp)
+        )
+    }
+}
+
+/**
+ * Horizontal strip of page preview thumbnails plus add-page and collapse controls.
+ */
+@Composable
+private fun PagesThumbnailStrip(
+    state: CanvasState,
+    viewModel: CanvasViewModel,
+    onPageMenuIndex: (Int) -> Unit,
+    onHidePagesList: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val count = state.pageCount.coerceAtLeast(1)
+        val documentOpen = state.document != null
+        val firstThumb = if (documentOpen) (state.pageIndex - 2).coerceAtLeast(0) else 0
+        val lastThumb = if (documentOpen) (state.pageIndex + 3).coerceAtMost(count - 1) else count - 1
+        val totalThumbnails = (lastThumb - firstThumb + 1).coerceAtLeast(0)
+
+        val actionButtons: @Composable () -> Unit = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                if (state.document == null && state.pageCount < 50) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { viewModel.addPage() }
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(width = 76.dp, height = 48.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (state.isDarkTheme) Color(0xFF262626) else Color(0xFFF1F5F9),
+                            border = BorderStroke(1.dp, if (state.isDarkTheme) Color(0xFF404040) else Color(0xFFCBD5E1)),
+                            shadowElevation = 0.dp
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = "Add page",
+                                    tint = Color(0xFF2563EB),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "",
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onHidePagesList),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.ChevronLeft,
+                            contentDescription = "Hide pages list",
+                            tint = BrandOrange,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = "",
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
+
+        // Total width required: each thumbnail is 84.dp, action buttons are ~136.dp
+        val requiredWidth = (totalThumbnails * 84).dp + 136.dp
+        val isOverflowing = requiredWidth > maxWidth
+
+        if (isOverflowing) {
+            val pagesLazyListState = rememberLazyListState()
+
+            LaunchedEffect(state.pageIndex) {
+                val targetItem = (state.pageIndex - firstThumb).coerceAtLeast(0)
+                pagesLazyListState.animateScrollToItem(targetItem)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                LazyRow(
+                    state = pagesLazyListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    items(totalThumbnails) { offset ->
+                        val index = firstThumb + offset
+                        val strokes = if (index == state.pageIndex) {
+                            state.strokes
+                        } else {
+                            state.pagePreviews.getOrElse(index) { emptyList() }
+                        }
+                        val pageBgKey = state.pageBackgroundKeys.getOrElse(index) {
+                            if (state.isDarkCanvas) CanvasBackground.DARK.key else CanvasBackground.DOTTED.key
+                        }
+                        val isPageDark = CanvasBackground.fromKey(pageBgKey) == CanvasBackground.DARK
+                        PageThumbnail(
+                            index = index,
+                            title = state.pageTitles.getOrElse(index) { "Page ${index + 1}" },
+                            strokes = strokes,
+                            selected = index == state.pageIndex,
+                            dark = isPageDark,
+                            onClick = { viewModel.selectPage(index) },
+                            onOptionsClick = { onPageMenuIndex(index) },
+                            onLongClick = { onPageMenuIndex(index) }
+                        )
+                    }
+                }
+
+                actionButtons()
+            }
+        } else {
+            Row(
+                modifier = Modifier.wrapContentWidth(Alignment.Start),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                for (index in firstThumb..lastThumb) {
+                    val strokes = if (index == state.pageIndex) {
+                        state.strokes
+                    } else {
+                        state.pagePreviews.getOrElse(index) { emptyList() }
+                    }
+                    val pageBgKey = state.pageBackgroundKeys.getOrElse(index) {
+                        if (state.isDarkCanvas) CanvasBackground.DARK.key else CanvasBackground.DOTTED.key
+                    }
+                    val isPageDark = CanvasBackground.fromKey(pageBgKey) == CanvasBackground.DARK
+                    PageThumbnail(
+                        index = index,
+                        title = state.pageTitles.getOrElse(index) { "Page ${index + 1}" },
+                        strokes = strokes,
+                        selected = index == state.pageIndex,
+                        dark = isPageDark,
+                        onClick = { viewModel.selectPage(index) },
+                        onOptionsClick = { onPageMenuIndex(index) },
+                        onLongClick = { onPageMenuIndex(index) }
+                    )
+                }
+
+                actionButtons()
+            }
         }
     }
 }
@@ -3051,7 +4024,6 @@ private fun DockPopover(
         shadowElevation = 14.dp,
         border = BorderStroke(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)),
         modifier = modifier
-            .padding(bottom = 6.dp)
             .widthIn(min = 200.dp, max = maxWidth)
     ) {
         Column(
@@ -3255,6 +4227,10 @@ private fun PageThumbnail(
     onOptionsClick: () -> Unit = {},
     onLongClick: () -> Unit = {}
 ) {
+    val isAppDark = LocalDarkTheme.current
+    val unselectedBorder = if (isAppDark) Color(0xFF475569) else Color(0xFFD1D5DB)
+    val unselectedLabel = if (isAppDark) Color(0xFF94A3B8) else Color(0xFF6B7280)
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -3263,7 +4239,7 @@ private fun PageThumbnail(
             modifier = Modifier
                 .size(width = 76.dp, height = 48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (selected) Color(0xFF6366F1) else Color(0xFFD1D5DB))
+                .background(if (selected) BrandOrange else unselectedBorder)
                 .padding(2.dp)
         ) {
             Canvas(
@@ -3413,7 +4389,7 @@ private fun PageThumbnail(
         }
         Text(
             text = title.take(12),
-            color = if (selected) Color(0xFF4F46E5) else Color(0xFF6B7280),
+            color = if (selected) BrandOrange else unselectedLabel,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
         )

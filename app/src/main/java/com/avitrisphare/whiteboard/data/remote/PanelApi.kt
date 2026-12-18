@@ -62,6 +62,34 @@ class PanelApi(
         post("/api/v1/auth/logout", "{}", accessToken)
     }
 
+    enum class SessionCheckResult {
+        Valid,
+        Unauthorized,
+        NetworkError
+    }
+
+    suspend fun checkTeacherSession(accessToken: String): SessionCheckResult {
+        if (accessToken.isBlank()) return SessionCheckResult.Unauthorized
+        return when (val http = get("/api/v1/users/me", accessToken)) {
+            is HttpResult.Body -> SessionCheckResult.Valid
+            is HttpResult.Failed -> {
+                if (http.code == 401 || http.code == 403) {
+                    SessionCheckResult.Unauthorized
+                } else {
+                    SessionCheckResult.NetworkError
+                }
+            }
+        }
+    }
+
+    suspend fun getTeacherProfile(accessToken: String): ApiCall<TeacherSelfProfile> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        return when (val http = get("/api/v1/teachers/me/profile", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseTeacherSelfProfile(http.json)
+        }
+    }
+
     /**
      * Sends a base64-encoded PNG of the selected strokes to the backend.
      * The backend holds Vision API credentials; the app never touches them.
@@ -87,29 +115,44 @@ class PanelApi(
     suspend fun loadClassBriefing(
         accessToken: String,
         classroomId: String?,
-        classroomName: String
+        classroomName: String,
+        licenseKey: String? = null
     ): ClassBriefing {
         if (accessToken.isBlank()) return ClassBriefing.unavailable()
-        val lessonsPath = classroomId
-            ?.takeIf { it.isNotBlank() }
-            ?.let { "/api/v1/classrooms/$it/lessons" }
-        val homeworkPath = classroomId
-            ?.takeIf { it.isNotBlank() }
+        val validClassroomId = classroomId?.takeIf { it.isNotBlank() }
+        val lessonsPath = validClassroomId?.let { "/api/v1/classrooms/$it/lessons" }
+        val rosterPath = validClassroomId?.let { "/api/v1/attendance/classes/$it/students" }
+        val homeworkPath = validClassroomId
             ?.let { "/api/v1/homework?classroomId=$it" }
             ?: "/api/v1/homework"
+        val licenseHeaders = licenseKey?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Panel-License" to it) }
+            ?: emptyMap()
         return try {
             coroutineScope {
                 val classes = async { authedJson("/api/v1/me/classes", accessToken) }
                 val lessons = async { lessonsPath?.let { authedJson(it, accessToken) } }
                 val attendance = async { authedJson("/api/v1/attendance/classes", accessToken) }
+                val roster = async { rosterPath?.let { authedJson(it, accessToken, licenseHeaders) } }
                 val homework = async { authedJson(homeworkPath, accessToken) }
+                val timetable = async { authedJson("/api/v1/timetable/teacher", accessToken) }
+                val doubts = async { authedJson("/api/v1/doubts", accessToken) }
+                val assessmentsPath = classroomId
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "/api/v1/assessments?classroomId=$it" }
+                    ?: "/api/v1/assessments"
+                val assessments = async { authedJson(assessmentsPath, accessToken) }
                 buildClassBriefing(
                     classroomId = classroomId,
                     classroomName = classroomName,
                     classesJson = classes.await(),
                     lessonsJson = lessons.await(),
                     attendanceJson = attendance.await(),
-                    homeworkJson = homework.await()
+                    homeworkJson = homework.await(),
+                    timetableJson = timetable.await(),
+                    doubtsJson = doubts.await(),
+                    assessmentsJson = assessments.await(),
+                    rosterJson = roster.await()
                 )
             }
         } catch (_: Exception) {
@@ -117,16 +160,205 @@ class PanelApi(
         }
     }
 
-    private suspend fun authedJson(path: String, bearer: String): String? {
-        return when (val http = get(path, bearer)) {
+    suspend fun resolveClassroomId(
+        accessToken: String,
+        preferredClassroomId: String?,
+        classroomName: String
+    ): String? {
+        if (!preferredClassroomId.isNullOrBlank()) return preferredClassroomId
+        return when (val res = getAttendanceClasses(accessToken)) {
+            is ApiCall.Ok -> res.value.firstOrNull { it.name.equals(classroomName, ignoreCase = true) }?.id
+                ?: res.value.firstOrNull()?.id
+            is ApiCall.Err -> null
+        }
+    }
+
+    suspend fun getAttendanceClasses(accessToken: String): ApiCall<List<PanelAttendanceClass>> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        return when (val http = get("/api/v1/attendance/classes", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseAttendanceClasses(http.json)
+        }
+    }
+
+    suspend fun getClassAttendanceRoster(
+        accessToken: String,
+        classroomId: String,
+        date: String? = null,
+        licenseKey: String? = null
+    ): ApiCall<PanelClassRoster> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        if (classroomId.isBlank()) return ApiCall.Err("No classroom is linked to this panel.")
+        val query = date?.takeIf { it.isNotBlank() }?.let { "?date=$it" }.orEmpty()
+        val extra = licenseKey?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Panel-License" to it) }
+            ?: emptyMap()
+        return when (val http = get("/api/v1/attendance/classes/$classroomId/students$query", accessToken, extra)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseClassRoster(http.json)
+        }
+    }
+
+    suspend fun markAttendance(
+        accessToken: String,
+        classroomId: String,
+        date: String,
+        records: List<PanelAttendanceRecordInput>,
+        licenseKey: String? = null,
+        channel: String = "REGISTER"
+    ): ApiCall<PanelMarkAttendanceResult> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        if (classroomId.isBlank()) return ApiCall.Err("No classroom is linked to this panel.")
+        val body = gson.toJson(
+            mapOf(
+                "classroomId" to classroomId,
+                "date" to date,
+                "channel" to channel,
+                "records" to records.map { rec ->
+                    buildMap<String, Any?> {
+                        put("studentId", rec.studentId)
+                        put("status", rec.status)
+                        put("remarks", rec.remarks)
+                        put("source", rec.source)
+                    }
+                }
+            )
+        )
+        val extra = licenseKey?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Panel-License" to it) }
+            ?: emptyMap()
+        return when (val http = post("/api/v1/attendance/mark", body, accessToken, extraHeaders = extra)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseMarkAttendanceResult(http.json)
+        }
+    }
+
+    suspend fun requestAttendanceCorrection(
+        accessToken: String,
+        classroomId: String,
+        date: String,
+        reason: String
+    ): ApiCall<String> {
+        val body = gson.toJson(
+            mapOf(
+                "classroomId" to classroomId,
+                "date" to date,
+                "reason" to reason
+            )
+        )
+        return when (val http = post("/api/v1/attendance/correction-request", body, accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> ApiCall.Ok(
+                try {
+                    com.google.gson.JsonParser.parseString(http.json).asJsonObject
+                        .get("message")?.asString ?: "Correction request sent to school administrator."
+                } catch (_: Exception) {
+                    "Correction request sent to school administrator."
+                }
+            )
+        }
+    }
+
+    suspend fun loadTeacherTimetable(accessToken: String): ApiCall<List<RemoteTimetablePeriod>> {
+        return when (val http = get("/api/v1/timetable/teacher", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> ApiCall.Ok(parseTimetablePeriods(http.json))
+        }
+    }
+
+    suspend fun loadCalendarEvents(accessToken: String): ApiCall<List<RemoteCalendarEvent>> {
+        return when (val http = get("/api/v1/calendar/events", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> ApiCall.Ok(parseCalendarEvents(http.json))
+        }
+    }
+
+    suspend fun loadAssessments(
+        accessToken: String,
+        classroomId: String?,
+        classroomName: String
+    ): ApiCall<List<RemoteAssessmentSummary>> {
+        val resolvedId = resolveClassroomId(accessToken, classroomId, classroomName)
+        val path = if (!resolvedId.isNullOrBlank()) {
+            "/api/v1/assessments?classroomId=$resolvedId"
+        } else {
+            "/api/v1/assessments"
+        }
+        return when (val http = get(path, accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> ApiCall.Ok(parseAssessmentsList(http.json))
+        }
+    }
+
+    suspend fun loadAssessmentDetail(
+        accessToken: String,
+        assessmentId: String
+    ): ApiCall<RemoteAssessmentDetail> {
+        return when (val http = get("/api/v1/assessments/$assessmentId", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseAssessmentDetail(http.json)
+        }
+    }
+
+    suspend fun loadDoubts(
+        accessToken: String,
+        status: String = "ALL",
+        subject: String = "ALL",
+        search: String = ""
+    ): ApiCall<List<RemoteDoubtThread>> {
+        val params = buildList {
+            if (status != "ALL") add("status=${java.net.URLEncoder.encode(status, "UTF-8")}")
+            if (subject != "ALL") add("subject=${java.net.URLEncoder.encode(subject, "UTF-8")}")
+            if (search.isNotBlank()) add("search=${java.net.URLEncoder.encode(search, "UTF-8")}")
+        }
+        val path = if (params.isEmpty()) "/api/v1/doubts" else "/api/v1/doubts?${params.joinToString("&")}"
+        return when (val http = get(path, accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> ApiCall.Ok(parseDoubtsList(http.json))
+        }
+    }
+
+    suspend fun replyToDoubt(
+        accessToken: String,
+        doubtId: String,
+        text: String
+    ): ApiCall<RemoteDoubtThread> {
+        val body = gson.toJson(mapOf("text" to text))
+        return when (val http = post("/api/v1/doubts/$doubtId/reply", body, accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseDoubtMutation(http.json)
+        }
+    }
+
+    suspend fun resolveDoubt(
+        accessToken: String,
+        doubtId: String
+    ): ApiCall<RemoteDoubtThread> {
+        return when (val http = post("/api/v1/doubts/$doubtId/resolve", "{}", accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseDoubtMutation(http.json)
+        }
+    }
+
+    private suspend fun authedJson(
+        path: String,
+        bearer: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String? {
+        return when (val http = get(path, bearer, extraHeaders)) {
             is HttpResult.Body -> http.json
             is HttpResult.Failed -> null
         }
     }
 
-    private suspend fun get(path: String, bearer: String? = null): HttpResult {
+    private suspend fun get(
+        path: String,
+        bearer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): HttpResult {
         val builder = Request.Builder().url(baseUrl + path).get()
         if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         return exchange(builder.build())
     }
 
@@ -134,12 +366,14 @@ class PanelApi(
         path: String,
         json: String,
         bearer: String? = null,
-        callTimeoutMs: Long? = null
+        callTimeoutMs: Long? = null,
+        extraHeaders: Map<String, String> = emptyMap()
     ): HttpResult {
         val builder = Request.Builder()
             .url(baseUrl + path)
             .post(json.toRequestBody(JSON))
         if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         val httpClient = if (callTimeoutMs == null) {
             client
         } else {
@@ -157,7 +391,7 @@ class PanelApi(
             httpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"))
+                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"), response.code)
                 } else {
                     HttpResult.Body(text)
                 }
@@ -171,7 +405,7 @@ class PanelApi(
 
     private sealed class HttpResult {
         data class Body(val json: String) : HttpResult()
-        data class Failed(val message: String) : HttpResult()
+        data class Failed(val message: String, val code: Int? = null) : HttpResult()
     }
 
     private companion object {

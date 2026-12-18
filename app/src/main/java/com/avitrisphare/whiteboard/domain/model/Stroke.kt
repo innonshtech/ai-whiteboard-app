@@ -29,15 +29,19 @@ data class Stroke(
     @Transient
     private var _cachedSmoothedPath: Path? = null
 
-    /**
-     * Reusable, lazily calculated smoothed bezier path.
-     * Prevents re-allocating Path objects and re-calculating bezier curves on every render frame.
+        /**
+     * Reusable path through the captured samples.
+     * Prevents re-allocating Path objects on every render frame.
      */
     val cachedPath: Path
         get() {
             var p = _cachedSmoothedPath
             if (p == null) {
-                p = createSmoothedPath(points)
+                p = if (strokeType == StrokeType.LINE || strokeType == StrokeType.LINE_DASHED) {
+                    createStraightPath(points)
+                } else {
+                    createSmoothedPath(points)
+                }
                 _cachedSmoothedPath = p
             }
             return p
@@ -59,11 +63,11 @@ data class Stroke(
             Rect(minOf(p1.x, p2.x), minOf(p1.y, p2.y), maxOf(p1.x, p2.x), maxOf(p1.y, p2.y))
         } else if (strokeType == StrokeType.TEXT) {
             val origin = points.first()
-            val size = if (strokeWidth >= 12f) strokeWidth else 20f
+            val size = if (strokeWidth in TextStrokeConfig.MIN_FONT_SIZE..TextStrokeConfig.MAX_FONT_SIZE) strokeWidth else TextStrokeConfig.DEFAULT_FONT_SIZE
             val lines = text.ifBlank { " " }.split("\n")
             val widest = lines.maxOf { it.length }.coerceAtLeast(1)
-            val width = (widest * size * 0.62f).coerceAtLeast(size * 2f)
-            val height = lines.size * size * 1.3f
+            val width = (widest * size * TextStrokeConfig.CHAR_WIDTH_RATIO).coerceAtLeast(size * TextStrokeConfig.MIN_WIDTH_FACTOR)
+            val height = (lines.size * size * TextStrokeConfig.LINE_HEIGHT_RATIO).coerceAtLeast(size * TextStrokeConfig.MIN_HEIGHT_FACTOR)
             Rect(origin.x, origin.y, origin.x + width, origin.y + height)
         } else if ((strokeType == StrokeType.IMAGE || strokeType == StrokeType.VIDEO || strokeType == StrokeType.WEB_EMBED) && points.size >= 2) {
             val p1 = points.first()
@@ -95,7 +99,7 @@ data class Stroke(
     }
 
     companion object {
-        fun createSmoothedPath(points: List<Offset>): Path {
+        fun createStraightPath(points: List<Offset>): Path {
             val path = Path()
             if (points.size < 2) {
                 if (points.isNotEmpty()) {
@@ -104,12 +108,22 @@ data class Stroke(
                 return path
             }
             path.moveTo(points[0].x, points[0].y)
-            for (i in 1 until points.size - 1) {
-                val midX = (points[i].x + points[i + 1].x) / 2f
-                val midY = (points[i].y + points[i + 1].y) / 2f
-                path.quadraticBezierTo(points[i].x, points[i].y, midX, midY)
+            for (i in 1 until points.size) {
+                path.lineTo(points[i].x, points[i].y)
             }
-            path.lineTo(points.last().x, points.last().y)
+            return path
+        }
+
+        fun createSmoothedPath(points: List<Offset>): Path {
+            val path = Path()
+            if (points.isEmpty()) return path
+            path.moveTo(points[0].x, points[0].y)
+            if (points.size == 1) return path
+            // Follow captured samples. Midpoint-quad smoothing pulled letters
+            // off the true stroke and bent corners of handwriting.
+            for (i in 1 until points.size) {
+                path.lineTo(points[i].x, points[i].y)
+            }
             return path
         }
     }
@@ -170,4 +184,15 @@ enum class StrokeType {
     SPHERE,
     STICKER,
     CONNECTOR
+}
+
+object TextStrokeConfig {
+    const val MIN_FONT_SIZE = 12f
+    const val MAX_FONT_SIZE = 120f
+    const val DEFAULT_FONT_SIZE = 20f
+    const val FONT_STEP = 2f
+    const val LINE_HEIGHT_RATIO = 1.35f
+    const val CHAR_WIDTH_RATIO = 0.65f
+    const val MIN_WIDTH_FACTOR = 2f
+    const val MIN_HEIGHT_FACTOR = 1.5f
 }

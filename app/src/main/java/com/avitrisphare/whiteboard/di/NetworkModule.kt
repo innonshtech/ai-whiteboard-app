@@ -1,10 +1,18 @@
 package com.avitrisphare.whiteboard.di
 
+import android.content.Context
 import com.avitrisphare.whiteboard.BuildConfig
+import com.avitrisphare.whiteboard.data.live.LiveClassSockets
+import com.avitrisphare.whiteboard.data.live.LiveKitRoomPublisher
+import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
+import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
+import com.avitrisphare.whiteboard.data.remote.LiveClassApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.ThreeDModelsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -25,4 +33,33 @@ object NetworkModule {
     @Singleton
     fun providePanelApi(client: OkHttpClient): PanelApi =
         PanelApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideLiveClassApi(client: OkHttpClient): LiveClassApi =
+        LiveClassApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideLiveClassSockets(client: OkHttpClient): LiveClassSockets = LiveClassSockets(client)
+
+    @Provides
+    @Singleton
+    fun provideLiveKitPublisher(@ApplicationContext context: Context): LiveKitRoomPublisher =
+        LiveKitRoomPublisher(context)
+
+    @Provides
+    @Singleton
+    fun provideAiTeacherApi(client: OkHttpClient): AiTeacherApi =
+        AiTeacherApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideAiCanvasApi(client: OkHttpClient): AiCanvasApi =
+        AiCanvasApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideThreeDModelsApi(client: OkHttpClient): ThreeDModelsApi =
+        ThreeDModelsApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
 }

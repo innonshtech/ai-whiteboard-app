@@ -58,7 +58,7 @@ fun LicenseActivationScreen(
     panelApi: PanelApi,
     panelId: String,
     deviceUuid: String = "GYSH-PNL-" + panelId.takeLast(4).uppercase(),
-    onLicenseExpired: ((LicenseCheckResult.Expired) -> Unit)? = null,
+    onLicenseExpired: ((String, LicenseCheckResult.Expired) -> Unit)? = null,
     onActivated: (String, VerifiedLicense) -> Unit
 ) {
     var segments by remember { mutableStateOf(listOf("", "", "")) }
@@ -268,7 +268,7 @@ fun LicenseActivationScreen(
                                     }
                                     is LicenseCheckResult.Expired -> {
                                         if (onLicenseExpired != null) {
-                                            onLicenseExpired(result)
+                                            onLicenseExpired(fullKey.uppercase(), result)
                                         } else {
                                             error = "This licence has expired. Contact your administrator."
                                             busy = false

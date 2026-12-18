@@ -30,6 +30,16 @@
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlin.**
 
+# LiveKit / WebRTC
+-keep class io.livekit.** { *; }
+-keep class livekit.org.webrtc.** { *; }
+-keep class org.webrtc.** { *; }
+-keep class com.twilio.audioswitch.** { *; }
+-dontwarn io.livekit.**
+-dontwarn livekit.org.webrtc.**
+-dontwarn org.webrtc.**
+-dontwarn com.twilio.audioswitch.**
+
 # OkHttp & Okio
 -dontwarn okhttp3.**
 -dontwarn okio.**
@@ -45,3 +55,9 @@
 # Motion prediction & DataStore
 -dontwarn androidx.input.motionprediction.**
 -dontwarn androidx.datastore.**
+
+# SceneView / Filament (3D models)
+-keep class io.github.sceneview.** { *; }
+-keep class com.google.android.filament.** { *; }
+-dontwarn io.github.sceneview.**
+-dontwarn com.google.android.filament.**

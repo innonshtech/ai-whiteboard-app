@@ -1,5 +1,8 @@
 package com.avitrisphare.whiteboard.presentation
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -12,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +38,7 @@ import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.domain.model.Note
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
 import com.avitrisphare.whiteboard.presentation.canvas.CanvasScreen
+import com.avitrisphare.whiteboard.presentation.common.TopToastHost
 import com.avitrisphare.whiteboard.presentation.dashboard.DashboardScreen
 import com.avitrisphare.whiteboard.presentation.entry.ClassHomeScreen
 import com.avitrisphare.whiteboard.presentation.attendance.AttendanceScreen
@@ -41,6 +46,10 @@ import com.avitrisphare.whiteboard.presentation.timetable.TimetableScreen
 import com.avitrisphare.whiteboard.presentation.homework.HomeworkScreen
 import com.avitrisphare.whiteboard.presentation.doubts.DoubtsScreen
 import com.avitrisphare.whiteboard.presentation.grading.TestsGradingScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabHostScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabLibraryScreen
+import com.avitrisphare.whiteboard.presentation.live.LiveClassCoordinator
+import com.avitrisphare.whiteboard.presentation.live.LiveClassScreen
 import com.avitrisphare.whiteboard.presentation.entry.LicenseActivationScreen
 import com.avitrisphare.whiteboard.presentation.entry.PanelSessionStore
 import com.avitrisphare.whiteboard.presentation.entry.QrLoginScreen
@@ -53,6 +62,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import javax.inject.Inject
 
@@ -62,8 +74,12 @@ import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.core.localization.LocalAppLanguage
 import java.util.Locale
@@ -77,6 +93,9 @@ class AvitriSphareActivity : ComponentActivity() {
     @Inject
     lateinit var panelApi: PanelApi
 
+    @Inject
+    lateinit var liveClassCoordinator: LiveClassCoordinator
+
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("gyoash_panel", Context.MODE_PRIVATE)
         val lang = prefs.getString("ui_locale", "en") ?: "en"
@@ -89,8 +108,136 @@ class AvitriSphareActivity : ComponentActivity() {
         super.attachBaseContext(ctx)
     }
 
+    private val externalImportUri = mutableStateOf<String?>(null)
+
+    private fun cacheIncomingUri(uri: Uri): Uri {
+        android.util.Log.i("GSH_DEBUG", "cacheIncomingUri called with uri: $uri, scheme: ${uri.scheme}, path: ${uri.path}")
+        return try {
+            val cacheDir = File(cacheDir, "incoming_lessons").apply { mkdirs() }
+            val rawName = getDisplayName(uri) ?: "imported_${System.currentTimeMillis()}.gsh"
+            val displayName = if (rawName.endsWith(".gsh", true) || rawName.endsWith(".iwb", true)) rawName else "$rawName.gsh"
+            val targetFile = File(cacheDir, displayName)
+            android.util.Log.i("GSH_DEBUG", "cacheIncomingUri targetFile: ${targetFile.absolutePath}")
+
+            // If already cached in our internal cache directory, return it directly
+            if (uri.scheme == "file") {
+                val path = uri.path ?: uri.toString().removePrefix("file://")
+                val sourceFile = File(path)
+                try {
+                    if (sourceFile.canonicalPath.startsWith(cacheDir.canonicalPath)) {
+                        android.util.Log.i("GSH_DEBUG", "Already in internal cache: $path")
+                        return uri
+                    }
+                    if (sourceFile.exists()) {
+                        android.util.Log.i("GSH_DEBUG", "Copying from file path: $path to ${targetFile.absolutePath}")
+                        sourceFile.copyTo(targetFile, overwrite = true)
+                        if (targetFile.exists() && targetFile.length() > 0) {
+                            return Uri.fromFile(targetFile)
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("GSH_DEBUG", "sourceFile copy failed: ${e.message}")
+                }
+            }
+
+            android.util.Log.i("GSH_DEBUG", "Opening input stream via contentResolver for: $uri")
+            val stream = contentResolver.openInputStream(uri)
+            if (stream != null) {
+                stream.use { input: InputStream ->
+                    targetFile.outputStream().use { output: OutputStream ->
+                        input.copyTo(output)
+                    }
+                }
+                android.util.Log.i("GSH_DEBUG", "Successfully copied to targetFile, size: ${targetFile.length()}")
+            } else {
+                android.util.Log.w("GSH_DEBUG", "contentResolver.openInputStream returned null for $uri")
+            }
+
+            if (targetFile.exists() && targetFile.length() > 0) {
+                Uri.fromFile(targetFile)
+            } else {
+                uri
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("GSH_DEBUG", "cacheIncomingUri exception for $uri", e)
+            uri
+        }
+    }
+
+    private fun getDisplayName(uri: Uri): String? {
+        if (uri.scheme == "file") return uri.lastPathSegment
+        return try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractIncomingUri(intent: Intent?): String? {
+        if (intent == null) return null
+        android.util.Log.i("GSH_DEBUG", "extractIncomingUri: action=${intent.action}, data=${intent.data}, type=${intent.type}, clipData=${intent.clipData}")
+        val dataUri = intent.data
+        if (dataUri != null) {
+            val res = cacheIncomingUri(dataUri).toString()
+            android.util.Log.i("GSH_DEBUG", "extractIncomingUri dataUri resolved to: $res")
+            return res
+        }
+        val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+        }
+        if (streamUri != null) {
+            val res = cacheIncomingUri(streamUri).toString()
+            android.util.Log.i("GSH_DEBUG", "extractIncomingUri streamUri resolved to: $res")
+            return res
+        }
+        val clipUri = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        if (clipUri != null) {
+            val res = cacheIncomingUri(clipUri).toString()
+            android.util.Log.i("GSH_DEBUG", "extractIncomingUri clipUri resolved to: $res")
+            return res
+        }
+        return null
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        android.util.Log.i("GSH_DEBUG", "onNewIntent called with intent: $intent")
+        extractIncomingUri(intent)?.let {
+            externalImportUri.value = it
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i("GSH_DEBUG", "onCreate called with intent: $intent")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val needed = mutableListOf<String>()
+            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                needed.add(android.Manifest.permission.READ_MEDIA_IMAGES)
+            }
+            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                needed.add(android.Manifest.permission.READ_MEDIA_VIDEO)
+            }
+            if (needed.isNotEmpty()) {
+                requestPermissions(needed.toTypedArray(), 1001)
+            }
+        } else {
+            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1001)
+            }
+        }
+        extractIncomingUri(intent)?.let {
+            externalImportUri.value = it
+        }
         window.setFlags(
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
@@ -129,7 +276,9 @@ class AvitriSphareActivity : ComponentActivity() {
             var isDarkMode by remember { mutableStateOf(true) }
             var start by remember { mutableStateOf<String?>(null) }
             var isLocked by remember { mutableStateOf(false) }
-            var pendingImport by remember { mutableStateOf(intent?.data?.toString()) }
+            var activeLicenseKey by remember { mutableStateOf<String?>(null) }
+            var briefingRefreshTick by remember { mutableIntStateOf(0) }
+            var pendingImport by remember { mutableStateOf(externalImportUri.value ?: intent?.data?.toString()) }
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(Unit) {
@@ -163,11 +312,16 @@ class AvitriSphareActivity : ComponentActivity() {
                         }
                         is LicenseCheckResult.Expired -> {
                             isLocked = true
-                            session.markLocked(true)
+                            session.saveExpiredLicense(key, check)
                         }
                         is LicenseCheckResult.SchoolInactive -> {
                             isLocked = true
-                            session.markLocked(true)
+                            session.lockPanel(
+                                schoolName = check.schoolName,
+                                classroomName = check.classroomName,
+                                schoolEmail = check.schoolEmail,
+                                schoolPhone = check.schoolPhone
+                            )
                         }
                         is LicenseCheckResult.Invalid -> {
                             session.clearLicense()
@@ -176,21 +330,23 @@ class AvitriSphareActivity : ComponentActivity() {
                         is LicenseCheckResult.NetworkError -> {
                             if (session.isLicenseExpiredLocally()) {
                                 isLocked = true
+                                session.lockPanel()
                             }
                         }
                     }
                 }
                 val fresh = session.snapshot()
-                teacher = fresh.teacher
+                isLocked = isLocked || fresh.isLocked
+                activeLicenseKey = fresh.licenseKey
+                teacher = if (isLocked) null else fresh.teacher
                 schoolName = fresh.schoolName
                 classroomName = fresh.classroomName
                 classroomId = fresh.classroomId
                 start = when {
-                    isLocked || fresh.isLocked -> "locked"
-                    !fresh.isLicensed -> "license"
-                    fresh.teacher == null -> "qr"
+                    isLocked -> "locked"
                     incoming != null -> {
                         pendingImport = null
+                        externalImportUri.value = null
                         val note = Note(
                             id = UUID.randomUUID().toString(),
                             title = "Imported Lesson"
@@ -198,6 +354,8 @@ class AvitriSphareActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) { noteRepository.insertNote(note) }
                         "canvas/${note.id}?importUri=${android.net.Uri.encode(incoming)}"
                     }
+                    !fresh.isLicensed -> "license"
+                    fresh.teacher == null && !BuildConfig.DEMO_MODE -> "qr"
                     else -> "classhome"
                 }
             }
@@ -209,40 +367,151 @@ class AvitriSphareActivity : ComponentActivity() {
             ) {
                 AvitriSphareTheme(darkTheme = isDarkMode) {
                 val navController = rememberNavController()
+                val lifecycleOwner = LocalLifecycleOwner.current
 
-                LaunchedEffect(start) {
-                    if (start == null || start == "locked" || start == "license") return@LaunchedEffect
+                fun navigateToLocked() {
+                    if (navController.currentDestination?.route != "locked") {
+                        navController.navigate("locked") {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                }
+
+                fun applyLockForExpired(key: String?, expired: LicenseCheckResult.Expired?) {
+                    if (key != null && expired != null) {
+                        session.saveExpiredLicense(key, expired)
+                        activeLicenseKey = key.uppercase()
+                    } else {
+                        session.lockPanel()
+                    }
+                    if (expired != null) {
+                        schoolName = expired.schoolName
+                        classroomName = expired.classroomName
+                    }
+                    teacher = null
+                    isLocked = true
+                    navigateToLocked()
+                }
+
+                fun applyLockForSchoolInactive(inactive: LicenseCheckResult.SchoolInactive) {
+                    session.lockPanel(
+                        schoolName = inactive.schoolName,
+                        classroomName = inactive.classroomName,
+                        schoolEmail = inactive.schoolEmail,
+                        schoolPhone = inactive.schoolPhone
+                    )
+                    if (!inactive.schoolName.isNullOrBlank()) {
+                        schoolName = inactive.schoolName
+                    }
+                    if (!inactive.classroomName.isNullOrBlank()) {
+                        classroomName = inactive.classroomName
+                    }
+                    teacher = null
+                    isLocked = true
+                    navigateToLocked()
+                }
+
+                suspend fun verifyActiveLicenseOrLock(): Boolean {
+                    val currentKey = session.snapshot().licenseKey
+                    if (currentKey.isNullOrBlank()) return false
+                    return when (val check = panelApi.checkLicense(currentKey, session.panelId())) {
+                        is LicenseCheckResult.Valid -> {
+                            session.saveLicense(currentKey, check.license)
+                            schoolName = check.license.schoolName
+                            classroomName = check.license.classroomName
+                            classroomId = check.license.classroomId
+                            isLocked = false
+                            true
+                        }
+                        is LicenseCheckResult.Expired -> {
+                            applyLockForExpired(currentKey, check)
+                            false
+                        }
+                        is LicenseCheckResult.SchoolInactive -> {
+                            applyLockForSchoolInactive(check)
+                            false
+                        }
+                        is LicenseCheckResult.Invalid -> {
+                            session.clearLicense()
+                            teacher = null
+                            activeLicenseKey = null
+                            isLocked = false
+                            navController.navigate("license") {
+                                popUpTo(0) { inclusive = true }
+                            }
+                            false
+                        }
+                        is LicenseCheckResult.NetworkError -> {
+                            if (session.isLicenseExpiredLocally()) {
+                                applyLockForExpired(currentKey, null)
+                                false
+                            } else {
+                                true
+                            }
+                        }
+                    }
+                }
+
+                LaunchedEffect(externalImportUri.value) {
+                    val incomingUri = externalImportUri.value ?: return@LaunchedEffect
+                    if (!BuildConfig.DEMO_MODE && (isLocked || session.isLocked() || !session.snapshot().isLicensed)) {
+                        externalImportUri.value = null
+                        return@LaunchedEffect
+                    }
+                    externalImportUri.value = null
+                    android.util.Log.i("GSH_DEBUG", "LaunchedEffect externalImportUri: navigating to canvas for $incomingUri")
+                    val note = Note(
+                        id = UUID.randomUUID().toString(),
+                        title = "Imported Lesson"
+                    )
+                    withContext(Dispatchers.IO) { noteRepository.insertNote(note) }
+                    navController.navigate("canvas/${note.id}?importUri=${android.net.Uri.encode(incomingUri)}")
+                }
+
+                DisposableEffect(lifecycleOwner, start, activeLicenseKey, isLocked) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME &&
+                            start != null &&
+                            !BuildConfig.DEMO_MODE &&
+                            !isLocked &&
+                            !activeLicenseKey.isNullOrBlank()
+                        ) {
+                            scope.launch {
+                                verifyActiveLicenseOrLock()
+                            }
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
+
+                LaunchedEffect(start, activeLicenseKey, isLocked) {
+                    if (start == null || BuildConfig.DEMO_MODE || isLocked || activeLicenseKey.isNullOrBlank()) {
+                        return@LaunchedEffect
+                    }
                     while (isActive) {
-                        delay(3 * 60 * 1000L)
-                        val currentKey = session.snapshot().licenseKey ?: continue
-                        when (val check = panelApi.checkLicense(currentKey, session.panelId())) {
-                            is LicenseCheckResult.Expired, is LicenseCheckResult.SchoolInactive -> {
-                                isLocked = true
-                                session.markLocked(true)
-                                navController.navigate("locked") {
-                                    popUpTo(0) { inclusive = true }
-                                }
-                                break
-                            }
-                            is LicenseCheckResult.Valid -> {
-                                session.saveLicense(currentKey, check.license)
-                            }
-                            is LicenseCheckResult.Invalid -> {
-                                session.clearLicense()
-                                navController.navigate("license") {
-                                    popUpTo(0) { inclusive = true }
-                                }
-                                break
-                            }
-                            is LicenseCheckResult.NetworkError -> {
-                                if (session.isLicenseExpiredLocally()) {
-                                    isLocked = true
-                                    session.markLocked(true)
-                                    navController.navigate("locked") {
+                        delay(10 * 1000L)
+
+                        // 1. Verify classroom panel license (locks panel immediately if expired/inactive)
+                        if (!verifyActiveLicenseOrLock()) {
+                            break
+                        }
+
+                        // 2. Verify active teacher session is still authorized on the server
+                        val currentTeacher = teacher ?: session.snapshot().teacher
+                        if (currentTeacher != null && currentTeacher.accessToken.isNotBlank()) {
+                            when (panelApi.checkTeacherSession(currentTeacher.accessToken)) {
+                                PanelApi.SessionCheckResult.Unauthorized -> {
+                                    session.logout()
+                                    teacher = null
+                                    navController.navigate("qr") {
                                         popUpTo(0) { inclusive = true }
                                     }
-                                    break
                                 }
+                                PanelApi.SessionCheckResult.Valid,
+                                PanelApi.SessionCheckResult.NetworkError -> Unit
                             }
                         }
                     }
@@ -260,26 +529,22 @@ class AvitriSphareActivity : ComponentActivity() {
                                 color = Color(0xFF8B95A8)
                             )
                         }
-                    } else NavHost(
-                        navController = navController,
-                        startDestination = destination
-                    ) {
+                    } else Box(modifier = Modifier.fillMaxSize()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = destination
+                        ) {
                         composable("license") {
                             LicenseActivationScreen(
                                 panelApi = panelApi,
                                 panelId = session.panelId(),
                                 deviceUuid = session.formattedDeviceId(),
-                                onLicenseExpired = { expired ->
-                                    schoolName = expired.schoolName
-                                    classroomName = expired.classroomName
-                                    isLocked = true
-                                    session.markLocked(true)
-                                    navController.navigate("locked") {
-                                        popUpTo("license") { inclusive = true }
-                                    }
+                                onLicenseExpired = { expiredKey, expired ->
+                                    applyLockForExpired(expiredKey, expired)
                                 }
                             ) { key, license ->
                                 session.saveLicense(key, license)
+                                activeLicenseKey = key.uppercase()
                                 schoolName = license.schoolName
                                 classroomName = license.classroomName
                                 classroomId = license.classroomId
@@ -294,8 +559,8 @@ class AvitriSphareActivity : ComponentActivity() {
                             PanelLockedScreen(
                                 schoolName = schoolName.ifBlank { snap.schoolName },
                                 deviceUuid = session.formattedDeviceId(),
-                                supportEmail = snap.schoolEmail ?: "support@gyoash.com",
-                                supportPhone = snap.schoolPhone ?: "+91 98220 11223",
+                                supportEmail = snap.schoolEmail?.takeIf { it.isNotBlank() } ?: "support@gyoash.com",
+                                supportPhone = snap.schoolPhone?.takeIf { it.isNotBlank() } ?: "+91 98220 11223",
                                 onCheckAgain = { onDone ->
                                     val key = session.snapshot().licenseKey
                                     if (key != null) {
@@ -303,6 +568,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                             when (val res = panelApi.checkLicense(key, session.panelId())) {
                                                 is LicenseCheckResult.Valid -> {
                                                     session.saveLicense(key, res.license)
+                                                    activeLicenseKey = key.uppercase()
                                                     schoolName = res.license.schoolName
                                                     classroomName = res.license.classroomName
                                                     classroomId = res.license.classroomId
@@ -313,6 +579,9 @@ class AvitriSphareActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 is LicenseCheckResult.Expired -> {
+                                                    session.saveExpiredLicense(key, res)
+                                                    schoolName = res.schoolName
+                                                    classroomName = res.classroomName
                                                     onDone(false, "Licence is still expired. Contact your administrator.")
                                                 }
                                                 is LicenseCheckResult.SchoolInactive -> {
@@ -320,6 +589,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                                 }
                                                 is LicenseCheckResult.Invalid -> {
                                                     session.clearLicense()
+                                                    activeLicenseKey = null
                                                     isLocked = false
                                                     onDone(false, "Licence is invalid.")
                                                     navController.navigate("license") {
@@ -332,6 +602,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                             }
                                         }
                                     } else {
+                                        isLocked = false
                                         navController.navigate("license") {
                                             popUpTo("locked") { inclusive = true }
                                         }
@@ -339,6 +610,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                 },
                                 onEnterNewKey = {
                                     session.clearLicense()
+                                    activeLicenseKey = null
                                     teacher = null
                                     isLocked = false
                                     navController.navigate("license") {
@@ -352,12 +624,23 @@ class AvitriSphareActivity : ComponentActivity() {
                                 panelApi = panelApi,
                                 schoolName = schoolName,
                                 onLoggedIn = { signedIn ->
-                                    session.login(signedIn)
-                                    teacher = signedIn
-                                    val import = pendingImport
-                                    if (import != null) {
-                                        pendingImport = null
-                                        scope.launch {
+                                    scope.launch {
+                                        if (session.snapshot().licenseKey == null) {
+                                            activeLicenseKey = null
+                                            isLocked = false
+                                            navController.navigate("license") {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                            return@launch
+                                        }
+                                        if (!verifyActiveLicenseOrLock()) {
+                                            return@launch
+                                        }
+                                        session.login(signedIn)
+                                        teacher = signedIn
+                                        val import = pendingImport
+                                        if (import != null) {
+                                            pendingImport = null
                                             val note = Note(
                                                 id = UUID.randomUUID().toString(),
                                                 title = "Imported Lesson"
@@ -368,15 +651,16 @@ class AvitriSphareActivity : ComponentActivity() {
                                             ) {
                                                 popUpTo("qr") { inclusive = true }
                                             }
-                                        }
-                                    } else {
-                                        navController.navigate("classhome") {
-                                            popUpTo("qr") { inclusive = true }
+                                        } else {
+                                            navController.navigate("classhome") {
+                                                popUpTo("qr") { inclusive = true }
+                                            }
                                         }
                                     }
                                 },
                                 onChangeLicense = {
                                     session.clearLicense()
+                                    activeLicenseKey = null
                                     teacher = null
                                     isLocked = false
                                     navController.navigate("license") {
@@ -393,16 +677,19 @@ class AvitriSphareActivity : ComponentActivity() {
                                 }
                             } else {
                                 val notes by noteRepository.getAllNotes().collectAsState(initial = emptyList())
+                                val liveState by liveClassCoordinator.state.collectAsState()
                                 var briefing by remember { mutableStateOf(ClassBriefing.waiting()) }
                                 val subject = briefing.subject?.takeIf { it.isNotBlank() } ?: signedIn.subject
                                 val boardTitle = listOf(classroomName, subject)
                                     .filter { it.isNotBlank() }
                                     .joinToString(" ")
-                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName) {
+                                LaunchedEffect(signedIn.accessToken, classroomId, classroomName, briefingRefreshTick) {
+                                    liveClassCoordinator.checkActiveSession()
                                     briefing = panelApi.loadClassBriefing(
                                         signedIn.accessToken,
                                         classroomId,
-                                        classroomName
+                                        classroomName,
+                                        activeLicenseKey
                                     )
                                 }
                                 ClassHomeScreen(
@@ -447,6 +734,17 @@ class AvitriSphareActivity : ComponentActivity() {
                                     onOpenHomework = { navController.navigate("homework") },
                                     onOpenDoubts = { navController.navigate("doubts") },
                                     onOpenTestsGrading = { navController.navigate("tests_grading") },
+                                    onOpenVirtualLabs = { navController.navigate("virtual_labs") },
+                                    onOpenLiveClass = { navController.navigate("live_class") },
+                                    onConfirmStartLiveClass = { micOn, camOn, resumeId ->
+                                        val encodedResume = resumeId?.let { android.net.Uri.encode(it) } ?: ""
+                                        navController.navigate(
+                                            "live_class?autoStart=true&mic=$micOn&cam=$camOn&resumeId=$encodedResume"
+                                        )
+                                    },
+                                    isLiveClassActive = liveState.active,
+                                    activeLiveSession = liveState.activeServerSession,
+                                    seatCap = liveState.seatCap,
                                     onUpdateBoard = { noteId, newTitle, newSubtitle, newTag ->
                                         scope.launch(Dispatchers.IO) {
                                             val existing = noteRepository.getNoteById(noteId)
@@ -465,12 +763,89 @@ class AvitriSphareActivity : ComponentActivity() {
                                     onLogout = {
                                         val token = signedIn.accessToken
                                         scope.launch { panelApi.logout(token) }
+                                        liveClassCoordinator.endClass()
                                         session.logout()
                                         teacher = null
                                         navController.navigate("qr") {
                                             popUpTo(0) { inclusive = true }
                                         }
                                     }
+                                )
+                            }
+                        }
+                        composable(
+                            route = "live_class?autoStart={autoStart}&mic={mic}&cam={cam}&resumeId={resumeId}",
+                            arguments = listOf(
+                                navArgument("autoStart") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                },
+                                navArgument("mic") {
+                                    type = NavType.BoolType
+                                    defaultValue = true
+                                },
+                                navArgument("cam") {
+                                    type = NavType.BoolType
+                                    defaultValue = true
+                                },
+                                navArgument("resumeId") {
+                                    type = NavType.StringType
+                                    defaultValue = ""
+                                }
+                            )
+                        ) { backStackEntry ->
+                            val signedIn = teacher
+                            if (signedIn == null) {
+                                LaunchedEffect(Unit) { navController.navigate("qr") { popUpTo(0) } }
+                            } else {
+                                val autoStart = backStackEntry.arguments?.getBoolean("autoStart") ?: false
+                                val initialMicOn = backStackEntry.arguments?.getBoolean("mic") ?: true
+                                val initialCamOn = backStackEntry.arguments?.getBoolean("cam") ?: true
+                                val resumeIdArg = backStackEntry.arguments?.getString("resumeId").orEmpty().ifBlank { null }
+                                val notes by noteRepository.getAllNotes().collectAsState(initial = emptyList())
+                                val subject = signedIn.subject
+                                val boardTitle = listOf(classroomName, subject)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" ")
+                                LiveClassScreen(
+                                    teacher = signedIn,
+                                    schoolName = schoolName,
+                                    classroomName = classroomName,
+                                    subject = subject,
+                                    autoStart = autoStart,
+                                    initialMicOn = initialMicOn,
+                                    initialCamOn = initialCamOn,
+                                    resumeSessionId = resumeIdArg,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenWhiteboard = {
+                                        val latest = notes
+                                            .filter { it.title == boardTitle }
+                                            .maxByOrNull { it.updatedAt }
+                                        if (latest != null) {
+                                            navController.navigate("canvas/${latest.id}")
+                                        } else {
+                                            CoroutineScope(Dispatchers.Main).launch {
+                                                val note = Note(
+                                                    id = UUID.randomUUID().toString(),
+                                                    title = boardTitle.ifBlank { "Untitled" }
+                                                )
+                                                noteRepository.insertNote(note)
+                                                navController.navigate("canvas/${note.id}")
+                                            }
+                                        }
+                                    },
+                                    onLogout = {
+                                        val token = signedIn.accessToken
+                                        scope.launch { panelApi.logout(token) }
+                                        liveClassCoordinator.endClass()
+                                        session.logout()
+                                        teacher = null
+                                        navController.navigate("qr") {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    },
+                                    currentLanguage = currentLanguage,
+                                    onLanguageChange = onLanguageChange
                                 )
                             }
                         }
@@ -483,8 +858,17 @@ class AvitriSphareActivity : ComponentActivity() {
                                     teacher = signedIn,
                                     schoolName = schoolName,
                                     classroomName = classroomName,
+                                    classroomId = classroomId,
+                                    licenseKey = activeLicenseKey,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    },
+                                    onAttendanceSubmitted = { _, _ ->
+                                        briefingRefreshTick++
+                                    }
                                 )
                             }
                         }
@@ -498,7 +882,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() },
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    },
                                     onLaunchClassBoard = { clsName, subName ->
                                         val targetTitle = listOf(clsName, subName).filter { it.isNotBlank() }.joinToString(" ")
                                         CoroutineScope(Dispatchers.Main).launch {
@@ -537,7 +925,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() },
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    },
                                     onSolveOnWhiteboard = { chapter, _ ->
                                         val boardName = "$classroomName Doubt: $chapter"
                                         CoroutineScope(Dispatchers.Main).launch {
@@ -562,9 +954,47 @@ class AvitriSphareActivity : ComponentActivity() {
                                     schoolName = schoolName,
                                     classroomName = classroomName,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    classroomId = classroomId,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    }
                                 )
                             }
+                        }
+                        composable("virtual_labs") {
+                            VirtualLabLibraryScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenLab = { labId, teacherMode ->
+                                    navController.navigate("virtual_lab/$labId?teacherMode=$teacherMode")
+                                },
+                                onOpenNotebookNote = { noteId ->
+                                    navController.navigate("canvas/$noteId")
+                                }
+                            )
+                        }
+                        composable(
+                            route = "virtual_lab/{labId}?teacherMode={teacherMode}",
+                            arguments = listOf(
+                                navArgument("labId") { type = NavType.StringType },
+                                navArgument("teacherMode") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                }
+                            )
+                        ) { backStackEntry ->
+                            val labId = backStackEntry.arguments?.getString("labId").orEmpty()
+                            val teacherMode = backStackEntry.arguments?.getBoolean("teacherMode") ?: false
+                            VirtualLabHostScreen(
+                                labId = labId,
+                                initialTeacherMode = teacherMode,
+                                source = "classhome",
+                                onBack = { navController.popBackStack() },
+                                onOpenNotebookNote = { noteId ->
+                                    navController.navigate("canvas/$noteId")
+                                }
+                            )
                         }
                         composable("dashboard") {
                             var showNewNoteDialog by remember { mutableStateOf(false) }
@@ -606,8 +1036,14 @@ class AvitriSphareActivity : ComponentActivity() {
                                 onNavigateBack = {
                                     navController.popBackStack()
                                 },
+                                panelSession = session,
                                 currentLanguage = currentLanguage,
-                                onLanguageChange = onLanguageChange
+                                onLanguageChange = onLanguageChange,
+                                onOpenLiveClass = {
+                                    navController.navigate("live_class") { launchSingleTop = true }
+                                },
+                                liveClassroomName = classroomName,
+                                liveSubjectName = teacher?.subject.orEmpty()
                             )
                         }
 
@@ -642,11 +1078,18 @@ class AvitriSphareActivity : ComponentActivity() {
                                 panelSession = session,
                                 initialImportUri = importUriStr?.let { android.net.Uri.parse(it) },
                                 currentLanguage = currentLanguage,
-                                onLanguageChange = onLanguageChange
+                                onLanguageChange = onLanguageChange,
+                                onOpenLiveClass = {
+                                    navController.navigate("live_class") { launchSingleTop = true }
+                                },
+                                liveClassroomName = classroomName,
+                                liveSubjectName = teacher?.subject.orEmpty()
                             )
                         }
                     }
+                    TopToastHost(isDarkTheme = isDarkMode)
                 }
+            }
             }
         }
         }

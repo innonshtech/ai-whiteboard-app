@@ -9,6 +9,7 @@ import androidx.room.Room
 import com.avitrisphare.whiteboard.data.local.NoteDao
 import com.avitrisphare.whiteboard.data.local.FolderDao
 import com.avitrisphare.whiteboard.data.local.NoteDatabase
+import com.avitrisphare.whiteboard.data.local.ThreeDModelDao
 import com.avitrisphare.whiteboard.data.repository.NoteRepositoryImpl
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
 import dagger.Binds
@@ -38,7 +39,8 @@ object DatabaseModule {
                 NoteDatabase.MIGRATION_2_3, 
                 NoteDatabase.MIGRATION_3_4,
                 NoteDatabase.MIGRATION_4_5,
-                NoteDatabase.MIGRATION_5_6
+                NoteDatabase.MIGRATION_5_6,
+                NoteDatabase.MIGRATION_6_7
             )
             .fallbackToDestructiveMigration()
             .addCallback(object : androidx.room.RoomDatabase.Callback() {
@@ -85,6 +87,12 @@ object DatabaseModule {
     @Singleton
     fun provideFolderDao(database: NoteDatabase): FolderDao {
         return database.folderDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideThreeDModelDao(database: NoteDatabase): ThreeDModelDao {
+        return database.threeDModelDao()
     }
 }
 

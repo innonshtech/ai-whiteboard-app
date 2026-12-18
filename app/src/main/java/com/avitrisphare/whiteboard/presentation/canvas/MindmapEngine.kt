@@ -3,6 +3,10 @@ package com.avitrisphare.whiteboard.presentation.canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path as ComposePath
+import com.avitrisphare.whiteboard.data.remote.AiDiagramPart
+import com.avitrisphare.whiteboard.data.remote.AiDiagramShape
+import com.avitrisphare.whiteboard.data.remote.AiMindMapNode
+import com.avitrisphare.whiteboard.data.remote.AiMindMapType
 import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
 import java.util.UUID
@@ -78,6 +82,283 @@ object MindmapEngine {
         )
     }
 
+    private val AI_NODE_PALETTE = listOf(
+        PALETTE_ORANGE, PALETTE_BLUE, PALETTE_GREEN, PALETTE_PURPLE,
+        PALETTE_PINK, PALETTE_CYAN, PALETTE_YELLOW, PALETTE_RED
+    )
+
+    private fun aiNodeColor(colorKey: String?, branchIndex: Int): Int = when (colorKey?.uppercase()) {
+        "PURPLE" -> PALETTE_PURPLE
+        "CYAN" -> PALETTE_CYAN
+        "BLUE" -> PALETTE_BLUE
+        "PINK" -> PALETTE_PINK
+        "ORANGE" -> PALETTE_ORANGE
+        "YELLOW" -> PALETTE_YELLOW
+        "GREEN" -> PALETTE_GREEN
+        "RED" -> PALETTE_RED
+        else -> AI_NODE_PALETTE[branchIndex.mod(AI_NODE_PALETTE.size)]
+    }
+
+    private fun aiNodeWidth(label: String): Float = (label.length * 8f + 56f).coerceIn(150f, 260f)
+
+    /**
+     * Converts a Gemini-generated node list (AiCanvasApi) into editable board strokes. Positions
+     * are placeholders — the caller (CanvasViewModel.createAiMindMap) runs [layoutTree] (tree
+     * types) or a dedicated timeline layout afterward to arrange them for real.
+     */
+    fun generateFromAiNodes(nodes: List<AiMindMapNode>, type: AiMindMapType, center: Offset): List<Stroke> {
+        if (nodes.isEmpty()) return emptyList()
+        return when (type) {
+            AiMindMapType.TIMELINE -> generateAiTimeline(nodes, center)
+            AiMindMapType.FLOWCHART -> generateAiFlowchart(nodes, center)
+            AiMindMapType.MIND_MAP, AiMindMapType.CONCEPT_MAP -> generateAiTree(nodes, center)
+        }
+    }
+
+    private fun generateAiTree(nodes: List<AiMindMapNode>, center: Offset): List<Stroke> {
+        val rootAi = nodes.firstOrNull { it.parentId == null } ?: nodes.first()
+        val byId = nodes.associateBy { it.id }
+        val topLevelIds = nodes.filter { it.parentId == rootAi.id }.sortedBy { it.order }.map { it.id }
+
+        fun topLevelAncestorId(node: AiMindMapNode): String {
+            var current = node
+            while (true) {
+                val parentId = current.parentId ?: return current.id
+                if (parentId == rootAi.id) return current.id
+                current = byId[parentId] ?: return current.id
+            }
+        }
+
+        val nodeStrokes = linkedMapOf<String, Stroke>()
+        nodes.forEach { ai ->
+            val isRoot = ai.id == rootAi.id
+            val branchIndex = if (isRoot) 0 else topLevelIds.indexOf(topLevelAncestorId(ai)).coerceAtLeast(0)
+            val color = aiNodeColor(ai.colorKey, branchIndex)
+            val width = aiNodeWidth(ai.label)
+            val topLeft = Offset(center.x - width / 2f, center.y - 32f)
+            nodeStrokes[ai.id] = Stroke(
+                id = ai.id,
+                points = listOf(topLeft, Offset(topLeft.x + width, topLeft.y + 64f)),
+                colorValue = if (isRoot) PALETTE_DARK else color,
+                fillColor = PALETTE_LIGHT_FILL,
+                strokeWidth = 3f,
+                strokeType = StrokeType.ROUND_RECT,
+                cornerRadius = 16f,
+                stickerKind = if (isRoot) "mindmap:root" else "mindmap:branch",
+                text = ai.label
+            )
+        }
+
+        val connectors = nodes.mapNotNull { ai ->
+            val parentId = ai.parentId ?: return@mapNotNull null
+            val from = nodeStrokes[parentId] ?: return@mapNotNull null
+            val to = nodeStrokes[ai.id] ?: return@mapNotNull null
+            val connector = createConnector(from, to, color = to.colorValue, wireStyle = "curved")
+            if (ai.relationshipLabel.isNullOrBlank()) connector else connector.copy(text = ai.relationshipLabel)
+        }
+        return nodeStrokes.values.toList() + connectors
+    }
+
+    private fun generateAiFlowchart(nodes: List<AiMindMapNode>, center: Offset): List<Stroke> {
+        val ordered = nodes.sortedBy { it.order }
+        val boxWidth = 320f
+        val boxHeight = 100f
+        val nodeStrokes = linkedMapOf<String, Stroke>()
+        ordered.forEachIndexed { index, ai ->
+            val topLeft = Offset(center.x - boxWidth / 2f, center.y + index * (boxHeight + 10f))
+            nodeStrokes[ai.id] = Stroke(
+                id = ai.id,
+                points = listOf(topLeft, Offset(topLeft.x + boxWidth, topLeft.y + boxHeight)),
+                colorValue = PALETTE_DARK,
+                strokeWidth = 3f,
+                strokeType = StrokeType.ROUND_RECT,
+                cornerRadius = 16f,
+                stickerKind = "flow:process",
+                text = ai.label
+            )
+        }
+        val connectors = (1 until ordered.size).mapNotNull { i ->
+            val from = nodeStrokes[ordered[i - 1].id] ?: return@mapNotNull null
+            val to = nodeStrokes[ordered[i].id] ?: return@mapNotNull null
+            Stroke(
+                points = listOf(from.bounds.center, to.bounds.center),
+                colorValue = PALETTE_CYAN,
+                strokeWidth = 3.5f,
+                strokeType = StrokeType.CONNECTOR,
+                linkFromId = from.id,
+                linkToId = to.id,
+                stickerKind = "orthogonal-arrow"
+            )
+        }
+        return nodeStrokes.values.toList() + connectors
+    }
+
+    private fun generateAiTimeline(nodes: List<AiMindMapNode>, center: Offset): List<Stroke> {
+        val ordered = nodes.sortedBy { it.order }
+        val spacing = 260f
+        val cardWidth = 200f
+        val cardHeight = 76f
+        val stemLength = 70f
+        val totalWidth = spacing * (ordered.size - 1).coerceAtLeast(0)
+        val startX = center.x - totalWidth / 2f
+
+        val spine = Stroke(
+            points = listOf(Offset(startX, center.y), Offset(startX + totalWidth, center.y)),
+            colorValue = 0xFFCBD5E1.toInt(),
+            strokeWidth = 4f,
+            strokeType = StrokeType.LINE
+        )
+
+        val strokes = mutableListOf<Stroke>(spine)
+        ordered.forEachIndexed { index, ai ->
+            val x = startX + spacing * index
+            val above = index % 2 == 0
+            val color = aiNodeColor(ai.colorKey, index)
+            val markerCenter = Offset(x, center.y)
+
+            strokes += Stroke(
+                points = listOf(
+                    Offset(markerCenter.x - 8f, markerCenter.y - 8f),
+                    Offset(markerCenter.x + 8f, markerCenter.y + 8f)
+                ),
+                colorValue = color,
+                fillColor = color,
+                strokeWidth = 2f,
+                strokeType = StrokeType.ELLIPSE
+            )
+
+            val cardTop = if (above) markerCenter.y - stemLength - cardHeight else markerCenter.y + stemLength
+            strokes += Stroke(
+                points = listOf(markerCenter, Offset(x, if (above) cardTop + cardHeight else cardTop)),
+                colorValue = color,
+                strokeWidth = 2.5f,
+                strokeType = StrokeType.LINE
+            )
+
+            val label = listOfNotNull(ai.date?.takeIf { it.isNotBlank() }, ai.label).joinToString("\n")
+            strokes += Stroke(
+                id = ai.id,
+                points = listOf(
+                    Offset(x - cardWidth / 2f, cardTop),
+                    Offset(x + cardWidth / 2f, cardTop + cardHeight)
+                ),
+                colorValue = color,
+                fillColor = PALETTE_LIGHT_FILL,
+                strokeWidth = 3f,
+                strokeType = StrokeType.ROUND_RECT,
+                cornerRadius = 14f,
+                stickerKind = "mindmap:timeline",
+                text = label
+            )
+        }
+        return strokes
+    }
+
+    private fun lightenColor(color: Int, factor: Float): Int {
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        val lr = (r + (255 - r) * factor).toInt().coerceIn(0, 255)
+        val lg = (g + (255 - g) * factor).toInt().coerceIn(0, 255)
+        val lb = (b + (255 - b) * factor).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (lr shl 16) or (lg shl 8) or lb
+    }
+
+    private fun diagramShapeStrokeType(shape: AiDiagramShape): StrokeType = when (shape) {
+        AiDiagramShape.ELLIPSE -> StrokeType.ELLIPSE
+        AiDiagramShape.RECTANGLE -> StrokeType.RECTANGLE
+        AiDiagramShape.ROUND_RECT -> StrokeType.ROUND_RECT
+        AiDiagramShape.CIRCLE -> StrokeType.CIRCLE
+        AiDiagramShape.TRIANGLE -> StrokeType.TRIANGLE
+    }
+
+    /**
+     * Converts a Gemini-generated labeled diagram (AiCanvasApi) into editable board strokes: one
+     * shape per part (plain colored shapes — already draggable/recolorable/resizable via the
+     * board's normal shape editing, no mindmap-specific toolbar needed), plus an outside text
+     * label and a straight leader line (a real CONNECTOR, so it follows either end when dragged)
+     * for each. Labels stack down the left or right side depending on which half of the diagram
+     * their part sits in, mirroring a typical textbook labeled diagram.
+     */
+    fun generateFromAiDiagram(parts: List<AiDiagramPart>, center: Offset): List<Stroke> {
+        if (parts.isEmpty()) return emptyList()
+
+        val diagramSize = 460f
+        val originX = center.x - diagramSize / 2f
+        val originY = center.y - diagramSize / 2f
+        fun toWorld(v: Float) = v / 1000f * diagramSize
+
+        data class Built(val part: AiDiagramPart, val shapeStroke: Stroke)
+
+        val built = parts.mapIndexed { index, part ->
+            val left = originX + toWorld(part.x)
+            val top = originY + toWorld(part.y)
+            val width = toWorld(part.width).coerceAtLeast(16f)
+            val height = toWorld(part.height).coerceAtLeast(16f)
+            val borderColor = aiNodeColor(part.colorKey, index)
+            val fillColor = lightenColor(borderColor, 0.82f)
+            val shapeStroke = Stroke(
+                id = part.id,
+                points = listOf(Offset(left, top), Offset(left + width, top + height)),
+                colorValue = borderColor,
+                fillColor = fillColor,
+                strokeWidth = 3f,
+                strokeType = diagramShapeStrokeType(part.shape),
+                cornerRadius = if (part.shape == AiDiagramShape.ROUND_RECT) 16f else 0f,
+                stickerKind = "diagram:part"
+            )
+            Built(part, shapeStroke)
+        }
+
+        val diagramCenterX = originX + diagramSize / 2f
+        val leftSide = built.filter { it.shapeStroke.bounds.center.x < diagramCenterX }
+            .sortedBy { it.shapeStroke.bounds.center.y }
+        val rightSide = built.filter { it.shapeStroke.bounds.center.x >= diagramCenterX }
+            .sortedBy { it.shapeStroke.bounds.center.y }
+
+        val labelWidth = 170f
+        val labelHeight = 40f
+        val labelGap = 60f
+        val labelSpacing = 56f
+
+        fun layoutSide(side: List<Built>, onLeft: Boolean): List<Stroke> {
+            if (side.isEmpty()) return emptyList()
+            val totalHeight = labelSpacing * (side.size - 1)
+            var y = center.y - totalHeight / 2f
+            val result = mutableListOf<Stroke>()
+            side.forEach { item ->
+                val labelX = if (onLeft) originX - labelGap - labelWidth else originX + diagramSize + labelGap
+                val labelId = "${item.part.id}_label"
+                val labelStroke = Stroke(
+                    id = labelId,
+                    points = listOf(Offset(labelX, y - labelHeight / 2f)),
+                    colorValue = PALETTE_DARK,
+                    strokeWidth = 18f,
+                    strokeType = StrokeType.TEXT,
+                    text = item.part.label,
+                    stickerKind = "diagram:label"
+                )
+                val anchorX = if (onLeft) item.shapeStroke.bounds.left else item.shapeStroke.bounds.right
+                val leader = Stroke(
+                    points = listOf(Offset(anchorX, item.shapeStroke.bounds.center.y), Offset(labelX, y)),
+                    colorValue = 0xFF94A3B8.toInt(),
+                    strokeWidth = 2.5f,
+                    strokeType = StrokeType.CONNECTOR,
+                    linkFromId = item.shapeStroke.id,
+                    linkToId = labelId,
+                    stickerKind = "straight"
+                )
+                result += labelStroke
+                result += leader
+                y += labelSpacing
+            }
+            return result
+        }
+
+        val labelsAndLeaders = layoutSide(leftSide, onLeft = true) + layoutSide(rightSide, onLeft = false)
+        return built.map { it.shapeStroke } + labelsAndLeaders
+    }
+
     fun calculateBoundaryIntersection(rect: Rect, target: Offset): Offset {
         val c = rect.center
         val dx = target.x - c.x
@@ -105,15 +386,51 @@ object MindmapEngine {
     }
 
     fun lineIntersectsRect(p1: Offset, p2: Offset, rect: Rect): Boolean {
-        if (rect.contains(p1) || rect.contains(p2)) return true
-        val tl = rect.topLeft
-        val tr = rect.topRight
-        val bl = rect.bottomLeft
-        val br = rect.bottomRight
+        val insetRect = if (rect.width > 6f && rect.height > 6f) rect.deflate(1.5f) else rect
+        if (insetRect.contains(p1) || insetRect.contains(p2)) return true
+        val tl = insetRect.topLeft
+        val tr = insetRect.topRight
+        val bl = insetRect.bottomLeft
+        val br = insetRect.bottomRight
         return lineIntersectsSegment(p1, p2, tl, tr) ||
             lineIntersectsSegment(p1, p2, tr, br) ||
             lineIntersectsSegment(p1, p2, br, bl) ||
             lineIntersectsSegment(p1, p2, bl, tl)
+    }
+
+    fun curveIntersectsRect(p1: Offset, p2: Offset, rect: Rect): Boolean {
+        if (lineIntersectsRect(p1, p2, rect)) return true
+        val cp = calculateCurvedControlPoints(p1, p2)
+        val insetRect = if (rect.width > 6f && rect.height > 6f) rect.deflate(1.5f) else rect
+        var prev = p1
+        for (step in 1..10) {
+            val t = step / 10f
+            val u = 1f - t
+            val currX = u * u * u * p1.x + 3f * u * u * t * cp.cx1 + 3f * u * t * t * cp.cx2 + t * t * t * p2.x
+            val currY = u * u * u * p1.y + 3f * u * u * t * cp.cy1 + 3f * u * t * t * cp.cy2 + t * t * t * p2.y
+            val curr = Offset(currX, currY)
+            if (lineIntersectsRect(prev, curr, insetRect) || insetRect.contains(curr)) return true
+            prev = curr
+        }
+        return false
+    }
+
+    fun orthogonalIntersectsRect(p1: Offset, p2: Offset, isHorizontal: Boolean, laneOffset: Float, rect: Rect): Boolean {
+        if (isHorizontal) {
+            val midX = (p1.x + p2.x) / 2f + laneOffset
+            val pMid1 = Offset(midX, p1.y)
+            val pMid2 = Offset(midX, p2.y)
+            return lineIntersectsRect(p1, pMid1, rect) ||
+                lineIntersectsRect(pMid1, pMid2, rect) ||
+                lineIntersectsRect(pMid2, p2, rect)
+        } else {
+            val midY = (p1.y + p2.y) / 2f + laneOffset
+            val pMid1 = Offset(p1.x, midY)
+            val pMid2 = Offset(p2.x, midY)
+            return lineIntersectsRect(p1, pMid1, rect) ||
+                lineIntersectsRect(pMid1, pMid2, rect) ||
+                lineIntersectsRect(pMid2, p2, rect)
+        }
     }
 
     /**
@@ -145,44 +462,45 @@ object MindmapEngine {
         val directP1 = directAnchors.first
         val directP2 = directAnchors.second
 
-        val directHits = blockingObstacles.any { obs -> lineIntersectsRect(directP1, directP2, obs) }
-
-        if (!directHits) {
+        if (blockingObstacles.isEmpty()) {
             if (wireStyle == "straight" || wireStyle == "curved") {
                 return listOf(directP1, directP2)
             }
-            if (isHorizontal) {
+            return if (isHorizontal) {
                 val midX = (directP1.x + directP2.x) / 2f + laneOffset
                 val pMid1 = Offset(midX, directP1.y)
                 val pMid2 = Offset(midX, directP2.y)
-                val stepHits = blockingObstacles.any { obs ->
-                    lineIntersectsRect(directP1, pMid1, obs) ||
-                        lineIntersectsRect(pMid1, pMid2, obs) ||
-                        lineIntersectsRect(pMid2, directP2, obs)
-                }
-                if (!stepHits) {
-                    return if (abs(pMid1.y - pMid2.y) < 2f && abs(directP1.x - directP2.x) < 2f) {
-                        listOf(directP1, directP2)
-                    } else {
-                        listOf(directP1, pMid1, pMid2, directP2)
-                    }
-                }
+                if (abs(pMid1.y - pMid2.y) < 2f && abs(directP1.x - directP2.x) < 2f) listOf(directP1, directP2)
+                else listOf(directP1, pMid1, pMid2, directP2)
             } else {
                 val midY = (directP1.y + directP2.y) / 2f + laneOffset
                 val pMid1 = Offset(directP1.x, midY)
                 val pMid2 = Offset(directP2.x, midY)
-                val stepHits = blockingObstacles.any { obs ->
-                    lineIntersectsRect(directP1, pMid1, obs) ||
-                        lineIntersectsRect(pMid1, pMid2, obs) ||
-                        lineIntersectsRect(pMid2, directP2, obs)
-                }
-                if (!stepHits) {
-                    return if (abs(pMid1.x - pMid2.x) < 2f && abs(directP1.y - directP2.y) < 2f) {
-                        listOf(directP1, directP2)
-                    } else {
-                        listOf(directP1, pMid1, pMid2, directP2)
-                    }
-                }
+                if (abs(pMid1.x - pMid2.x) < 2f && abs(directP1.y - directP2.y) < 2f) listOf(directP1, directP2)
+                else listOf(directP1, pMid1, pMid2, directP2)
+            }
+        }
+
+        val collides = when (wireStyle) {
+            "straight" -> blockingObstacles.any { obs -> lineIntersectsRect(directP1, directP2, obs) }
+            "curved" -> blockingObstacles.any { obs -> curveIntersectsRect(directP1, directP2, obs) }
+            else -> blockingObstacles.any { obs -> orthogonalIntersectsRect(directP1, directP2, isHorizontal, laneOffset, obs) }
+        }
+
+        if (!collides) {
+            if (wireStyle == "straight" || wireStyle == "curved") {
+                return listOf(directP1, directP2)
+            }
+            return if (isHorizontal) {
+                val midX = (directP1.x + directP2.x) / 2f + laneOffset
+                val pMid1 = Offset(midX, directP1.y)
+                val pMid2 = Offset(midX, directP2.y)
+                listOf(directP1, pMid1, pMid2, directP2)
+            } else {
+                val midY = (directP1.y + directP2.y) / 2f + laneOffset
+                val pMid1 = Offset(directP1.x, midY)
+                val pMid2 = Offset(directP2.x, midY)
+                listOf(directP1, pMid1, pMid2, directP2)
             }
         }
 
@@ -776,12 +1094,22 @@ object MindmapEngine {
             path.quadraticBezierTo(points[1].x, points[1].y, points[2].x, points[2].y)
             return path
         }
-        for (i in 0 until points.size - 1) {
-            val pt1 = points[i]
-            val pt2 = points[i + 1]
-            val cp = calculateCurvedControlPoints(pt1, pt2)
-            path.cubicTo(cp.cx1, cp.cy1, cp.cx2, cp.cy2, pt2.x, pt2.y)
+        val r = 16f
+        for (i in 1 until points.size - 1) {
+            val prev = points[i - 1]
+            val curr = points[i]
+            val next = points[i + 1]
+            val dPrev = curr - prev
+            val dNext = next - curr
+            val lenPrev = dPrev.getDistance().coerceAtLeast(1f)
+            val lenNext = dNext.getDistance().coerceAtLeast(1f)
+            val cornerR = minOf(r, lenPrev / 2f, lenNext / 2f)
+            val pBefore = curr - (dPrev / lenPrev) * cornerR
+            val pAfter = curr + (dNext / lenNext) * cornerR
+            path.lineTo(pBefore.x, pBefore.y)
+            path.quadraticBezierTo(curr.x, curr.y, pAfter.x, pAfter.y)
         }
+        path.lineTo(points.last().x, points.last().y)
         return path
     }
 
@@ -804,12 +1132,22 @@ object MindmapEngine {
             path.quadTo(points[1].x, points[1].y, points[2].x, points[2].y)
             return path
         }
-        for (i in 0 until points.size - 1) {
-            val pt1 = points[i]
-            val pt2 = points[i + 1]
-            val cp = calculateCurvedControlPoints(pt1, pt2)
-            path.cubicTo(cp.cx1, cp.cy1, cp.cx2, cp.cy2, pt2.x, pt2.y)
+        val r = 16f
+        for (i in 1 until points.size - 1) {
+            val prev = points[i - 1]
+            val curr = points[i]
+            val next = points[i + 1]
+            val dPrev = curr - prev
+            val dNext = next - curr
+            val lenPrev = dPrev.getDistance().coerceAtLeast(1f)
+            val lenNext = dNext.getDistance().coerceAtLeast(1f)
+            val cornerR = minOf(r, lenPrev / 2f, lenNext / 2f)
+            val pBefore = curr - (dPrev / lenPrev) * cornerR
+            val pAfter = curr + (dNext / lenNext) * cornerR
+            path.lineTo(pBefore.x, pBefore.y)
+            path.quadTo(curr.x, curr.y, pAfter.x, pAfter.y)
         }
+        path.lineTo(points.last().x, points.last().y)
         return path
     }
 
@@ -907,14 +1245,16 @@ object MindmapEngine {
         }
         layoutNode(rootId, rootAnchor)
 
-        // Update all connector anchors
+        val obstacles = nodeMap.values.map { it.bounds }
+        // Update all connector anchors with collision-free avoidance
         val updatedStrokes = strokes.map { stroke ->
             if (stroke.strokeType == StrokeType.CONNECTOR) {
                 val from = nodeMap[stroke.linkFromId]
                 val to = nodeMap[stroke.linkToId]
                 if (from != null && to != null) {
-                    val (p1, p2) = calculateAnchors(from.bounds, to.bounds)
-                    stroke.copy(points = listOf(p1, p2))
+                    val obs = obstacles.filter { it != from.bounds && it != to.bounds }
+                    val newPoints = calculateCollisionFreeRoute(from.bounds, to.bounds, obs, stroke.stickerKind)
+                    stroke.copy(points = newPoints)
                 } else stroke
             } else {
                 nodeMap[stroke.id] ?: stroke
@@ -1014,28 +1354,30 @@ object MindmapEngine {
         movingBounds: List<Rect>,
         otherBounds: List<Rect>,
         delta: Offset,
-        boundary: Rect,
+        boundary: Rect? = null,
         gap: Float = MIN_BOX_GAP
     ): Offset {
         if (movingBounds.isEmpty() || delta == Offset.Zero) return delta
         var dx = delta.x
         var dy = delta.y
 
-        // 1. Boundary clamping (keep all moving boxes strictly within screen/page boundary)
-        for (m in movingBounds) {
-            if (dx > 0f) {
-                val maxRight = boundary.right - m.right
-                dx = minOf(dx, maxRight.coerceAtLeast(0f))
-            } else if (dx < 0f) {
-                val maxLeft = boundary.left - m.left
-                dx = maxOf(dx, maxLeft.coerceAtMost(0f))
-            }
-            if (dy > 0f) {
-                val maxBottom = boundary.bottom - m.bottom
-                dy = minOf(dy, maxBottom.coerceAtLeast(0f))
-            } else if (dy < 0f) {
-                val maxTop = boundary.top - m.top
-                dy = maxOf(dy, maxTop.coerceAtMost(0f))
+        // 1. Boundary clamping (keep all moving boxes strictly within screen/page boundary if specified)
+        if (boundary != null) {
+            for (m in movingBounds) {
+                if (dx > 0f) {
+                    val maxRight = boundary.right - m.right
+                    dx = minOf(dx, maxRight.coerceAtLeast(0f))
+                } else if (dx < 0f) {
+                    val maxLeft = boundary.left - m.left
+                    dx = maxOf(dx, maxLeft.coerceAtMost(0f))
+                }
+                if (dy > 0f) {
+                    val maxBottom = boundary.bottom - m.bottom
+                    dy = minOf(dy, maxBottom.coerceAtLeast(0f))
+                } else if (dy < 0f) {
+                    val maxTop = boundary.top - m.top
+                    dy = maxOf(dy, maxTop.coerceAtMost(0f))
+                }
             }
         }
 
@@ -1077,11 +1419,13 @@ object MindmapEngine {
             }
         }
 
-        // 4. Strict verification: Ensure proposed delta causes ZERO actual overlap and stays in boundary
+        // 4. Strict verification: Ensure proposed delta causes ZERO actual overlap and stays in boundary (if provided)
         for (m in movingBounds) {
             val moved = Rect(m.left + dx, m.top + dy, m.right + dx, m.bottom + dy)
-            if (moved.left < boundary.left || moved.right > boundary.right) dx = 0f
-            if (moved.top < boundary.top || moved.bottom > boundary.bottom) dy = 0f
+            if (boundary != null) {
+                if (moved.left < boundary.left || moved.right > boundary.right) dx = 0f
+                if (moved.top < boundary.top || moved.bottom > boundary.bottom) dy = 0f
+            }
 
             for (o in otherBounds) {
                 if (moved.overlaps(o)) {
@@ -1182,5 +1526,105 @@ object MindmapEngine {
             return current
         }
         return result
+    }
+
+    /**
+     * Clamps proposed group scale factors (scaleX, scaleY) so that NONE of the scaled nodes
+     * in the selected mind map overlap any other mind map's boxes (obstacles), and none exceed screen boundary.
+     * Uses binary search between 1.0f (no scale change) and candidate scale to find the maximum
+     * safe non-overlapping scale factor.
+     */
+    fun clampGroupScale(
+        nodeBounds: List<Rect>,
+        anchor: Offset,
+        desiredScaleX: Float,
+        desiredScaleY: Float,
+        obstacles: List<Rect>,
+        boundary: Rect,
+        gap: Float = MIN_BOX_GAP
+    ): Pair<Float, Float> {
+        if (nodeBounds.isEmpty()) return desiredScaleX to desiredScaleY
+
+        fun isValidScale(sx: Float, sy: Float): Boolean {
+            for (node in nodeBounds) {
+                val newLeft = anchor.x + (node.left - anchor.x) * sx
+                val newRight = anchor.x + (node.right - anchor.x) * sx
+                val newTop = anchor.y + (node.top - anchor.y) * sy
+                val newBottom = anchor.y + (node.bottom - anchor.y) * sy
+
+                val scaledRect = Rect(
+                    minOf(newLeft, newRight),
+                    minOf(newTop, newBottom),
+                    maxOf(newLeft, newRight),
+                    maxOf(newTop, newBottom)
+                )
+
+                if (scaledRect.left < boundary.left || scaledRect.right > boundary.right ||
+                    scaledRect.top < boundary.top || scaledRect.bottom > boundary.bottom
+                ) {
+                    return false
+                }
+
+                for (obs in obstacles) {
+                    if (rectsOverlapWithGap(scaledRect, obs, gap)) {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+
+        var safeScaleX = desiredScaleX
+        if (desiredScaleX > 1.0f) {
+            if (!isValidScale(desiredScaleX, 1.0f)) {
+                var low = 1.0f
+                var high = desiredScaleX
+                for (i in 0 until 12) {
+                    val mid = (low + high) / 2f
+                    if (isValidScale(mid, 1.0f)) {
+                        low = mid
+                    } else {
+                        high = mid
+                    }
+                }
+                safeScaleX = low
+            }
+        }
+
+        var safeScaleY = desiredScaleY
+        if (desiredScaleY > 1.0f) {
+            if (!isValidScale(safeScaleX, desiredScaleY)) {
+                var low = 1.0f
+                var high = desiredScaleY
+                for (i in 0 until 12) {
+                    val mid = (low + high) / 2f
+                    if (isValidScale(safeScaleX, mid)) {
+                        low = mid
+                    } else {
+                        high = mid
+                    }
+                }
+                safeScaleY = low
+            }
+        }
+
+        if (!isValidScale(safeScaleX, safeScaleY)) {
+            var low = 0.0f
+            var high = 1.0f
+            for (i in 0 until 12) {
+                val mid = (low + high) / 2f
+                val testX = 1.0f + (safeScaleX - 1.0f) * mid
+                val testY = 1.0f + (safeScaleY - 1.0f) * mid
+                if (isValidScale(testX, testY)) {
+                    low = mid
+                } else {
+                    high = mid
+                }
+            }
+            safeScaleX = 1.0f + (safeScaleX - 1.0f) * low
+            safeScaleY = 1.0f + (safeScaleY - 1.0f) * low
+        }
+
+        return safeScaleX to safeScaleY
     }
 }

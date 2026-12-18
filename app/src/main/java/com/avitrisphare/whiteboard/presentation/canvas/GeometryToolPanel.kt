@@ -2,19 +2,29 @@ package com.avitrisphare.whiteboard.presentation.canvas
 
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,8 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -136,17 +146,6 @@ private val INSTRUMENTS = listOf(
     )
 )
 
-private val INK_COLORS = listOf(
-    0xFFEF4444.toInt(),
-    0xFFF97316.toInt(),
-    0xFFFBBF24.toInt(),
-    0xFF22C55E.toInt(),
-    0xFF3B82F6.toInt(),
-    0xFF6366F1.toInt(),
-    0xFFA855F7.toInt(),
-    0xFF1B1F2A.toInt(),
-    0xFFFFFFFF.toInt()
-)
 
 private val ROTATION_PRESETS = listOf(0f, 45f, 90f, 180f)
 private val ANGLE_PRESETS = listOf(30f, 45f, 60f, 90f, 120f, 135f, 150f)
@@ -168,6 +167,7 @@ fun GeometryToolPanel(
     onMathDragEnd: (MathToolKind, Offset, Boolean) -> Unit,
     onMathAdjust: (MathToolKind, MathToolAdjust) -> Unit,
     onClose: () -> Unit,
+    onDrag: ((Offset) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
 
@@ -178,7 +178,7 @@ fun GeometryToolPanel(
 
     var stagedSpan by remember { mutableStateOf(mapOf<MathToolKind, Float>()) }
     var stagedRotation by remember { mutableStateOf(mapOf<MathToolKind, Float>()) }
-    var stagedPointer by remember { mutableStateOf(90f) }
+    var stagedPointer by remember { mutableStateOf(45f) }
 
     fun spanOf(kind: MathToolKind): Float {
         return placed.find { it.kind == kind }?.span
@@ -220,33 +220,108 @@ fun GeometryToolPanel(
     }
 
     val isDark = state.isDarkTheme
+    val scrollState = rememberScrollState()
+    val trackColor = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
+    var showColorPicker by remember { mutableStateOf(false) }
     val titleColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1F2937)
     val inkColor = if (isDark) Color(0xFFE2E8F0) else Ink
     val mutedColor = if (isDark) Color(0xFF94A3B8) else Muted
     val chipBg = if (isDark) Color(0xFF334155) else Chip
     val orangeSoft = if (isDark) Color(0xFF431407) else OrangeSoft
 
-    Column(
-        modifier = modifier
-            .width(330.dp)
-            .heightIn(max = 240.dp)
-            .verticalScroll(rememberScrollState())
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Bottom
     ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = if (isDark) Color(0xFF1E293B) else Color.White,
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)),
+            modifier = Modifier.width(340.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 280.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState)
+                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = if (scrollState.maxValue > 0) 18.dp else 12.dp)
+                ) {
+        // --- Header (Drag Handle & Close Button) ---
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isDark) Color(0xFF0F172A) else Color(0xFFF1F5F9))
+                .then(
+                    if (onDrag != null) {
+                        Modifier.pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                onDrag(dragAmount)
+                            }
+                        }
+                    } else Modifier
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(stringResource(R.string.geo_title), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = titleColor)
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(chipBg)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.dialog_close), tint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF4B5563), modifier = Modifier.size(14.dp))
+                Icon(
+                    imageVector = Icons.Default.DragHandle,
+                    contentDescription = "Move Geometry Window",
+                    tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.geo_title),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF334155)
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (onDrag != null) {
+                    Text(
+                        text = stringResource(R.string.drag_to_move),
+                        fontSize = 11.sp,
+                        color = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(28.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.dialog_close),
+                        tint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF4B5563),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
 
@@ -349,7 +424,39 @@ fun GeometryToolPanel(
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.ink_colour), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = inkColor)
         Spacer(Modifier.height(6.dp))
-        InkSwatches(selected = state.selectedColor, onPick = { viewModel.setColor(it) })
+        ToolbarColorSwatches(
+            selected = state.selectedColor,
+            isDark = isDark,
+            isPaletteOpen = showColorPicker,
+            onTogglePalette = { showColorPicker = !showColorPicker },
+            onPick = { viewModel.setColor(it) }
+        )
+                }
+
+                if (scrollState.maxValue > 0) {
+                    VerticalScrollbar(
+                        scrollState = scrollState,
+                        trackColor = trackColor,
+                        thumbColor = BrandOrange,
+                        thumbWidth = 3.dp,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .padding(vertical = 12.dp, horizontal = 2.dp)
+                    )
+                }
+            }
+        }
+
+        if (showColorPicker) {
+            ColorWheelPanel(
+                initialColor = if (state.selectedColor == 0) 0xFF1B1F2A.toInt() else state.selectedColor,
+                isDark = isDark,
+                title = stringResource(R.string.ink_colour),
+                onColorSelected = { viewModel.setColor(it) },
+                onClose = { showColorPicker = false }
+            )
+        }
     }
 }
 
@@ -508,40 +615,6 @@ private fun ChipRow(
                     fontWeight = FontWeight.SemiBold,
                     color = if (on) (if (isDark) Color(0xFFFDBA74) else Orange) else (if (isDark) Color(0xFFCBD5E1) else Color(0xFF4B5563))
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun InkSwatches(selected: Int, onPick: (Int) -> Unit) {
-    val colors = if (selected != 0 && selected !in INK_COLORS) listOf(selected) + INK_COLORS else INK_COLORS
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        colors.forEach { colorInt ->
-            val on = selected == colorInt
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color(colorInt))
-                    .border(if (on) 2.dp else 1.dp, if (on) Orange else Color(0xFFD1D5DB), CircleShape)
-                    .clickable { onPick(colorInt) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (on) {
-                    val tick = if (colorInt == 0xFFFFFFFF.toInt() || colorInt == 0xFFFBBF24.toInt()) {
-                        Color(0xFF1F2937)
-                    } else {
-                        Color.White
-                    }
-                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = tick, modifier = Modifier.size(14.dp))
-                }
             }
         }
     }

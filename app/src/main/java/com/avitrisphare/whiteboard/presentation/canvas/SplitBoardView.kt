@@ -52,6 +52,9 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
     private var weights: List<Float> = emptyList()
     private var activeIndex = 0
     private var background = CanvasBackground.DOTTED
+    private var customBackgroundUri = ""
+    private var customBackgroundColor: Int? = null
+    private var isMultiTouchEnabled = true
     private var dark = false
     private var showGrid = false
     private var inkColor = 0xFF1B1F2A.toInt()
@@ -83,6 +86,9 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
 
     fun bind(state: CanvasState) {
         background = state.canvasBackground
+        customBackgroundUri = state.pageCustomBackgroundUris.getOrElse(state.pageIndex) { "" }
+        customBackgroundColor = state.customBackgroundColor
+        isMultiTouchEnabled = state.isMultiTouchEnabled
         dark = state.isDarkCanvas
         showGrid = state.showGrid
         inkColor = state.selectedColor
@@ -139,8 +145,19 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
             val cell = cells[index]
             val drawing = pane.kind == PaneKind.BOARD || pane.kind == PaneKind.PDF
             cell.stage.visibility = if (drawing) VISIBLE else INVISIBLE
-            if (cell.shownStrokes !== pane.strokes) {
+            val needsSync = cell.shownStrokes !== pane.strokes ||
+                cell.shownBackground != background ||
+                cell.shownBackgroundUri != customBackgroundUri ||
+                cell.shownBackgroundColor != customBackgroundColor ||
+                cell.shownDark != dark ||
+                cell.shownGrid != showGrid
+            if (needsSync) {
                 cell.shownStrokes = pane.strokes
+                cell.shownBackground = background
+                cell.shownBackgroundUri = customBackgroundUri
+                cell.shownBackgroundColor = customBackgroundColor
+                cell.shownDark = dark
+                cell.shownGrid = showGrid
                 cell.stage.syncPage(
                     strokes = pane.strokes,
                     background = background,
@@ -149,7 +166,9 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                     scale = cell.stage.viewScale(),
                     offsetX = cell.stage.viewOffsetX(),
                     offsetY = cell.stage.viewOffsetY(),
-                    selected = emptySet()
+                    selected = emptySet(),
+                    customBackgroundUri = customBackgroundUri,
+                    customBackgroundColor = customBackgroundColor
                 )
             }
             if (pane.kind == PaneKind.PDF) showDocument(index, pane) else cell.stage.setDocumentPage(null, 0f, 0f)
@@ -232,29 +251,56 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked != MotionEvent.ACTION_DOWN || panes.isEmpty()) return false
-        val hit = hitDivider(paneFrames(panes.size, width, height, weights), panes.size, event.x, event.y)
-        if (hit != null) {
-            divider = hit
-            dragging = true
-            dividerStart = if (hit.vertical) event.x else event.y
-            dividerWeights = weights
-            cells.forEach { it.stage.setResizing(true) }
+        if (panes.isEmpty()) return false
+        val frames = paneFrames(panes.size, width, height, weights)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val hit = hitDivider(frames, panes.size, event.x, event.y)
+            if (hit != null) {
+                divider = hit
+                dragging = true
+                dividerStart = if (hit.vertical) event.x else event.y
+                dividerWeights = weights
+                cells.forEach { it.stage.setResizing(true) }
+                return true
+            }
+            if (hitsInteractiveChrome(event, frames)) return false
             return true
         }
-        return false
+        return dragging || drawingPane >= 0 || multi || extraInk.isNotEmpty()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (panes.isEmpty()) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+        }
         if (divider != null) return dragDivider(event)
         val frames = paneFrames(panes.size, width, height, weights)
         val stylusIndex = stylusPointer(event)
         val fingers = acceptedFingerCount(event, stylusIndex >= 0)
-        if (!directStroke() && stylusIndex < 0 && (fingers >= 2 || multi)) {
+        val writing = writingOnActivePane()
+        val multiWrite = isMultiTouchEnabled && stylusIndex < 0 && writing
+        if (stylusIndex < 0 && (fingers >= 2 || multi) && !multiWrite) {
             return fingerGesture(event, frames, fingers)
         }
         return drawGesture(event, frames, stylusIndex)
+    }
+
+    private fun writingOnActivePane(): Boolean {
+        val index = if (drawingPane >= 0) drawingPane else activeIndex
+        val tool = panes.getOrNull(index)?.tool ?: return false
+        return tool in WRITING_TOOLS
+    }
+
+    private fun hitsInteractiveChrome(event: MotionEvent, frames: List<PaneFrame>): Boolean {
+        val index = hitPane(frames, event.x, event.y)
+        if (index < 0) return false
+        val frame = frames[index]
+        val barHeight = 36f * resources.displayMetrics.density
+        if (event.y - frame.top <= barHeight) return true
+        val pane = panes.getOrNull(index) ?: return false
+        return pane.kind == PaneKind.VIDEO || pane.kind == PaneKind.WEB
     }
 
     private fun dragDivider(event: MotionEvent): Boolean {
@@ -289,6 +335,8 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                     fingerPeak = fingers
                     gestureStartX = center.first
                     gestureStartY = center.second
+                    lastCenterX = center.first
+                    lastCenterY = center.second
                     pinchSpan = fingerSpan(event)
                     val index = hitPane(frames, center.first, center.second)
                     if (index >= 0) {
@@ -305,12 +353,18 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                 if (fingers == 2 && fingerPeak == 2) {
                     val span = fingerSpan(event)
                     val index = drawingPane
-                    if (pinchSpan > 12f && span > 12f && index in cells.indices) {
-                        zoomPane(index, center.first - frames[index].left, center.second - frames[index].top, span / pinchSpan)
+                    val panDx = center.first - lastCenterX
+                    val panDy = center.second - lastCenterY
+                    lastCenterX = center.first
+                    lastCenterY = center.second
+                    val factor = if (pinchSpan > 12f && span > 12f) span / pinchSpan else 1f
+                    if (index in cells.indices) {
+                        zoomPane(index, center.first - frames[index].left, center.second - frames[index].top, factor, panDx, panDy)
                     }
                     pinchSpan = span
                 }
             }
+            MotionEvent.ACTION_POINTER_UP -> Unit
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finishFingerGesture()
         }
         return true
@@ -337,14 +391,23 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
         fingerPeak = 0
         gestureTravel = 0f
         pinchSpan = 0f
+        lastCenterX = 0f
+        lastCenterY = 0f
         drawingPane = -1
     }
 
-    private fun zoomPane(index: Int, focusX: Float, focusY: Float, factor: Float) {
+    private fun zoomPane(index: Int, focusX: Float, focusY: Float, factor: Float, panDx: Float = 0f, panDy: Float = 0f) {
         val stage = cells[index].stage
-        val newScale = (stage.viewScale() * factor).coerceIn(CanvasTransform.MIN_SCALE, CanvasTransform.MAX_SCALE)
-        val world = stage.toWorld(focusX, focusY)
-        stage.previewTransform(newScale, focusX - world.x * newScale, focusY - world.y * newScale)
+        val oldScale = stage.viewScale()
+        val newScale = (oldScale * factor).coerceIn(CanvasTransform.MIN_SCALE, CanvasTransform.MAX_SCALE)
+        val newOffset = CanvasTransform.calculatePivotZoomOffset(
+            oldScale = oldScale,
+            newScale = newScale,
+            oldOffset = Offset(stage.viewOffsetX(), stage.viewOffsetY()),
+            centroid = Offset(focusX, focusY),
+            panDelta = Offset(panDx, panDy)
+        )
+        stage.previewTransform(newScale, newOffset.x, newOffset.y)
     }
 
     private fun drawGesture(event: MotionEvent, frames: List<PaneFrame>, stylusIndex: Int): Boolean {
@@ -362,7 +425,12 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                 if (stylusIndex >= 0 && !stylusInk && (points.isNotEmpty() || panning || erasing || selecting)) {
                     abandonStroke()
                 }
-                if (drawingPane >= 0 && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) return true
+                if (drawingPane >= 0 && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    if (isMultiTouchEnabled && drawTool in WRITING_TOOLS && stylusIndex < 0) {
+                        startExtraInk(event, pointer, frames)
+                    }
+                    return true
+                }
                 val index = hitPane(frames, x, y)
                 if (index < 0) return false
                 val pane = panes[index]
@@ -406,7 +474,7 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                     }
                     erasing -> eraseAt(index, localX, localY)
                     selecting -> moveSelection(index, localX, localY)
-                    points.isNotEmpty() -> {
+                    points.isNotEmpty() || extraInk.isNotEmpty() -> {
                         if (stylusInk) {
                             val history = event.historySize
                             for (step in 0 until history) {
@@ -418,22 +486,30 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                                 )
                             }
                         }
-                        appendInk(index, localX, localY, event.getPressure(pointer))
+                        if (points.isNotEmpty()) {
+                            appendInk(index, localX, localY, event.getPressure(pointer))
+                        }
+                        if (extraInk.isNotEmpty()) moveExtraInk(event, frames)
                     }
                 }
                 return true
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 val lifted = event.actionIndex
+                val liftedId = event.getPointerId(lifted)
+                if (extraInk.containsKey(liftedId)) {
+                    finishExtraInk(liftedId)
+                    return true
+                }
                 if (directStroke()) {
-                    if (event.getPointerId(lifted) == drawPointerId) finishGesture()
+                    if (liftedId == drawPointerId) finishGesture()
                     return true
                 }
                 val liftedTool = event.getToolType(lifted)
                 val liftedStylus = liftedTool == MotionEvent.TOOL_TYPE_STYLUS ||
                     liftedTool == MotionEvent.TOOL_TYPE_ERASER
                 if (stylusInk && liftedStylus) finishGesture()
-                else if (!stylusInk && event.pointerCount <= 2) finishGesture()
+                else if (!stylusInk && extraInk.isEmpty() && event.pointerCount <= 2) finishGesture()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -526,6 +602,7 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
             cells[index].stage.clearGestureStrokes()
             if (editOpen) host?.cancelEdit(index)
         }
+        extraInk.clear()
         points.clear()
         pressures.clear()
         drawingPane = -1
@@ -590,7 +667,101 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
             isHighlighter = drawTool == WhiteboardTool.HIGHLIGHTER,
             strokeType = drawTool.toStrokeType()
         )
-        cells[index].stage.setLiveInk(liveInk)
+        publishLive(index)
+    }
+
+    private fun startExtraInk(event: MotionEvent, pointer: Int, frames: List<PaneFrame>) {
+        val index = drawingPane
+        if (index !in frames.indices || pointer >= event.pointerCount) return
+        if (isPalmContact(
+                event.getTouchMajor(pointer),
+                resources.displayMetrics.xdpi,
+                stylusActive = false,
+                isStylus = false,
+                touchMinorPx = event.getTouchMinor(pointer),
+                ydpi = resources.displayMetrics.ydpi
+            )
+        ) return
+        val pointerId = event.getPointerId(pointer)
+        if (pointerId == drawPointerId || extraInk.containsKey(pointerId)) return
+        val localX = event.getX(pointer) - frames[index].left
+        val localY = event.getY(pointer) - frames[index].top
+        val track = ExtraInk(index)
+        track.points.add(cells[index].stage.toWorld(localX, localY))
+        track.pressures.add(1f)
+        extraInk[pointerId] = track
+        publishLive(index)
+    }
+
+    private fun moveExtraInk(event: MotionEvent, frames: List<PaneFrame>) {
+        extraInk.forEach { (pointerId, track) ->
+            val pointer = event.findPointerIndex(pointerId)
+            if (pointer < 0 || track.pane !in frames.indices) return@forEach
+            val localX = event.getX(pointer) - frames[track.pane].left
+            val localY = event.getY(pointer) - frames[track.pane].top
+            val world = cells[track.pane].stage.toWorld(localX, localY)
+            val last = track.points.lastOrNull() ?: return@forEach
+            val dx = world.x - last.x
+            val dy = world.y - last.y
+            val scale = cells[track.pane].stage.viewScale().coerceAtLeast(0.05f)
+            val gap = inkSampleGapPx(inkSampleGapMm, xdpi, scale)
+            if (dx * dx + dy * dy < gap * gap) return@forEach
+            track.points.add(world)
+            track.pressures.add(1f)
+        }
+        val index = drawingPane
+        if (index in cells.indices) publishLive(index)
+    }
+
+    private fun finishExtraInk(pointerId: Int) {
+        val track = extraInk.remove(pointerId) ?: return
+        val index = track.pane
+        if (index !in cells.indices || track.points.isEmpty()) {
+            if (drawingPane in cells.indices) publishLive(drawingPane)
+            return
+        }
+        if (track.points.size == 1) {
+            track.points.add(track.points[0].copy(x = track.points[0].x + 0.1f))
+            track.pressures.add(track.pressures.firstOrNull() ?: 1f)
+        }
+        val targetColor = panes.getOrNull(index)?.color ?: inkColor
+        val targetWidth = panes.getOrNull(index)?.strokeWidth ?: inkWidth
+        val stroke = Stroke(
+            points = ArrayList(track.points),
+            pointPressures = ArrayList(track.pressures),
+            colorValue = targetColor,
+            strokeWidth = targetWidth,
+            isHighlighter = drawTool == WhiteboardTool.HIGHLIGHTER,
+            strokeType = drawTool.toStrokeType()
+        )
+        val next = panes[index].strokes + stroke
+        panes = replacePaneStrokes(panes, index, next)
+        cells[index].shownStrokes = next
+        host?.setStrokes(index, next)
+        publishLive(index)
+    }
+
+    private fun publishLive(index: Int) {
+        if (extraInk.isEmpty()) {
+            cells[index].stage.setLiveInk(liveInk)
+            return
+        }
+        val live = ArrayList<Stroke>(1 + extraInk.size)
+        liveInk.stroke?.let { live.add(it) }
+        extraInk.values.forEach { track ->
+            if (track.points.isEmpty()) return@forEach
+            live.add(
+                Stroke(
+                    points = ArrayList(track.points),
+                    pointPressures = ArrayList(track.pressures),
+                    colorValue = panes.getOrNull(index)?.color ?: inkColor,
+                    strokeWidth = panes.getOrNull(index)?.strokeWidth ?: inkWidth,
+                    isHighlighter = drawTool == WhiteboardTool.HIGHLIGHTER,
+                    strokeType = drawTool.toStrokeType()
+                )
+            )
+        }
+        cells[index].stage.setLiveStrokes(live)
     }
 
     private fun startErase(index: Int, x: Float, y: Float) {
@@ -634,10 +805,19 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
     private var gestureEndY = 0f
     private var gestureTravel = 0f
     private var pinchSpan = 0f
+    private var lastCenterX = 0f
+    private var lastCenterY = 0f
     private var stylusInk = false
     private var drawTool = WhiteboardTool.PEN
     private var drawPointerId = -1
     private val pressures = ArrayList<Float>(256)
+    private val extraInk = HashMap<Int, ExtraInk>()
+
+    private class ExtraInk(
+        val pane: Int,
+        val points: ArrayList<Offset> = ArrayList(64),
+        val pressures: ArrayList<Float> = ArrayList(64)
+    )
 
     private fun moveSelection(index: Int, x: Float, y: Float) {
         val stage = cells[index].stage
@@ -692,7 +872,9 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                         stage.viewScale(),
                         stage.viewOffsetX(),
                         stage.viewOffsetY(),
-                        emptySet()
+                        emptySet(),
+                        customBackgroundUri = customBackgroundUri,
+                        customBackgroundColor = customBackgroundColor
                     )
                     host?.setStrokes(index, next)
                 }
@@ -708,13 +890,17 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                         stage.viewScale(),
                         stage.viewOffsetX(),
                         stage.viewOffsetY(),
-                        emptySet()
+                        emptySet(),
+                        customBackgroundUri = customBackgroundUri,
+                        customBackgroundColor = customBackgroundColor
                     )
                     host?.setStrokes(index, eraseStrokes)
                 }
                 editOpen -> host?.cancelEdit(index)
             }
         }
+        extraInk.keys.toList().forEach { finishExtraInk(it) }
+        extraInk.clear()
         points.clear()
         pressures.clear()
         drawingPane = -1
@@ -790,9 +976,15 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
         var webSource = ""
         var loadingKey = ""
         var shownStrokes: List<Stroke>? = null
+        var shownBackground: CanvasBackground? = null
+        var shownBackgroundUri: String? = null
+        var shownBackgroundColor: Int? = null
+        var shownDark: Boolean? = null
+        var shownGrid: Boolean? = null
         private val bar = LinearLayout(context)
 
         init {
+            isMotionEventSplittingEnabled = false
             addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             bar.orientation = LinearLayout.HORIZONTAL
             bar.gravity = Gravity.CENTER_VERTICAL

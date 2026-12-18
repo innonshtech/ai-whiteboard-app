@@ -27,7 +27,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import android.graphics.drawable.GradientDrawable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -79,6 +80,9 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     private var hasLassoSelection: Boolean = false
     private var activeLive: LiveInk? = null
     var onMoveMedia: ((strokeId: String, deltaX: Float, deltaY: Float) -> Unit)? = null
+    var onCloseMedia: ((strokeId: String) -> Unit)? = null
+    private var customBackgroundColor: Int? = null
+    private var editingTextId: String? = null
 
     private val activeLiveStrokes = ArrayList<Stroke>()
     private var documentBitmap: Bitmap? = null
@@ -175,13 +179,17 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         selected: Set<String>,
         customBackgroundUri: String = "",
         pageIndex: Int = 0,
-        hasLassoSelection: Boolean = false
+        hasLassoSelection: Boolean = false,
+        customBackgroundColor: Int? = null,
+        editingTextId: String? = null
     ) {
-        if (previewing) return
         val customBgChanged = customBackgroundUri != this.customBackgroundUri
+        val colorChanged = customBackgroundColor != this.customBackgroundColor
+        val editingIdChanged = this.editingTextId != editingTextId
+        this.editingTextId = editingTextId
         val pageIndexChanged = this.currentPageIndex != pageIndex
         this.currentPageIndex = pageIndex
-        val pageChanged = pageIndexChanged || background != this.pageBackground || showGrid != this.showGrid || dark != this.dark || customBgChanged
+        val pageChanged = pageIndexChanged || background != this.pageBackground || showGrid != this.showGrid || dark != this.dark || customBgChanged || colorChanged
         val moved = scale != this.scale || offsetX != this.offsetX || offsetY != this.offsetY
 
         // Prevents redrawing the entire board when modals open/close, pens change, or colors swap!
@@ -190,10 +198,13 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         val inkChanged = pageIndexChanged ||
             (sourceStrokes !== strokes) ||
             (sourceSelected !== selected && (selected.size != this.selected.size || selected != this.selected)) ||
-            lassoChanged
+            lassoChanged ||
+            editingIdChanged
 
         this.pageBackground = background
         this.customBackgroundUri = customBackgroundUri
+        this.customBackgroundColor = customBackgroundColor
+        if (previewing && !customBgChanged && !colorChanged && !pageIndexChanged) return
         this.showGrid = showGrid
         this.dark = dark
         this.scale = scale
@@ -226,12 +237,37 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             layoutMedia()
         }
         if (pageChanged || moved) {
+            if (customBackgroundColor != null) {
+                setBackgroundColor(customBackgroundColor)
+            } else if (dark || background == CanvasBackground.DARK) {
+                setBackgroundColor(android.graphics.Color.parseColor("#171717"))
+            } else {
+                setBackgroundColor(android.graphics.Color.WHITE)
+            }
             grid.invalidate()
         }
         if (pageChanged || moved || inkChanged) {
             ink.invalidate()
         }
-        if (moved || pageIndexChanged) live.invalidate()
+        if (inkChanged && activeLiveStrokes.isNotEmpty()) {
+            val stillLive = HashSet<String>(activeLiveStrokes.size)
+            for (liveStroke in activeLiveStrokes) stillLive.add(liveStroke.id)
+            for (stroke in strokes) {
+                stillLive.remove(stroke.id)
+                if (stillLive.isEmpty()) break
+            }
+            if (stillLive.size != activeLiveStrokes.size) {
+                if (stillLive.isEmpty()) {
+                    activeLiveStrokes.clear()
+                    activeLive = null
+                } else {
+                    activeLiveStrokes.removeAll { it.id !in stillLive }
+                }
+                live.invalidate()
+            }
+        } else if (moved || pageIndexChanged) {
+            live.invalidate()
+        }
     }
 
     fun viewScale(): Float = scale
@@ -366,6 +402,38 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         gestureStrokes = null
     }
 
+    fun clearMedia() {
+        for (v in mediaViews.values) {
+            findWebView(v)?.apply {
+                loadUrl("about:blank")
+                stopLoading()
+                destroy()
+            }
+            media.removeView(v)
+        }
+        mediaViews.clear()
+        for (p in players.values) {
+            p.release()
+        }
+        players.clear()
+        media.removeAllViews()
+    }
+
+    fun clearAll() {
+        clearMedia()
+        documentBitmap = null
+        strokes = emptyList()
+        sourceStrokes = emptyList()
+        selected = emptySet()
+        sourceSelected = emptySet()
+        gestureStrokes = null
+        activeLive = null
+        currentStroke = null
+        marquee = null
+        grid.invalidate()
+        ink.invalidate()
+    }
+
     fun shouldDeliverToMedia(event: MotionEvent, tool: WhiteboardTool): Boolean {
         if (tool == WhiteboardTool.HAND || tool == WhiteboardTool.RULER ||
             tool == WhiteboardTool.SPOTLIGHT || tool == WhiteboardTool.SHADE ||
@@ -476,7 +544,15 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         val ids = wanted.map { it.id }.toSet()
         val gone = mediaViews.keys.filter { it !in ids }
         for (id in gone) {
-            media.removeView(mediaViews.remove(id))
+            val v = mediaViews.remove(id)
+            if (v != null) {
+                findWebView(v)?.apply {
+                    loadUrl("about:blank")
+                    stopLoading()
+                    destroy()
+                }
+                media.removeView(v)
+            }
             players.remove(id)?.release()
         }
         for (stroke in wanted) {
@@ -484,6 +560,24 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             val view = existing ?: createMedia(stroke).also { created ->
                 mediaViews[stroke.id] = created
                 media.addView(created)
+            }
+            if (view is ImageView && view.drawable == null && stroke.imageUri.isNotBlank()) {
+                val ready = BitmapCache.get(stroke.imageUri)
+                if (ready != null) {
+                    view.setImageBitmap(ready)
+                } else {
+                    val path = stroke.imageUri
+                    loader.execute {
+                        val bitmap = BitmapCache.decodeSampledBitmap(context, path) ?: return@execute
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            if (view.tag == stroke.id) {
+                                view.setImageBitmap(bitmap)
+                                view.invalidate()
+                                ink.invalidate()
+                            }
+                        }
+                    }
+                }
             }
             place(view, stroke)
         }
@@ -535,8 +629,12 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         val path = stroke.imageUri
         loader.execute {
             val bitmap = BitmapCache.decodeSampledBitmap(context, path) ?: return@execute
-            post {
-                if (view.tag == stroke.id) view.setImageBitmap(bitmap)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (view.tag == stroke.id) {
+                    view.setImageBitmap(bitmap)
+                    view.invalidate()
+                    ink.invalidate()
+                }
             }
         }
         return view
@@ -825,6 +923,21 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         }
         header.addView(reloadBtn)
 
+        val closeBtn = ImageView(context).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(android.graphics.Color.parseColor("#EF4444"))
+            val pad = (3f * d).toInt()
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams((24f * d).toInt(), (24f * d).toInt()).apply {
+                marginStart = (4f * d).toInt()
+            }
+            contentDescription = "Close video player"
+            setOnClickListener {
+                onCloseMedia?.invoke(stroke.id)
+            }
+        }
+        header.addView(closeBtn)
+
         container.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headerHeight))
         container.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -901,7 +1014,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
                         dstSize = IntSize(size.width.toInt(), size.height.toInt())
                     )
                 } else {
-                    drawPageGrid(pageBackground, showGrid, dark, scale, offsetX, offsetY)
+                    drawPageGrid(pageBackground, showGrid, dark, scale, offsetX, offsetY, customBackgroundColor)
                 }
                 val page = documentBitmap
                 if (page != null && !page.isRecycled && documentWidth > 0 && documentHeight > 0) {
@@ -919,7 +1032,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
                     }
                 }
             } else {
-                drawVectorInk(context, strokes, scale, offsetX, offsetY, selected, hasLassoSelection)
+                drawVectorInk(context, strokes, scale, offsetX, offsetY, selected, hasLassoSelection, editingTextId)
             }
         }
     }
@@ -1053,12 +1166,9 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         private fun strokePath(points: List<Offset>): Path {
             path.reset()
             path.moveTo(points[0].x, points[0].y)
-            for (index in 1 until points.size - 1) {
-                val midX = (points[index].x + points[index + 1].x) / 2f
-                val midY = (points[index].y + points[index + 1].y) / 2f
-                path.quadTo(points[index].x, points[index].y, midX, midY)
+            for (index in 1 until points.size) {
+                path.lineTo(points[index].x, points[index].y)
             }
-            path.lineTo(points.last().x, points.last().y)
             return path
         }
 

@@ -1,25 +1,34 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.DialogProperties
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
+import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import java.util.Locale
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.net.Uri
 import android.view.MotionEvent
-import android.widget.Toast
+import com.avitrisphare.whiteboard.presentation.common.TopToast
+import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -56,6 +65,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -78,6 +88,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Bolt
@@ -85,6 +100,7 @@ import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DarkMode
@@ -106,6 +122,8 @@ import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Videocam
+import com.avitrisphare.whiteboard.presentation.live.LiveClassPanel
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Lock
@@ -123,11 +141,15 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.ZoomOutMap
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
@@ -140,13 +162,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,15 +188,31 @@ import com.avitrisphare.whiteboard.presentation.canvas.utility.CalculatorFloatin
 import com.avitrisphare.whiteboard.presentation.canvas.utility.CalculatorUiState
 import com.avitrisphare.whiteboard.presentation.canvas.utility.PeriodicTableFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.PeriodicTableUiState
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.CrosswordFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.FlashCardsFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.QuizLeaderboardFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.SpinWheelFloatingPanel
+import com.avitrisphare.whiteboard.presentation.canvas.activelearning.WordSearchFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.StopwatchFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.StopwatchUiState
 import com.avitrisphare.whiteboard.presentation.canvas.utility.TimerFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.utility.TimerUiState
 import com.avitrisphare.whiteboard.presentation.canvas.utility.UtilityToolKind
+import com.avitrisphare.whiteboard.presentation.canvas.utility.TranslatorUiState
+import com.avitrisphare.whiteboard.presentation.canvas.utility.QuickTranslatePopoverState
+import com.avitrisphare.whiteboard.presentation.canvas.translation.IndianLanguage
+import com.avitrisphare.whiteboard.presentation.canvas.translation.OnDeviceTranslatorEngine
+import com.avitrisphare.whiteboard.presentation.canvas.translation.QuickTranslatePopover
+import com.avitrisphare.whiteboard.presentation.canvas.translation.TranslatorFloatingPanel
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportLessonDialog
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportFormat
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportDestination
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportResult
+import com.avitrisphare.whiteboard.presentation.threed.PlacedThreeDWidget
+import com.avitrisphare.whiteboard.presentation.threed.ThreeDLibraryDialog
+import com.avitrisphare.whiteboard.presentation.threed.ThreeDModelWidget
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabHostScreen
+import com.avitrisphare.whiteboard.presentation.virtuallab.VirtualLabLibraryDialog
 import com.avitrisphare.whiteboard.presentation.canvas.export.WhiteboardExportManager
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -203,6 +247,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
@@ -225,7 +271,10 @@ import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -250,6 +299,10 @@ fun List<Offset>.toSmoothedPath(): Path {
     val path = Stroke.createSmoothedPath(this)
     if (size >= 2) path.close()
     return path
+}
+
+fun List<Offset>.toOpenSmoothedPath(): Path {
+    return Stroke.createSmoothedPath(this)
 }
 
 private class PointerInkTrack(
@@ -449,8 +502,11 @@ private fun DrawScope.drawShapeFittedImage(
         StrokeType.CIRCLE, StrokeType.ELLIPSE -> {
             clipPath.addOval(left, top, right, bottom, android.graphics.Path.Direction.CW)
         }
-        StrokeType.SQUARE, StrokeType.RECTANGLE, StrokeType.ROUND_RECT -> {
-            val r = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else if (stroke.strokeType == StrokeType.ROUND_RECT) 16f else 0f) / safeScale
+        StrokeType.SQUARE, StrokeType.RECTANGLE -> {
+            clipPath.addRect(left, top, right, bottom, android.graphics.Path.Direction.CW)
+        }
+        StrokeType.ROUND_RECT, StrokeType.ROUNDED_RECTANGLE -> {
+            val r = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else 16f) / safeScale
             clipPath.addRoundRect(left, top, right, bottom, r, r, android.graphics.Path.Direction.CW)
         }
         StrokeType.DIAMOND -> {
@@ -506,11 +562,93 @@ private fun DrawScope.drawShapeFittedImage(
     native.restore()
 }
 
+/**
+ * Renders AI Teacher content placed inside a FRAME stroke. Lines use a small markdown-like
+ * convention written by CanvasViewModel's placeXOnBoard helpers: "# " title, "## " section
+ * heading, "- " bullet, "* " emphasized/correct line, anything else is body text.
+ */
+private fun drawFrameRichContent(canvas: android.graphics.Canvas, text: String, left: Float, top: Float, width: Float, height: Float) {
+    val paddingPx = 20f
+    val contentWidth = (width - paddingPx * 2).toInt().coerceAtLeast(60)
+    val save = canvas.save()
+    canvas.clipRect(left, top, left + width, top + height)
+    var cursorY = top + paddingPx
+
+    val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF2E2466.toInt()
+        textSize = 22f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF17181F.toInt()
+        textSize = 16f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF4B5563.toInt()
+        textSize = 15f
+        typeface = Typeface.DEFAULT
+    }
+    val emphasisPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF16A34A.toInt()
+        textSize = 15f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF26A1B.toInt() }
+
+    fun layoutOf(line: String, paint: TextPaint, boxWidth: Int): StaticLayout =
+        StaticLayout.Builder.obtain(line, 0, line.length, paint, boxWidth.coerceAtLeast(30))
+            .setLineSpacing(2f, 1.05f)
+            .build()
+
+    for (rawLine in text.split("\n")) {
+        if (cursorY > top + height - paddingPx) break
+        val line = rawLine.trimEnd()
+        when {
+            line.isBlank() -> cursorY += 8f
+            line.startsWith("# ") -> {
+                val layout = layoutOf(line.removePrefix("# "), titlePaint, contentWidth)
+                canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                cursorY += layout.height + 12f
+            }
+            line.startsWith("## ") -> {
+                cursorY += 6f
+                val layout = layoutOf(line.removePrefix("## "), headingPaint, contentWidth)
+                canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                cursorY += layout.height + 4f
+            }
+            line.startsWith("- ") || line.startsWith("* ") -> {
+                val isEmphasis = line.startsWith("* ")
+                val bodyText = line.removePrefix(if (isEmphasis) "* " else "- ")
+                val indent = 16f
+                val boxWidth = (contentWidth - indent).toInt()
+                if (isEmphasis) {
+                    val layout = layoutOf(bodyText, emphasisPaint, boxWidth)
+                    canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                    cursorY += layout.height + 6f
+                } else {
+                    canvas.drawCircle(left + paddingPx + 3f, cursorY + 9f, 3f, dotPaint)
+                    val layout = layoutOf(bodyText, bodyPaint, boxWidth)
+                    canvas.save(); canvas.translate(left + paddingPx + indent, cursorY); layout.draw(canvas); canvas.restore()
+                    cursorY += layout.height + 6f
+                }
+            }
+            else -> {
+                val layout = layoutOf(line, bodyPaint, contentWidth)
+                canvas.save(); canvas.translate(left + paddingPx, cursorY); layout.draw(canvas); canvas.restore()
+                cursorY += layout.height + 6f
+            }
+        }
+    }
+    canvas.restoreToCount(save)
+}
+
 fun DrawScope.renderStroke(
     context: Context,
     stroke: Stroke,
     currentScale: Float = 1f,
-    isSelected: Boolean = false
+    isSelected: Boolean = false,
+    editingTextId: String? = null
 ) {
     val pointsList = stroke.points
     if (pointsList.isEmpty()) return
@@ -595,23 +733,22 @@ fun DrawScope.renderStroke(
                 val p2 = pointsList.last()
                 val left = minOf(p1.x, p2.x)
                 val top = minOf(p1.y, p2.y)
-                val width = kotlin.math.abs(p2.x - p1.x)
-                val height = kotlin.math.abs(p2.y - p1.y)
-                val radius = (if (stroke.cornerRadius > 0f) stroke.cornerRadius else 4f) / safeScale
+                val rawWidth = kotlin.math.abs(p2.x - p1.x)
+                val rawHeight = kotlin.math.abs(p2.y - p1.y)
+                val width = if (stroke.strokeType == StrokeType.SQUARE) minOf(rawWidth, rawHeight) else rawWidth
+                val height = if (stroke.strokeType == StrokeType.SQUARE) minOf(rawWidth, rawHeight) else rawHeight
                 if (stroke.fillColor != 0) {
-                    drawRoundRect(
+                    drawRect(
                         color = Color(stroke.fillColor),
                         topLeft = Offset(left, top),
-                        size = Size(width, height),
-                        cornerRadius = CornerRadius(radius, radius)
+                        size = Size(width, height)
                     )
                 }
-                drawRoundRect(
+                drawRect(
                     color = strokeColor,
                     topLeft = Offset(left, top),
                     size = Size(width, height),
-                    cornerRadius = CornerRadius(radius, radius),
-                    style = DrawStroke(width = strokeWidth)
+                    style = DrawStroke(width = strokeWidth, cap = StrokeCap.Square, join = StrokeJoin.Miter)
                 )
                 if (stroke.imageUri.isNotBlank()) {
                     val bmp = decodeMediaBitmap(context, stroke.imageUri)
@@ -671,7 +808,7 @@ fun DrawScope.renderStroke(
                 val height = kotlin.math.abs(p2.y - p1.y)
 
                 drawRect(
-                    color = Color(0x0C000000),
+                    color = if (stroke.text.isNotBlank()) Color.White else Color(0x0C000000),
                     topLeft = Offset(left, top),
                     size = Size(width, height)
                 )
@@ -684,23 +821,28 @@ fun DrawScope.renderStroke(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f / safeScale, 6f / safeScale))
                     )
                 )
-                drawContext.canvas.nativeCanvas.apply {
-                    val paint = Paint().apply {
-                        color = 0xFF9CA3AF.toInt()
-                        textSize = 14f
-                        isAntiAlias = true
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                if (stroke.text.isNotBlank()) {
+                    drawFrameRichContent(drawContext.canvas.nativeCanvas, stroke.text, left, top, width, height)
+                } else {
+                    drawContext.canvas.nativeCanvas.apply {
+                        val paint = Paint().apply {
+                            color = 0xFF9CA3AF.toInt()
+                            textSize = 14f
+                            isAntiAlias = true
+                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        }
+                        drawText("Frame", left, top - 8f, paint)
                     }
-                    drawText("Frame", left, top - 8f, paint)
                 }
             }
         }
         StrokeType.TRIANGLE -> {
-            if (pointsList.size >= 3) {
+            val triPoints = getTriangleVertices(stroke)
+            if (triPoints.size >= 3) {
                 val triangle = Path().apply {
-                    moveTo(pointsList[0].x, pointsList[0].y)
-                    lineTo(pointsList[1].x, pointsList[1].y)
-                    lineTo(pointsList[2].x, pointsList[2].y)
+                    moveTo(triPoints[0].x, triPoints[0].y)
+                    lineTo(triPoints[1].x, triPoints[1].y)
+                    lineTo(triPoints[2].x, triPoints[2].y)
                     close()
                 }
                 if (stroke.fillColor != 0) {
@@ -722,13 +864,25 @@ fun DrawScope.renderStroke(
         }
         StrokeType.LINE -> {
             if (pointsList.size >= 2) {
-                drawLine(
-                    color = strokeColor,
-                    start = pointsList.first(),
-                    end = pointsList.last(),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round
-                )
+                if (pointsList.size == 2) {
+                    drawLine(
+                        color = strokeColor,
+                        start = pointsList.first(),
+                        end = pointsList.last(),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                } else {
+                    drawPath(
+                        path = stroke.cachedPath,
+                        color = strokeColor,
+                        style = DrawStroke(
+                            width = strokeWidth,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
             }
         }
         StrokeType.ARROW -> {
@@ -810,9 +964,10 @@ fun DrawScope.renderStroke(
                 }
             }
         }
-        StrokeType.CUBE, StrokeType.CYLINDER, StrokeType.CONE, StrokeType.PYRAMID -> {
+        StrokeType.CUBE, StrokeType.CUBOID, StrokeType.CYLINDER, StrokeType.CONE, StrokeType.PYRAMID, StrokeType.PRISM, StrokeType.SPHERE -> {
             if (pointsList.size >= 2) {
-                drawIsometricSolid(stroke.strokeType, strokeColor, pointsList.first(), pointsList.last(), strokeWidth)
+                val effFill = if (stroke.fillColor != 0) Color(stroke.fillColor) else Color.Transparent
+                drawIsometricSolid(stroke.strokeType, strokeColor, pointsList.first(), pointsList.last(), strokeWidth, effFill)
             }
         }
         StrokeType.CONNECTOR -> {
@@ -820,7 +975,11 @@ fun DrawScope.renderStroke(
                 val p1 = pointsList.first()
                 val p2 = pointsList.last()
                 val actualWidth = strokeWidth.coerceAtLeast(3f)
-                if (stroke.stickerKind == "straight") {
+                // A "-arrow" suffix (e.g. "orthogonal-arrow") draws a directional arrowhead at the
+                // end point on top of the usual wire style, for flowchart step-to-step connectors.
+                val hasArrowHead = stroke.stickerKind.endsWith("-arrow")
+                val wireStyle = if (hasArrowHead) stroke.stickerKind.removeSuffix("-arrow") else stroke.stickerKind
+                if (wireStyle == "straight") {
                     for (i in 0 until pointsList.size - 1) {
                         drawLine(
                             color = strokeColor,
@@ -831,7 +990,7 @@ fun DrawScope.renderStroke(
                         )
                     }
                 } else {
-                    val wirePath = if (stroke.stickerKind == "curved") {
+                    val wirePath = if (wireStyle == "curved") {
                         MindmapEngine.buildComposeCurvedPath(pointsList)
                     } else {
                         MindmapEngine.buildComposeOrthogonalPath(pointsList)
@@ -841,6 +1000,10 @@ fun DrawScope.renderStroke(
                         color = strokeColor,
                         style = DrawStroke(width = actualWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
+                }
+                if (hasArrowHead) {
+                    val beforeTip = pointsList[pointsList.size - 2]
+                    drawArrowHead(p2, beforeTip, strokeColor, actualWidth, safeScale)
                 }
             }
         }
@@ -857,8 +1020,15 @@ fun DrawScope.renderStroke(
                         val dummyParent = stroke.copy(strokeType = shapeType)
                         drawShapeFittedImage(dummyParent, b, bmp, safeScale)
                     } else {
-                        val destRect = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
-                        drawContext.canvas.nativeCanvas.drawBitmap(bmp, null, destRect, null)
+                        val left = minOf(b.left, b.right).toInt()
+                        val top = minOf(b.top, b.bottom).toInt()
+                        val right = maxOf(b.left, b.right).toInt()
+                        val bottom = maxOf(b.top, b.bottom).toInt()
+                        if (right > left && bottom > top) {
+                            val destRect = android.graphics.Rect(left, top, right, bottom)
+                            val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                            drawContext.canvas.nativeCanvas.drawBitmap(bmp, null, destRect, imagePaint)
+                        }
                     }
                 }
             }
@@ -921,11 +1091,16 @@ fun DrawScope.renderStroke(
                 val angleDeg = if (isMeasurement) {
                     stroke.stickerKind.removePrefix("measurement:").toFloatOrNull() ?: 0f
                 } else 0f
+                val textSize = if (isMeasurement) {
+                    (stroke.strokeWidth).coerceIn(13f, 20f)
+                } else {
+                    if (stroke.strokeWidth in TextStrokeConfig.MIN_FONT_SIZE..TextStrokeConfig.MAX_FONT_SIZE) stroke.strokeWidth else TextStrokeConfig.DEFAULT_FONT_SIZE
+                }
                 val paint = Paint().apply {
-                    color = stroke.colorValue
-                    textSize = if (isMeasurement) (stroke.strokeWidth).coerceIn(13f, 20f) else if (stroke.strokeWidth >= 12f) stroke.strokeWidth else 20f
+                    color = if (stroke.colorValue != 0) stroke.colorValue else 0xFF1B1F2A.toInt()
+                    this.textSize = textSize
                     isAntiAlias = true
-                    typeface = if (isMeasurement) Typeface.DEFAULT_BOLD else Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    typeface = if (isMeasurement) Typeface.DEFAULT_BOLD else Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                     textAlign = if (isMeasurement) Paint.Align.CENTER else Paint.Align.LEFT
                 }
                 if (isMeasurement) {
@@ -942,10 +1117,12 @@ fun DrawScope.renderStroke(
                     }
                 } else {
                     val lines = stroke.text.split("\n")
-                    var curY = origin.y + 20f
+                    val nativeSpacing = paint.fontSpacing
+                    val lineHeight = if (nativeSpacing > 0f) nativeSpacing else (textSize * TextStrokeConfig.LINE_HEIGHT_RATIO)
+                    var curY = origin.y + textSize
                     for (line in lines) {
                         drawText(line, origin.x, curY, paint)
-                        curY += 26f
+                        curY += lineHeight
                     }
                 }
             }
@@ -1063,6 +1240,10 @@ fun DrawScope.renderStroke(
             drawText("­ƒöÆ", lockCenter.x, lockCenter.y + 4f / safeScale, p)
         }
     }
+
+    if (stroke.showDimensions) {
+        renderDimensions(stroke, safeScale)
+    }
 }
 
 @Composable
@@ -1102,6 +1283,49 @@ fun WhiteboardDockButton(
                     .padding(end = 2.dp, bottom = 1.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun SidebarSectionLabel(title: String, isDark: Boolean) {
+    Text(
+        text = title,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        color = if (isDark) Color(0xFF64748B) else Color(0xFF9CA3AF),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun ProfileDetailRow(
+    label: String,
+    value: String,
+    isDark: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isDark) Color(0xFF0F172A) else Color(0xFFF8FAFC),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1E293B)
+        )
     }
 }
 
@@ -1272,6 +1496,15 @@ fun BackgroundSwatch(type: CanvasBackground, isSelected: Boolean, onClick: () ->
     }
 }
 
+object DocumentViewerConfig {
+    const val FRAME_NUDGE_STEP_PX = 60f
+    const val ZOOM_IN_FACTOR = 1.1f
+    const val ZOOM_OUT_FACTOR = 0.9f
+    const val MIN_SCALE = 0.2f
+    const val MAX_SCALE = 3.0f
+    const val TITLE_MAX_LENGTH = 28
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CanvasScreen(
@@ -1283,19 +1516,34 @@ fun CanvasScreen(
     panelSession: com.avitrisphare.whiteboard.presentation.entry.PanelSessionStore? = null,
     initialImportUri: Uri? = null,
     currentLanguage: AppLanguage = AppLanguage.ENGLISH,
-    onLanguageChange: (AppLanguage) -> Unit = {}
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    onOpenLiveClass: () -> Unit = {},
+    liveClassroomName: String = "",
+    liveSubjectName: String = ""
 ) {
     val context = LocalContext.current
+    val liveViewModel: com.avitrisphare.whiteboard.presentation.live.LiveClassViewModel = hiltViewModel()
+    val liveClassState by liveViewModel.state.collectAsState()
 
-    LaunchedEffect(noteId) {
-        viewModel.loadNote(noteId)
-    }
-
-    LaunchedEffect(initialImportUri) {
+    LaunchedEffect(noteId, initialImportUri) {
+        android.util.Log.i("GSH_DEBUG", "CanvasScreen LaunchedEffect noteId=$noteId, initialImportUri=$initialImportUri")
         if (initialImportUri != null) {
-            viewModel.importIwbFile(context, initialImportUri) { _, msg ->
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            val path = initialImportUri.path.orEmpty()
+            val uriStr = initialImportUri.toString()
+            val isDoc = path.endsWith(".pdf", ignoreCase = true) || uriStr.endsWith(".pdf", ignoreCase = true) ||
+                        path.endsWith(".ppt", ignoreCase = true) || uriStr.endsWith(".ppt", ignoreCase = true) ||
+                        path.endsWith(".pptx", ignoreCase = true) || uriStr.endsWith(".pptx", ignoreCase = true)
+            if (isDoc) {
+                viewModel.loadNote(noteId)
+                viewModel.openDocument(initialImportUri, 3840f, 2160f)
+            } else {
+                viewModel.importIwbFile(context, initialImportUri, targetNoteId = noteId) { success, msg ->
+                    android.util.Log.i("GSH_DEBUG", "CanvasScreen import callback: success=$success, msg=$msg")
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
             }
+        } else {
+            viewModel.loadNote(noteId)
         }
     }
 
@@ -1313,11 +1561,20 @@ fun CanvasScreen(
     val pageBitmap by viewModel.pageBitmap.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
 
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+    BackHandler(enabled = true) {
+        showExitConfirmDialog = true
+    }
+
     var showSidebar by remember { mutableStateOf(false) }
+    var lastProtractorDrawCenter by remember { mutableStateOf<Offset?>(null) }
+    var lastProtractorDrawDeg by remember { mutableStateOf<Float?>(null) }
+    var lastProtractorDrawZone by remember { mutableStateOf<MathToolZone?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showAiPanel by remember { mutableStateOf(false) }
     var showLiveCollabDialog by remember { mutableStateOf(false) }
+    var showLiveClass by remember { mutableStateOf(false) }
     var showMindmapTemplateDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -1325,6 +1582,8 @@ fun CanvasScreen(
     var showEditTitleDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showExportLessonDialog by remember { mutableStateOf(false) }
+    var isDocumentBarCollapsed by remember { mutableStateOf(false) }
+    var showCloseDocConfirmDialog by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportStatusMessage by remember { mutableStateOf("") }
@@ -1344,15 +1603,37 @@ fun CanvasScreen(
     var lassoSelectionPath by remember { mutableStateOf<List<Offset>?>(null) }
     var timerState by remember { mutableStateOf(TimerUiState()) }
     var stopwatchState by remember { mutableStateOf(StopwatchUiState()) }
+    var showFlashCards by remember { mutableStateOf(false) }
+    var showSpinWheel by remember { mutableStateOf(false) }
+    var showCrossword by remember { mutableStateOf(false) }
+    var showWordSearch by remember { mutableStateOf(false) }
+    var showQuizLeaderboard by remember { mutableStateOf(false) }
     var calculatorState by remember { mutableStateOf(CalculatorUiState()) }
     var periodicTableState by remember { mutableStateOf(PeriodicTableUiState()) }
+    var translatorState by remember { mutableStateOf(TranslatorUiState()) }
+    var quickTranslateState by remember { mutableStateOf(QuickTranslatePopoverState()) }
+    val translatorEngine = remember { OnDeviceTranslatorEngine() }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(state.isDarkTheme) {
+        TopToast.setDarkThemeOverride(state.isDarkTheme)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            TopToast.setDarkThemeOverride(null)
+            translatorEngine.close()
+        }
+    }
+
     var toolZOrder by remember {
         mutableStateOf(
             listOf(
                 UtilityToolKind.TIMER,
                 UtilityToolKind.STOPWATCH,
                 UtilityToolKind.CALCULATOR,
-                UtilityToolKind.PERIODIC_TABLE
+                UtilityToolKind.PERIODIC_TABLE,
+                UtilityToolKind.TRANSLATOR
             )
         )
     }
@@ -1369,15 +1650,50 @@ fun CanvasScreen(
     var boardStage by remember { mutableStateOf<BoardStageView?>(null) }
     var shadeFromTop by remember { mutableStateOf(true) }
     var shadeEdge by remember { mutableFloatStateOf(0.4f) }
+    var curtainState by remember { mutableStateOf(CurtainUiState()) }
+    LaunchedEffect(state.currentTool) {
+        if (state.currentTool == WhiteboardTool.SHADE && !curtainState.isVisible) {
+            curtainState = curtainState.copy(isVisible = true)
+        }
+    }
+
+    val snipMode by viewModel.snipMode.collectAsStateWithLifecycle()
+    val snipClipboard by viewModel.snipClipboard.collectAsStateWithLifecycle()
+    var snipSelectionRect by remember { mutableStateOf<Rect?>(null) }
+    val snipFreeformPoints = remember { mutableStateListOf<Offset>() }
+    var snipStartPoint by remember { mutableStateOf<Offset?>(null) }
+
+    LaunchedEffect(state.currentTool) {
+        if (state.currentTool != WhiteboardTool.SNIP) {
+            snipSelectionRect = null
+            snipFreeformPoints.clear()
+            snipStartPoint = null
+        }
+    }
     var spotlightCenter by remember { mutableStateOf<Offset?>(null) }
     var spotlightRadius by remember { mutableFloatStateOf(150f) }
     var showImageSearch by remember { mutableStateOf(false) }
     var showYouTubeDialog by remember { mutableStateOf(false) }
+    var show3DLibrary by remember { mutableStateOf(false) }
+    var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
+    var showVirtualLabsLibrary by remember { mutableStateOf(false) }
+    var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
     var imageSearchTerm by remember { mutableStateOf("") }
     var youtubeQuery by remember { mutableStateOf("") }
     var youtubeSearchTerm by remember { mutableStateOf("") }
+    var showCanvasPasteMenu by remember { mutableStateOf(false) }
+    var canvasPasteMenuScreenPos by remember { mutableStateOf(Offset.Zero) }
+    var canvasPasteMenuWorldPos by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(state.currentTool, state.pageIndex, state.selectedStrokeIds) {
+        if (showCanvasPasteMenu) {
+            showCanvasPasteMenu = false
+        }
+    }
     val composeView = LocalView.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val touchContacts = remember(composeView) { TouchContacts(composeView) }
     val xdpi = remember {
         val metrics = context.resources.displayMetrics
@@ -1393,6 +1709,7 @@ fun CanvasScreen(
     var lineConnectionSourceNodeId by remember { mutableStateOf<String?>(null) }
     var lineConnectionPointerWorld by remember { mutableStateOf<Offset?>(null) }
     var canvasOrigin by remember { mutableStateOf(Offset.Zero) }
+    val canvasOriginNow by rememberUpdatedState(canvasOrigin)
     val chromeBounds = remember { ChromeBounds() }
     var dockDismissNonce by remember { mutableIntStateOf(0) }
     var selectionToolbarDismissed by remember { mutableStateOf(false) }
@@ -1413,6 +1730,7 @@ fun CanvasScreen(
     var mathGhost by remember { mutableStateOf<PlacedMathTool?>(null) }
     var mathReadout by remember { mutableStateOf<Pair<String, Offset>?>(null) }
     var rulerLivePreview by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    var rulerUnitMenuState by remember { mutableStateOf<Pair<String, Offset>?>(null) }
     var shapePrompt by remember { mutableStateOf<ShapePrompt?>(null) }
     var shapePromptVisible by remember { mutableStateOf(false) }
 
@@ -1616,7 +1934,7 @@ fun CanvasScreen(
     }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
             val centerWorld = CanvasTransform.screenToWorld(
@@ -1624,15 +1942,77 @@ fun CanvasScreen(
                 scale = canvasScale,
                 offset = Offset(canvasOffsetX, canvasOffsetY)
             )
-            viewModel.addImage(it.toString(), centerWorld)
+            val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
+            val ext = if (context.contentResolver.getType(it)?.contains("png") == true) "png" else "jpg"
+            val targetFile = java.io.File(mediaDir, "img_${System.currentTimeMillis()}.$ext")
+            val copied = try {
+                var stream = runCatching { context.contentResolver.openInputStream(it) }.getOrNull()
+                if (stream == null) {
+                    stream = runCatching { context.contentResolver.openFileDescriptor(it, "r")?.let { pfd -> java.io.FileInputStream(pfd.fileDescriptor) } }.getOrNull()
+                }
+                if (stream == null) {
+                    val mediaId = it.lastPathSegment
+                    if (!mediaId.isNullOrBlank()) {
+                        val cursor = runCatching {
+                            context.contentResolver.query(
+                                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                arrayOf(android.provider.MediaStore.Images.Media.DATA),
+                                "${android.provider.MediaStore.Images.Media._ID} = ?",
+                                arrayOf(mediaId),
+                                null
+                            )
+                        }.getOrNull()
+                        val filePath = cursor?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        if (!filePath.isNullOrBlank()) {
+                            val f = java.io.File(filePath)
+                            if (f.exists() && f.canRead()) stream = java.io.FileInputStream(f)
+                        }
+                    }
+                }
+                if (stream == null) {
+                    stream = BitmapCache.openInputStream(context, it.toString())
+                }
+                stream?.use { inStream ->
+                    targetFile.outputStream().use { outStream ->
+                        inStream.copyTo(outStream)
+                    }
+                }
+                targetFile.exists() && targetFile.length() > 0
+            } catch (e: Exception) {
+                android.util.Log.e("CanvasScreen", "Failed to copy picked image stream", e)
+                false
+            }
+            val finalPath = if (copied) {
+                android.util.Log.i("CanvasScreen", "Copied image successfully: ${targetFile.absolutePath} (${targetFile.length()} bytes)")
+                targetFile.absolutePath
+            } else {
+                it.toString()
+            }
+            viewModel.addImage(finalPath, centerWorld)
         }
     }
 
     val customBgPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
-            viewModel.setPageBackground(CanvasBackground.CUSTOM, it.toString())
+            val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
+            val ext = if (context.contentResolver.getType(it)?.contains("png") == true) "png" else "jpg"
+            val targetFile = java.io.File(mediaDir, "bg_${System.currentTimeMillis()}.$ext")
+            val copied = try {
+                var stream = runCatching { context.contentResolver.openInputStream(it) }.getOrNull()
+                    ?: BitmapCache.openInputStream(context, it.toString())
+                stream?.use { input ->
+                    targetFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                targetFile.exists() && targetFile.length() > 0
+            } catch (e: Exception) {
+                false
+            }
+            val finalPath = if (copied) targetFile.absolutePath else it.toString()
+            viewModel.setPageBackground(CanvasBackground.CUSTOM, finalPath)
         }
     }
 
@@ -1659,7 +2039,7 @@ fun CanvasScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            viewModel.importIwbFile(context, uri) { _, msg ->
+            viewModel.importIwbFile(context, uri, targetNoteId = noteId) { _, msg ->
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
         }
@@ -1681,6 +2061,12 @@ fun CanvasScreen(
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+    }
+
+    LaunchedEffect(state.document != null) {
+        if (state.document != null) {
+            isDocumentBarCollapsed = false
+        }
     }
 
     LaunchedEffect(state.paneRequest) {
@@ -1731,6 +2117,18 @@ fun CanvasScreen(
                         viewModel.redo()
                         true
                     }
+                    Key.C -> {
+                        if (state.selectedStrokeIds.isNotEmpty() && state.editingTextId == null) {
+                            viewModel.copySelectedStrokes()
+                            true
+                        } else false
+                    }
+                    Key.V -> {
+                        if (state.hasStrokeClipboard) {
+                            viewModel.pasteStrokeClipboard()
+                            true
+                        } else false
+                    }
                     else -> false
                 }
             }
@@ -1775,9 +2173,20 @@ fun CanvasScreen(
                         false
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(state.hasStrokeClipboard) {
                     detectTapGestures(
+                        onTap = {
+                            if (showCanvasPasteMenu) {
+                                showCanvasPasteMenu = false
+                            }
+                        },
                         onDoubleTap = { screenTap ->
+                            if (hitTestPlacedTools(mathTools, screenTap) != null) {
+                                return@detectTapGestures
+                            }
+                            if (showCanvasPasteMenu) {
+                                showCanvasPasteMenu = false
+                            }
                             val worldTap = CanvasTransform.screenToWorld(
                                 screenTap,
                                 canvasScale,
@@ -1799,11 +2208,32 @@ fun CanvasScreen(
                                     viewModel.resetTransform()
                                 }
                             }
+                        },
+                        onLongPress = { screenPress ->
+                            if (state.hasStrokeClipboard) {
+                                val worldPress = CanvasTransform.screenToWorld(
+                                    screenPress,
+                                    canvasScale,
+                                    Offset(canvasOffsetX, canvasOffsetY)
+                                )
+                                val hitNode = viewModel.strokeAt(worldPress)
+                                if (hitNode == null) {
+                                    canvasPasteMenuScreenPos = screenPress
+                                    canvasPasteMenuWorldPos = worldPress
+                                    showCanvasPasteMenu = true
+                                }
+                            }
                         }
                     )
                 }
                 .pointerInput(
                     state.currentTool,
+                    state.activeShapeType,
+                    state.shapeBorderColor,
+                    state.shapeFillColor,
+                    state.shapeCornerRadius,
+                    state.shapeOpacity,
+                    state.showShapeDimensions,
                     state.selectedColor,
                     state.secondaryColor,
                     state.strokeWidth,
@@ -1817,7 +2247,8 @@ fun CanvasScreen(
                     state.selectedStrokeIds,
                     state.isDrawToShapeEnabled,
                     state.palmEraserEnabled,
-                    state.restrictEraserToSelection
+                    state.restrictEraserToSelection,
+                    state.isMultiTouchEnabled
                 ) {
                     awaitEachGesture {
                         fun PointerInputChange.isStylusPointer(): Boolean {
@@ -1861,8 +2292,18 @@ fun CanvasScreen(
                             return false
                         }
                         var down = awaitFirstDown(requireUnconsumed = false)
-                        dockDismissNonce++
-                        viewModel.dismissSmartWrite()
+                        if (showCanvasPasteMenu) {
+                            showCanvasPasteMenu = false
+                        }
+                        val downInRoot = canvasOriginNow + down.position
+                        val tappedChrome = down.isConsumed ||
+                            droppedOnToolbar(downInRoot, chromeBounds.dock) ||
+                            droppedOnToolbar(downInRoot, chromeBounds.sideDock) ||
+                            chromeBounds.frost.any { it.inflate(16f).contains(downInRoot) }
+                        if (!tappedChrome) {
+                            dockDismissNonce++
+                            viewModel.dismissSmartWrite()
+                        }
                         while (down.rejectedPalm(stylusDrawing = false)) {
                             down.consume()
                             val skipped = awaitPointerEvent()
@@ -1883,7 +2324,7 @@ fun CanvasScreen(
                         var prevPosition = down.position
                         var shapePoints = listOf(downWorld)
                         val stylusDraw = down.isStylusPointer()
-                        val isShapeActive = state.currentTool == WhiteboardTool.SHAPE || state.currentTool in setOf(
+                        val isShapeActive = latestState.currentTool == WhiteboardTool.SHAPE || latestState.currentTool in setOf(
                             WhiteboardTool.RECTANGLE,
                             WhiteboardTool.CIRCLE,
                             WhiteboardTool.DIAMOND,
@@ -1915,11 +2356,7 @@ fun CanvasScreen(
                             xdpi = xdpi
                         )
 
-                        val isSecondaryPen = if (hasContactData) {
-                            if (state.useSecondaryPenColor) isPenNib else !isPenNib
-                        } else {
-                            state.useSecondaryPenColor
-                        }
+                        val isSecondaryPen = resolveSecondaryPen(latestState.useSecondaryPenColor)
                         val activeInkColor = if (!isSecondaryPen) state.selectedColor else state.secondaryColor
                         val activeInkWidth = if (!isSecondaryPen) {
                             state.strokeWidth
@@ -1961,7 +2398,43 @@ fun CanvasScreen(
                         var lastEraseScreen: Offset? = null
                         val activeTracks = LinkedHashMap<Long, PointerInkTrack>()
                         val finishedMultiStrokes = ArrayList<Stroke>()
-                        val writingNow = activeTool in WRITING_TOOLS
+                        val preMathHit = hitTestPlacedTools(mathTools, down.position)
+                        var writingNow = activeTool in WRITING_TOOLS && preMathHit == null
+                        fun inkTrackFor(change: androidx.compose.ui.input.pointer.PointerInputChange): PointerInkTrack {
+                            val ptrStylus = change.isStylusPointer()
+                            val ptrSecondary = resolveSecondaryPen(latestState.useSecondaryPenColor)
+                            return PointerInkTrack(
+                                id = change.id.value,
+                                isStylus = ptrStylus,
+                                color = if (!ptrSecondary) latestState.selectedColor else latestState.secondaryColor,
+                                baseWidth = if (!ptrSecondary) {
+                                    latestState.strokeWidth
+                                } else {
+                                    if (latestState.secondaryStrokeWidth > 0f) latestState.secondaryStrokeWidth else 12f
+                                },
+                                strokeType = (if (!ptrSecondary) latestState.inkTool else latestState.secondaryInkTool).toStrokeType(),
+                                isHighlighter = (if (!ptrSecondary) latestState.inkTool else latestState.secondaryInkTool) == WhiteboardTool.HIGHLIGHTER,
+                                tipResolved = true,
+                                initialWorld = CanvasTransform.screenToWorld(
+                                    screenPoint = change.position,
+                                    scale = canvasScale,
+                                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                                ),
+                                initialPressure = if (ptrStylus) stylusPressure(change.pressure) else change.inkPressure()
+                            )
+                        }
+                        fun publishWritingLive() {
+                            if (activeTracks.isEmpty() && finishedMultiStrokes.isEmpty()) {
+                                boardStage?.clearLiveStrokes()
+                                return
+                            }
+                            val live = ArrayList<Stroke>(activeTracks.size + finishedMultiStrokes.size)
+                            live.addAll(finishedMultiStrokes)
+                            for (track in activeTracks.values) {
+                                live.add(track.toStroke())
+                            }
+                            boardStage?.setLiveStrokes(live)
+                        }
                         if (writingNow) {
                             val downPressure = if (stylusDraw) stylusPressure(down.pressure) else down.inkPressure()
                             val initialTrack = PointerInkTrack(
@@ -1971,12 +2444,18 @@ fun CanvasScreen(
                                 baseWidth = activeInkWidth,
                                 strokeType = activeTool.toStrokeType(),
                                 isHighlighter = activeTool == WhiteboardTool.HIGHLIGHTER,
-                                tipResolved = hasContactData,
+                                tipResolved = true,
                                 initialWorld = downWorld,
                                 initialPressure = downPressure
                             )
                             activeTracks[down.id.value] = initialTrack
-                            boardStage?.setLiveStrokes(activeTracks.values.map { it.toStroke() })
+                            for (alreadyDown in currentEvent.changes) {
+                                if (!alreadyDown.pressed || alreadyDown.id == down.id) continue
+                                if (alreadyDown.rejectedPalm(stylusDrawing = stylusDraw)) continue
+                                if (alreadyDown.isMousePointer()) continue
+                                activeTracks.putIfAbsent(alreadyDown.id.value, inkTrackFor(alreadyDown))
+                            }
+                            publishWritingLive()
                             shapePrompt = null
                             shapePromptVisible = false
                         }
@@ -1984,12 +2463,12 @@ fun CanvasScreen(
                         val inkPressures = ArrayList<Float>(256)
                         inkPoints.add(downWorld)
                         inkPressures.add(if (stylusDraw) stylusPressure(down.pressure) else down.inkPressure())
-                        if (activeTool in WRITING_TOOLS) {
+                        if (writingNow) {
                             liveInk.begin(downWorld)
                         }
                         var wasMultiTouch = false
                         var transformMoved = false
-                        var fingerPeak = 1
+                        var fingerPeak = activeTracks.size.coerceAtLeast(1)
                         var gestureStart: Offset? = null
                         var gestureEnd = Offset.Zero
                         var gestureTravel = 0f
@@ -2116,6 +2595,7 @@ fun CanvasScreen(
                             eraseAlong(downWorld, down.position, customEraserRadius)
                         }
                         var isDraggingSelection = false
+                        var isDraggingDocument = false
                         var selectingBox = false
                         var strokeHit = false
                         var resizeStrokeId: String? = null
@@ -2135,28 +2615,47 @@ fun CanvasScreen(
                             null
                         }
                         if (mathHit != null) {
+                            writingNow = false
+                            activeTracks.clear()
+                            finishedMultiStrokes.clear()
                             liveInk.stroke = null
+                            liveInk.predicted = null
                             boardStage?.setLiveInk(null)
+                            boardStage?.clearLiveStrokes()
                             rulerLivePreview = null
                         }
                         if (mathHit != null) {
                             val tool = mathHit.tool
                             if (mathHit.zone == MathToolZone.CLOSE) {
                                 removeMathTool(tool.id)
+                                rulerUnitMenuState = null
                                 val toolName = tool.kind.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
                                 Toast.makeText(context, "$toolName closed", Toast.LENGTH_SHORT).show()
                                 mathGesture.reset()
+                            } else if (mathHit.zone == MathToolZone.RULER_RESET_ROTATE) {
+                                replaceMathTool(tool.copy(rotationDeg = 0f))
+                                mathGesture.reset()
+                            } else if (mathHit.zone == MathToolZone.RULER_UNIT_DROPDOWN) {
+                                val half = tool.span / 2f
+                                val halfT = 48f
+                                val localBtn = Offset(half - 110f, halfT - 22f)
+                                val screenPos = toCanvasPoint(localBtn, tool.center, tool.rotationDeg)
+                                rulerUnitMenuState = if (rulerUnitMenuState?.first == tool.id) null else (tool.id to screenPos)
+                                mathGesture.reset()
                             } else {
-                            mathGesture.toolId = tool.id
+                                rulerUnitMenuState = null
+                                mathGesture.toolId = tool.id
                             mathGesture.zone = mathHit.zone
                             mathGesture.draggingPositiveEnd = mathHit.zone == MathToolZone.ROTATE_POSITIVE
                             if (mathHit.zone == MathToolZone.ROTATE_POSITIVE || mathHit.zone == MathToolZone.ROTATE_NEGATIVE) {
                                 mathGesture.pivot = endPoint(tool, positive = !mathGesture.draggingPositiveEnd)
                             }
                             if (mathHit.zone == MathToolZone.PENCIL) {
+                                mathGesture.pivot = tool.center
                                 mathGesture.startSpan = tool.span
                                 mathGesture.startAngleDeg = tool.rotationDeg
                                 mathGesture.lastAngleDeg = tool.rotationDeg
+                                mathGesture.sweepDeg = 0f
                             }
                             if (mathHit.zone == MathToolZone.SCALE) {
                                 mathGesture.startSpan = tool.span
@@ -2176,6 +2675,9 @@ fun CanvasScreen(
                                 replaceMathTool(tool.copy(pointerAngleDeg = kotlin.math.round(a * 10f) / 10f))
                             }
                             if (mathHit.zone == MathToolZone.ROTATE) {
+                                if (tool.kind == MathToolKind.COMPASS) {
+                                    mathGesture.pivot = tool.center
+                                }
                                 mathGesture.startAngleDeg = tool.rotationDeg
                                 val radToDeg = 180f / Math.PI.toFloat()
                                 mathGesture.lastAngleDeg = atan2(down.position.y - tool.center.y, down.position.x - tool.center.x) * radToDeg
@@ -2194,7 +2696,7 @@ fun CanvasScreen(
                             mathGesture.drawDir = direction(straightedge.rotationDeg)
                             mathGesture.rulerEdgeSign = rulerEdgeForPoint(straightedge, down.position)
 
-                            val snappedStartScreen = snapToRulerEdge(straightedge, down.position, mathGesture.rulerEdgeSign)
+                            val snappedStartScreen = snapToRulerEdge(straightedge, down.position, mathGesture.rulerEdgeSign, pxPerCm)
                             val snappedStartWorld = CanvasTransform.screenToWorld(
                                 snappedStartScreen,
                                 canvasScale,
@@ -2207,7 +2709,8 @@ fun CanvasScreen(
                                 colorValue = strokeColor,
                                 strokeWidth = strokeWidth,
                                 isHighlighter = activeTool == WhiteboardTool.HIGHLIGHTER,
-                                strokeType = if (activeTool == WhiteboardTool.HIGHLIGHTER) StrokeType.HIGHLIGHTER else StrokeType.LINE
+                                strokeType = if (activeTool == WhiteboardTool.HIGHLIGHTER) StrokeType.HIGHLIGHTER else StrokeType.LINE,
+                                showDimensions = state.showShapeDimensions
                             )
                             shapePoints = newStroke.points
                             viewModel.startStroke(newStroke)
@@ -2216,7 +2719,8 @@ fun CanvasScreen(
                             rulerLivePreview = snappedStartScreen to snappedStartScreen
                             val perp = perpendicular(straightedge.rotationDeg)
                             val readoutPos = snappedStartScreen + perp * (mathGesture.rulerEdgeSign * 38f)
-                            mathReadout = "Line: 0.0 cm" to readoutPos
+                            val initialReadout = formatMeasurement(0f, pxPerCm, straightedge.rulerUnit)
+                            mathReadout = "Line: $initialReadout" to readoutPos
                         }
 
                         if (state.selectedStrokeIds.isNotEmpty() && activeTool != WhiteboardTool.SELECT && activeTool != WhiteboardTool.LASSO && !erasing) {
@@ -2330,7 +2834,23 @@ fun CanvasScreen(
                                                 beginWebOrDrag(hit)
                                             } else {
                                                 viewModel.clearSelection()
-                                                selectingBox = true
+                                                val currentDoc = state.document
+                                                val isInsidePdf = if (currentDoc != null && state.splitCount <= 1) {
+                                                    val docW = if (currentDoc.pageWidth > 0f) currentDoc.pageWidth else 1600f
+                                                    val docH = if (currentDoc.pageHeight > 0f) currentDoc.pageHeight else 2262f
+                                                    val frameScale = state.documentFrameScale
+                                                    val docLeft = state.documentFrameX
+                                                    val docTop = state.documentFrameY
+                                                    val docRight = docLeft + docW * frameScale
+                                                    val docBottom = docTop + docH * frameScale
+                                                    downWorld.x in docLeft..docRight && downWorld.y in docTop..docBottom
+                                                } else false
+
+                                                if (isInsidePdf) {
+                                                    isDraggingDocument = true
+                                                } else {
+                                                    selectingBox = true
+                                                }
                                             }
                                         }
                                     }
@@ -2406,6 +2926,37 @@ fun CanvasScreen(
                             WhiteboardTool.LASER -> {
                                 viewModel.startLaser(downWorld)
                             }
+                            WhiteboardTool.SNIP -> {
+                                when (snipMode) {
+                                    SnipMode.RECTANGLE, SnipMode.SQUARE -> {
+                                        snipStartPoint = downWorld
+                                        snipSelectionRect = Rect(downWorld.x, downWorld.y, downWorld.x, downWorld.y)
+                                        snipFreeformPoints.clear()
+                                    }
+                                    SnipMode.FREEFORM -> {
+                                        snipStartPoint = downWorld
+                                        snipFreeformPoints.clear()
+                                        snipFreeformPoints.add(downWorld)
+                                        snipSelectionRect = null
+                                    }
+                                    SnipMode.FULL_CANVAS -> {
+                                        val viewport = CanvasTransform.calculateViewportWorldBounds(
+                                            viewportSize = canvasSize,
+                                            scale = canvasScale,
+                                            offset = Offset(canvasOffsetX, canvasOffsetY)
+                                        )
+                                        val inserted = viewModel.executeUniversalSnip(viewport, null, SnipMode.FULL_CANVAS, viewport)
+                                        if (inserted != null) {
+                                            lassoSelectionPath = null
+                                            selectionToolbarDismissed = false
+                                            Toast.makeText(context, context.getString(R.string.snip_captured_toast), Toast.LENGTH_SHORT).show()
+                                        }
+                                        snipStartPoint = null
+                                        snipSelectionRect = null
+                                        snipFreeformPoints.clear()
+                                    }
+                                }
+                            }
                             WhiteboardTool.TEXT -> {
                                 pendingWorldPoint = downWorld
                                 textInputValue = ""
@@ -2414,8 +2965,9 @@ fun CanvasScreen(
                             WhiteboardTool.ERASER -> eraseSample(downWorld, down.position)
                             WhiteboardTool.SPOTLIGHT -> spotlightCenter = down.position
                             WhiteboardTool.SHADE -> {
-                                val height = canvasSize.height.coerceAtLeast(1f)
-                                shadeEdge = (down.position.y / height).coerceIn(0.05f, 0.95f)
+                                if (!curtainState.isVisible) {
+                                    curtainState = curtainState.copy(isVisible = true)
+                                }
                             }
                             WhiteboardTool.MAGNIFIER -> boardStage?.showMagnifier(down.position.x, down.position.y)
                             WhiteboardTool.PEN,
@@ -2458,18 +3010,19 @@ fun CanvasScreen(
                                     WhiteboardTool.CYLINDER -> StrokeType.CYLINDER
                                     WhiteboardTool.CONE -> StrokeType.CONE
                                     WhiteboardTool.PYRAMID -> StrokeType.PYRAMID
-                                    WhiteboardTool.SHAPE -> state.activeShapeType
+                                    WhiteboardTool.SHAPE -> latestState.activeShapeType
                                     else -> StrokeType.PEN
                                 }
+                                val supportsRadius = ALL_SHAPES.firstOrNull { it.strokeType == sType }?.supportsRadius == true
                                 val newStroke = Stroke(
                                     points = listOf(downWorld, downWorld),
-                                    colorValue = if (activeTool == WhiteboardTool.SHAPE) state.shapeBorderColor else activeInkColor,
-                                    fillColor = if (activeTool == WhiteboardTool.SHAPE) state.shapeFillColor else state.fillColor,
-                                    strokeWidth = if (activeTool == WhiteboardTool.SHAPE) state.strokeWidth else activeInkWidth,
+                                    colorValue = if (activeTool == WhiteboardTool.SHAPE) latestState.shapeBorderColor else activeInkColor,
+                                    fillColor = if (activeTool == WhiteboardTool.SHAPE) latestState.shapeFillColor else latestState.fillColor,
+                                    strokeWidth = if (activeTool == WhiteboardTool.SHAPE) latestState.strokeWidth else activeInkWidth,
                                     strokeType = sType,
-                                    opacity = if (activeTool == WhiteboardTool.SHAPE) state.shapeOpacity else 1f,
-                                    cornerRadius = if (activeTool == WhiteboardTool.SHAPE) state.shapeCornerRadius else 0f,
-                                    showDimensions = if (activeTool == WhiteboardTool.SHAPE) state.showShapeDimensions else false
+                                    opacity = if (activeTool == WhiteboardTool.SHAPE) latestState.shapeOpacity else 1f,
+                                    cornerRadius = if (activeTool == WhiteboardTool.SHAPE && supportsRadius) latestState.shapeCornerRadius else 0f,
+                                    showDimensions = latestState.showShapeDimensions
                                 )
                                 shapePoints = newStroke.points
                                 viewModel.startStroke(newStroke)
@@ -2522,123 +3075,85 @@ fun CanvasScreen(
                             }
                             if (fingerScratch.size > fingerPeak) fingerPeak = fingerScratch.size
 
-                            if (writingNow) {
-                                val gap = inkSampleGapPx(state.inkSampleGapMm, xdpi, canvasScale)
-                                for (change in event.changes) {
-                                    if (change.pressed) {
-                                        if (change.rejectedPalm(stylusDrawing = anyStylusPressed)) {
-                                            change.consume()
-                                            continue
-                                        }
-                                        var track = activeTracks[change.id.value]
-                                        if (track == null) {
-                                            val ptrStylus = change.isStylusPointer()
-                                            val ptrMajor = touchContacts.majorPx(change.id)
-                                            val ptrMinor = touchContacts.minorPx(change.id)
-                                            val ptrSize = touchContacts.size(change.id)
-                                            val ptrHasContact = (ptrMajor > 0.1f || ptrSize > 0f)
-                                            val ptrNib = isPenNibContact(
-                                                isEraser = false,
-                                                isStylus = ptrStylus,
-                                                majorPx = ptrMajor,
-                                                minorPx = ptrMinor,
-                                                xdpi = xdpi,
-                                                size = ptrSize
-                                            )
-                                            val ptrSecondary = if (ptrHasContact) {
-                                                if (state.useSecondaryPenColor) ptrNib else !ptrNib
-                                            } else {
-                                                state.useSecondaryPenColor
-                                            }
-                                            val ptrColor = if (!ptrSecondary) state.selectedColor else state.secondaryColor
-                                            val ptrWidth = if (!ptrSecondary) {
-                                                state.strokeWidth
-                                            } else {
-                                                if (state.secondaryStrokeWidth > 0f) state.secondaryStrokeWidth else 12f
-                                            }
-                                            val ptrTool = if (!ptrSecondary) latestState.inkTool else latestState.secondaryInkTool
-                                            val ptrPressure = if (ptrStylus) stylusPressure(change.pressure) else change.inkPressure()
-                                            val ptrWorld = CanvasTransform.screenToWorld(
-                                                screenPoint = change.position,
-                                                scale = canvasScale,
-                                                offset = Offset(canvasOffsetX, canvasOffsetY)
-                                            )
-                                            track = PointerInkTrack(
-                                                id = change.id.value,
-                                                isStylus = ptrStylus,
-                                                color = ptrColor,
-                                                baseWidth = ptrWidth,
-                                                strokeType = ptrTool.toStrokeType(),
-                                                isHighlighter = ptrTool == WhiteboardTool.HIGHLIGHTER,
-                                                tipResolved = ptrHasContact,
-                                                initialWorld = ptrWorld,
-                                                initialPressure = ptrPressure
-                                            )
-                                            activeTracks[change.id.value] = track
-                                        } else {
-                                            if (!track.tipResolved && track.points.size <= 5) {
-                                                val curMajor = touchContacts.majorPx(change.id)
-                                                val curMinor = touchContacts.minorPx(change.id)
-                                                val curSize = touchContacts.size(change.id)
-                                                if (curMajor > 0.1f || curSize > 0f) {
-                                                    val curNib = isPenNibContact(
-                                                        isEraser = false,
-                                                        isStylus = track.isStylus,
-                                                        majorPx = curMajor,
-                                                        minorPx = curMinor,
-                                                        xdpi = xdpi,
-                                                        size = curSize
-                                                    )
-                                                    val curSecondary = if (latestState.useSecondaryPenColor) curNib else !curNib
-                                                    track.color = if (!curSecondary) latestState.selectedColor else latestState.secondaryColor
-                                                    track.baseWidth = if (!curSecondary) {
-                                                        latestState.strokeWidth
-                                                    } else {
-                                                        if (latestState.secondaryStrokeWidth > 0f) latestState.secondaryStrokeWidth else 12f
-                                                    }
-                                                    val curTool = if (!curSecondary) latestState.inkTool else latestState.secondaryInkTool
-                                                    track.strokeType = curTool.toStrokeType()
-                                                    track.isHighlighter = curTool == WhiteboardTool.HIGHLIGHTER
-                                                    track.tipResolved = true
-                                                }
-                                            }
-                                            val pressure = if (track.isStylus) stylusPressure(change.pressure) else change.inkPressure()
-                                            if (track.isStylus) {
-                                                change.historical.forEach { sample ->
-                                                    val sampleWorld = CanvasTransform.screenToWorld(
-                                                        screenPoint = sample.position,
-                                                        scale = canvasScale,
-                                                        offset = Offset(canvasOffsetX, canvasOffsetY)
-                                                    )
-                                                    track.addPoint(sampleWorld, pressure, gap)
-                                                }
-                                            }
-                                            val curWorld = CanvasTransform.screenToWorld(
-                                                screenPoint = change.position,
-                                                scale = canvasScale,
-                                                offset = Offset(canvasOffsetX, canvasOffsetY)
-                                            )
-                                            track.addPoint(curWorld, pressure, gap)
-                                        }
-                                        prevPosition = change.position
-                                        change.consume()
-                                    } else if (change.previousPressed) {
-                                        val lifted = activeTracks.remove(change.id.value)
-                                        if (lifted != null && lifted.points.size >= 1) {
-                                            finishedMultiStrokes.add(lifted.toFinalStroke())
-                                        }
-                                        change.consume()
+                            val isMultiTouch = !anyStylusPressed && (fingerScratch.size >= 2 || wasMultiTouch)
+                            if (isMultiTouch && !(writingNow && latestState.isMultiTouchEnabled)) {
+                                if (!wasMultiTouch) {
+                                    wasMultiTouch = true
+                                    activeTracks.clear()
+                                    finishedMultiStrokes.clear()
+                                    boardStage?.clearLiveStrokes()
+                                    if (writingNow) {
+                                        liveInk.stroke = null
+                                        liveInk.predicted = null
+                                        boardStage?.setLiveInk(null)
+                                        viewModel.cancelCurrentStroke()
+                                    }
+                                    if (isShapeActive || activeTool in listOf(
+                                            WhiteboardTool.RECTANGLE,
+                                            WhiteboardTool.DIAMOND,
+                                            WhiteboardTool.CIRCLE,
+                                            WhiteboardTool.ARROW,
+                                            WhiteboardTool.LINE,
+                                            WhiteboardTool.FRAME,
+                                            WhiteboardTool.TRIANGLE,
+                                            WhiteboardTool.STAR,
+                                            WhiteboardTool.ELLIPSE,
+                                            WhiteboardTool.SQUARE,
+                                            WhiteboardTool.HEXAGON,
+                                            WhiteboardTool.ROUND_RECT,
+                                            WhiteboardTool.CUBE,
+                                            WhiteboardTool.CYLINDER,
+                                            WhiteboardTool.CONE,
+                                            WhiteboardTool.PYRAMID,
+                                            WhiteboardTool.SHAPE
+                                        )
+                                    ) {
+                                        shapePoints = emptyList()
+                                        viewModel.cancelCurrentStroke()
+                                    }
+                                    if (selectingBox) {
+                                        selectingBox = false
+                                        boardStage?.setMarquee(null, null)
+                                    }
+                                    if (lassoPoints.isNotEmpty()) {
+                                        lassoPoints = emptyList()
+                                    }
+                                    if (erasing) {
+                                        eraserSession.active = false
+                                        eraserSession.changed = false
+                                        boardStage?.clearGestureStrokes()
+                                        boardStage?.hideEraserCursor()
                                     }
                                 }
-                                boardStage?.setLiveStrokes(activeTracks.values.map { it.toStroke() })
-                            } else {
-                                val centroid = event.calculateCentroid(useCurrent = true)
+
+                                val centroid = if (fingerScratch.isNotEmpty()) {
+                                    var sumX = 0f
+                                    var sumY = 0f
+                                    for (f in fingerScratch) {
+                                        sumX += f.position.x
+                                        sumY += f.position.y
+                                    }
+                                    Offset(sumX / fingerScratch.size, sumY / fingerScratch.size)
+                                } else {
+                                    prevPosition
+                                }
+
+                                if (gestureStart == null) {
+                                    gestureStart = centroid
+                                    gestureEnd = centroid
+                                } else {
+                                    val travel = (centroid - gestureStart!!).getDistance()
+                                    if (travel > gestureTravel) gestureTravel = travel
+                                    gestureEnd = centroid
+                                }
+
                                 val pinchedTool = if (fingerScratch.size != 2) {
                                     null
                                 } else {
                                     mathGesture.toolId?.let { id -> mathTools.find { it.id == id } }
                                         ?: hitTestPlacedTools(mathTools, centroid)?.tool
                                 }
+
                                 if (pinchedTool != null) {
                                     mathGesture.twoFinger = true
                                     mathGesture.rulerDrawing = false
@@ -2659,12 +3174,89 @@ fun CanvasScreen(
                                     replaceMathTool(updated)
                                     if (updated.kind == MathToolKind.RULER) {
                                         val deg = ((updated.rotationDeg % 360f + 360f) % 360f).roundToInt()
-                                        mathReadout = "${formatCentimetres(updated.span, pxPerCm)} ÔÇó $deg┬░" to centroid + Offset(0f, -42f)
+                                        mathReadout = "${formatMeasurement(updated.span, pxPerCm, updated.rulerUnit)} - ${deg}\u00B0" to centroid + Offset(0f, -42f)
                                     } else {
                                         mathReadout = null
                                     }
-                                    event.changes.forEach { it.consume() }
+                                } else if (fingerScratch.size == 2 && fingerPeak <= 2 && mathGesture.toolId == null && preMathHit == null) {
+                                    val f0 = fingerScratch[0]
+                                    val f1 = fingerScratch[1]
+
+                                    if (f0.previousPressed && f1.previousPressed) {
+                                        val curCentroid = (f0.position + f1.position) / 2f
+                                        val prevCentroid = (f0.previousPosition + f1.previousPosition) / 2f
+                                        val panDelta = curCentroid - prevCentroid
+
+                                        val curDist = (f0.position - f1.position).getDistance()
+                                        val prevDist = (f0.previousPosition - f1.previousPosition).getDistance()
+                                        val rawZoom = if (prevDist > 1f && curDist > 1f) curDist / prevDist else 1f
+                                        val zoomFactor = rawZoom.coerceIn(0.5f, 2.0f)
+
+                                        val targetScale = (gestureScale * zoomFactor).coerceIn(CanvasTransform.MIN_SCALE, CanvasTransform.MAX_SCALE)
+                                        val newOffset = CanvasTransform.calculatePivotZoomOffset(
+                                            oldScale = gestureScale,
+                                            newScale = targetScale,
+                                            oldOffset = Offset(gestureOffsetX, gestureOffsetY),
+                                            centroid = curCentroid,
+                                            panDelta = panDelta
+                                        )
+
+                                        gestureScale = targetScale
+                                        gestureOffsetX = newOffset.x
+                                        gestureOffsetY = newOffset.y
+                                        canvasScale = gestureScale
+                                        canvasOffsetX = gestureOffsetX
+                                        canvasOffsetY = gestureOffsetY
+                                        transformMoved = true
+                                        boardStage?.previewTransform(canvasScale, canvasOffsetX, canvasOffsetY)
+                                    }
                                 }
+                                prevPosition = centroid
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+
+                            if (writingNow) {
+                                val gap = inkSampleGapPx(state.inkSampleGapMm, xdpi, canvasScale)
+                                for (change in event.changes) {
+                                    if (change.pressed) {
+                                        if (change.rejectedPalm(stylusDrawing = anyStylusPressed)) {
+                                            change.consume()
+                                            continue
+                                        }
+                                        var track = activeTracks[change.id.value]
+                                        if (track == null) {
+                                            track = inkTrackFor(change)
+                                            activeTracks[change.id.value] = track
+                                        } else {
+                                            val pressure = if (track.isStylus) stylusPressure(change.pressure) else change.inkPressure()
+                                            change.historical.forEach { sample ->
+                                                val sampleWorld = CanvasTransform.screenToWorld(
+                                                    screenPoint = sample.position,
+                                                    scale = canvasScale,
+                                                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                                                )
+                                                track.addPoint(sampleWorld, pressure, gap)
+                                            }
+                                            val curWorld = CanvasTransform.screenToWorld(
+                                                screenPoint = change.position,
+                                                scale = canvasScale,
+                                                offset = Offset(canvasOffsetX, canvasOffsetY)
+                                            )
+                                            track.addPoint(curWorld, pressure, gap)
+                                        }
+                                        prevPosition = change.position
+                                        change.consume()
+                                    } else if (change.previousPressed) {
+                                        val lifted = activeTracks.remove(change.id.value)
+                                        if (lifted != null && lifted.points.size >= 1) {
+                                            finishedMultiStrokes.add(lifted.toFinalStroke())
+                                        }
+                                        change.consume()
+                                    }
+                                }
+                                publishWritingLive()
+                            } else {
                                 val change = if (erasingByHand) {
                                     realPressed.firstOrNull { !it.isStylusPointer() && !it.isMousePointer() }
                                         ?: realPressed.firstOrNull { it.id == down.id }
@@ -2741,7 +3333,7 @@ fun CanvasScreen(
                                                     replaceMathTool(updated)
                                                     val deg = ((updated.rotationDeg % 360f + 360f) % 360f).roundToInt()
                                                     val text = if (tool.kind == MathToolKind.RULER) {
-                                                        "${formatCentimetres(updated.span, pxPerCm)} \u2022 $deg\u00B0"
+                                                        "${formatMeasurement(updated.span, pxPerCm, updated.rulerUnit)} \u2022 $deg\u00B0"
                                                     } else {
                                                         "$deg\u00B0"
                                                     }
@@ -2750,10 +3342,11 @@ fun CanvasScreen(
                                                 MathToolZone.PENCIL -> {
                                                     if (tool.kind == MathToolKind.COMPASS) {
                                                         val next = dragCompassPencil(tool, change.position, mathGesture)
-                                                        replaceMathTool(next)
+                                                        val anchored = if (mathGesture.pivot != null) next.copy(center = mathGesture.pivot!!) else next
+                                                        replaceMathTool(anchored)
                                                         if (mathGesture.arcMode) {
                                                             val worldPts = screenPointsToWorld(
-                                                                compassArcScreenPoints(next, mathGesture.startAngleDeg, mathGesture.sweepDeg),
+                                                                compassArcScreenPoints(anchored, mathGesture.startAngleDeg, mathGesture.sweepDeg),
                                                                 canvasScale,
                                                                 Offset(canvasOffsetX, canvasOffsetY)
                                                             )
@@ -2796,14 +3389,14 @@ fun CanvasScreen(
                                                         replaceMathTool(tool.copy(span = newSpan))
                                                     }
                                                 }
-                                                MathToolZone.CLOSE, MathToolZone.DRAW_MODE_TOGGLE, MathToolZone.ANGLE_MODE_1, MathToolZone.ANGLE_MODE_ARC_LEFT, MathToolZone.ANGLE_MODE_ARC, MathToolZone.ANGLE_MODE_2, MathToolZone.SIDE_1_PENCIL, MathToolZone.SIDE_2_PENCIL, MathToolZone.SIDE_3_PENCIL, MathToolZone.NONE -> Unit
+                                                MathToolZone.CLOSE, MathToolZone.RULER_RESET_ROTATE, MathToolZone.RULER_UNIT_DROPDOWN, MathToolZone.DRAW_MODE_TOGGLE, MathToolZone.FLIP_HORIZONTAL, MathToolZone.ANGLE_MODE_1, MathToolZone.ANGLE_MODE_ARC_LEFT, MathToolZone.ANGLE_MODE_ARC, MathToolZone.ANGLE_MODE_2, MathToolZone.SIDE_1_PENCIL, MathToolZone.SIDE_2_PENCIL, MathToolZone.SIDE_3_PENCIL, MathToolZone.NONE -> Unit
                                             }
                                         }
                                     } else if (mathGesture.rulerDrawing) {
                                         val ruler = mathTools.find { it.id == mathGesture.toolId }
                                         if (ruler != null && shapePoints.isNotEmpty()) {
                                             val snappedStartWorld = shapePoints.first()
-                                            val snappedCurrentScreen = snapToRulerEdge(ruler, change.position, mathGesture.rulerEdgeSign)
+                                            val snappedCurrentScreen = snapToRulerEdge(ruler, change.position, mathGesture.rulerEdgeSign, pxPerCm)
                                             val snappedCurrentWorld = CanvasTransform.screenToWorld(
                                                 snappedCurrentScreen,
                                                 canvasScale,
@@ -2833,7 +3426,7 @@ fun CanvasScreen(
                                             rulerLivePreview = snappedStartScreen to snappedCurrentScreen
 
                                             val segLengthPx = (snappedCurrentScreen - snappedStartScreen).getDistance()
-                                            val lengthText = formatCentimetres(segLengthPx, pxPerCm)
+                                            val lengthText = formatMeasurement(segLengthPx, pxPerCm, ruler.rulerUnit)
 
                                             val midScreen = (snappedStartScreen + snappedCurrentScreen) / 2f
                                             val readoutPos = if (ruler.kind == MathToolKind.RULER) {
@@ -2849,8 +3442,10 @@ fun CanvasScreen(
                                         val panY = change.position.y - prevPosition.y
                                         canvasOffsetX += panX
                                         canvasOffsetY += panY
+                                        gestureOffsetX = canvasOffsetX
+                                        gestureOffsetY = canvasOffsetY
                                         transformMoved = true
-                                        boardStage?.setTransform(canvasScale, canvasOffsetX, canvasOffsetY)
+                                        boardStage?.previewTransform(canvasScale, canvasOffsetX, canvasOffsetY)
                                     } else if (activeWebInteractId != null) {
                                         val webId = activeWebInteractId
                                         boardStage?.dispatchTouchToMedia(
@@ -2874,7 +3469,8 @@ fun CanvasScreen(
                                             offsetY = cur.offsetY,
                                             selected = cur.selectedStrokeIds,
                                             customBackgroundUri = cur.pageCustomBackgroundUris.getOrElse(cur.pageIndex) { "" },
-                                            pageIndex = cur.pageIndex
+                                            pageIndex = cur.pageIndex,
+                                            customBackgroundColor = cur.customBackgroundColor
                                         )
                                     } else if (resizeStrokeId != null && resizeHandle != null && resizeInitialBounds != null) {
                                         viewModel.beginSelectionMove()
@@ -2890,7 +3486,8 @@ fun CanvasScreen(
                                             offsetY = cur.offsetY,
                                             selected = cur.selectedStrokeIds,
                                             customBackgroundUri = cur.pageCustomBackgroundUris.getOrElse(cur.pageIndex) { "" },
-                                            pageIndex = cur.pageIndex
+                                            pageIndex = cur.pageIndex,
+                                            customBackgroundColor = cur.customBackgroundColor
                                         )
                                     } else if (resizeStrokeId != null && resizeHandle != null) {
                                         viewModel.beginSelectionMove()
@@ -2906,8 +3503,21 @@ fun CanvasScreen(
                                             offsetY = cur.offsetY,
                                             selected = cur.selectedStrokeIds,
                                             customBackgroundUri = cur.pageCustomBackgroundUris.getOrElse(cur.pageIndex) { "" },
-                                            pageIndex = cur.pageIndex
+                                            pageIndex = cur.pageIndex,
+                                            customBackgroundColor = cur.customBackgroundColor
                                         )
+                                    } else if (activeTool == WhiteboardTool.SELECT && isDraggingDocument) {
+                                        val prevWorld = CanvasTransform.screenToWorld(
+                                            screenPoint = prevPosition,
+                                            scale = canvasScale,
+                                            offset = Offset(canvasOffsetX, canvasOffsetY)
+                                        )
+                                        val deltaX = curWorld.x - prevWorld.x
+                                        val deltaY = curWorld.y - prevWorld.y
+                                        val newX = state.documentFrameX + deltaX
+                                        val newY = state.documentFrameY + deltaY
+                                        viewModel.setDocumentFrame(newX, newY, state.documentFrameScale)
+                                        boardStage?.setDocumentFrame(newX, newY, state.documentFrameScale)
                                     } else if (activeTool == WhiteboardTool.SELECT && selectingBox) {
                                         boardStage?.setMarquee(downWorld, curWorld)
                                     } else if ((activeTool == WhiteboardTool.SELECT || activeTool == WhiteboardTool.LASSO) && isDraggingSelection) {
@@ -2934,10 +3544,65 @@ fun CanvasScreen(
                                             selected = cur.selectedStrokeIds,
                                             customBackgroundUri = cur.pageCustomBackgroundUris.getOrElse(cur.pageIndex) { "" },
                                             pageIndex = cur.pageIndex,
-                                            hasLassoSelection = lassoSelectionPath != null
+                                            hasLassoSelection = lassoSelectionPath != null,
+                                            customBackgroundColor = cur.customBackgroundColor
                                         )
                                     } else if (activeTool == WhiteboardTool.LASER) {
-                                        viewModel.addLaserPoint(curWorld)
+                                        if (change.historical.isNotEmpty()) {
+                                            val historicalWorld = change.historical.map { sample ->
+                                                CanvasTransform.screenToWorld(
+                                                    screenPoint = sample.position,
+                                                    scale = canvasScale,
+                                                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                                                )
+                                            }
+                                            viewModel.addLaserPoints(historicalWorld + curWorld)
+                                        } else {
+                                            viewModel.addLaserPoint(curWorld)
+                                        }
+                                    } else if (activeTool == WhiteboardTool.SNIP) {
+                                        if (snipStartPoint != null) {
+                                            val start = snipStartPoint!!
+                                            when (snipMode) {
+                                                SnipMode.RECTANGLE -> {
+                                                    val left = minOf(start.x, curWorld.x)
+                                                    val top = minOf(start.y, curWorld.y)
+                                                    val right = maxOf(start.x, curWorld.x)
+                                                    val bottom = maxOf(start.y, curWorld.y)
+                                                    snipSelectionRect = Rect(left, top, right, bottom)
+                                                }
+                                                SnipMode.SQUARE -> {
+                                                    val dx = curWorld.x - start.x
+                                                    val dy = curWorld.y - start.y
+                                                    val side = maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy))
+                                                    val x2 = start.x + (if (dx >= 0) side else -side)
+                                                    val y2 = start.y + (if (dy >= 0) side else -side)
+                                                    snipSelectionRect = Rect(
+                                                        minOf(start.x, x2),
+                                                        minOf(start.y, y2),
+                                                        maxOf(start.x, x2),
+                                                        maxOf(start.y, y2)
+                                                    )
+                                                }
+                                                SnipMode.FREEFORM -> {
+                                                    val samples = change.historical.map { it.position } + change.position
+                                                    val minGapSq = (5f / canvasScale.coerceAtLeast(0.2f)).let { it * it }
+                                                    var last = snipFreeformPoints.lastOrNull()
+                                                    val newPoints = ArrayList<Offset>()
+                                                    for (sample in samples) {
+                                                        val w = CanvasTransform.screenToWorld(sample, canvasScale, Offset(canvasOffsetX, canvasOffsetY))
+                                                        if (last == null || (w - last).getDistanceSquared() >= minGapSq) {
+                                                            newPoints.add(w)
+                                                            last = w
+                                                        }
+                                                    }
+                                                    if (newPoints.isNotEmpty()) {
+                                                        snipFreeformPoints.addAll(newPoints)
+                                                    }
+                                                }
+                                                SnipMode.FULL_CANVAS -> Unit
+                                            }
+                                        }
                                     } else if (activeTool == WhiteboardTool.LASSO && !isDraggingSelection && resizeStrokeId == null) {
                                         lassoPoints = lassoPoints + curWorld
                                     } else if (erasing) {
@@ -2964,8 +3629,7 @@ fun CanvasScreen(
                                     } else if (activeTool == WhiteboardTool.SPOTLIGHT) {
                                         spotlightCenter = change.position
                                     } else if (activeTool == WhiteboardTool.SHADE) {
-                                        val height = canvasSize.height.coerceAtLeast(1f)
-                                        shadeEdge = (change.position.y / height).coerceIn(0.05f, 0.95f)
+                                        // Handled directly by CurtainOverlay gestures
                                     } else if (activeTool == WhiteboardTool.MAGNIFIER) {
                                         boardStage?.showMagnifier(change.position.x, change.position.y)
                                     } else if (isShapeActive || activeTool in listOf(
@@ -3005,11 +3669,23 @@ fun CanvasScreen(
                                             WhiteboardTool.CYLINDER -> StrokeType.CYLINDER
                                             WhiteboardTool.CONE -> StrokeType.CONE
                                             WhiteboardTool.PYRAMID -> StrokeType.PYRAMID
-                                            WhiteboardTool.SHAPE -> state.activeShapeType
+                                            WhiteboardTool.SHAPE -> latestState.activeShapeType
                                             else -> StrokeType.PEN
                                         }
                                         val endPoint = if (sType in lockedAspect) lockToSquare(downWorld, curWorld) else curWorld
-                                        shapePoints = listOf(downWorld, endPoint)
+                                        shapePoints = if (sType == StrokeType.TRIANGLE) {
+                                            val left = minOf(downWorld.x, endPoint.x)
+                                            val right = maxOf(downWorld.x, endPoint.x)
+                                            val top = minOf(downWorld.y, endPoint.y)
+                                            val bottom = maxOf(downWorld.y, endPoint.y)
+                                            listOf(
+                                                Offset((left + right) / 2f, top),
+                                                Offset(right, bottom),
+                                                Offset(left, bottom)
+                                            )
+                                        } else {
+                                            listOf(downWorld, endPoint)
+                                        }
                                         viewModel.updateStroke(shapePoints)
                                     }
                                     prevPosition = change.position
@@ -3052,6 +3728,8 @@ fun CanvasScreen(
                                             val linkedText = state.strokes.find { it.linkToId == clickedStroke.id && it.strokeType == StrokeType.TEXT }?.text
                                             editingNodeText = linkedText ?: clickedStroke.text
                                         }
+                                    } else if (clickedStroke.strokeType == StrokeType.TEXT && wasAlreadySelected) {
+                                        viewModel.beginTextEdit(clickedStroke.id)
                                     }
                                 } else {
                                     viewModel.clearSelection()
@@ -3091,6 +3769,7 @@ fun CanvasScreen(
                             groupResizeInitialBounds = null
                             viewModel.endSelectionScale()
                         }
+                        isDraggingDocument = false
                         viewModel.endSelectionMove()
 
                         if (activeTool == WhiteboardTool.MAGNIFIER) {
@@ -3173,7 +3852,8 @@ fun CanvasScreen(
                                 val labelOffsetWorld = normal * (38f / canvasScale.coerceAtLeast(0.001f))
                                 val labelAt = mid + labelOffsetWorld
 
-                                val lengthText = formatCentimetres(lengthPx, pxPerCm)
+                                val currentRuler = mathTools.find { it.id == mathGesture.toolId }
+                                val lengthText = formatMeasurement(lengthPx, pxPerCm, currentRuler?.rulerUnit ?: "cm")
                                 val labelColor = if (state.selectedColor != 0) state.selectedColor else (if (state.isDarkCanvas) 0xFFFFFFFF.toInt() else 0xFF0F172A.toInt())
 
                                 var angleDeg = Math.toDegrees(kotlin.math.atan2(lineVec.y.toDouble(), lineVec.x.toDouble())).toFloat()
@@ -3198,12 +3878,12 @@ fun CanvasScreen(
                             rulerLivePreview = null
                             mathReadout = null
                             mathGesture.rulerDrawing = false
-                        } else if (!wasMultiTouch && mathGesture.toolId != null) {
+                        } else if (!mathGesture.twoFinger && mathGesture.toolId != null) {
                             mathReadout = null
                             rulerLivePreview = null
                             val tool = mathTools.find { it.id == mathGesture.toolId }
                             val finger = canvasOrigin + prevPosition
-                            if (tool != null && mathGesture.movedPx > MATH_TAP_SLOP && droppedOnToolbar(finger, chromeBounds.dock)) {
+                            if (tool != null && mathGesture.movedPx > MATH_TAP_SLOP && (droppedOnToolbar(finger, chromeBounds.dock) || droppedOnToolbar(finger, chromeBounds.sideDock))) {
                                 viewModel.cancelCurrentStroke()
                                 removeMathTool(tool.id)
                                 Toast.makeText(context, "Tool removed", Toast.LENGTH_SHORT).show()
@@ -3216,144 +3896,221 @@ fun CanvasScreen(
                                     removeMathTool(tool.id)
                                     val toolName = tool.kind.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
                                     Toast.makeText(context, "$toolName closed", Toast.LENGTH_SHORT).show()
-
+                            } else if (tool != null && mathGesture.zone == MathToolZone.FLIP_HORIZONTAL && mathGesture.movedPx <= MATH_TAP_SLOP) {
+                                viewModel.cancelCurrentStroke()
+                                val flipped = tool.copy(isFlippedHorizontal = !tool.isFlippedHorizontal)
+                                replaceMathTool(flipped)
+                                viewModel.setMathTools(mathTools)
+                                Toast.makeText(context, "Flipped horizontally", Toast.LENGTH_SHORT).show()
                             } else if (tool != null && tool.kind == MathToolKind.PROTRACTOR &&
                                 (mathGesture.zone == MathToolZone.ANGLE_MODE_1 ||
                                  mathGesture.zone == MathToolZone.ANGLE_MODE_ARC_LEFT ||
                                  mathGesture.zone == MathToolZone.ANGLE_MODE_ARC ||
                                  mathGesture.zone == MathToolZone.ANGLE_MODE_2) &&
-                                mathGesture.movedPx <= MATH_TAP_SLOP
+                                mathGesture.movedPx <= maxOf(MATH_TAP_SLOP * 3f, 60f)
                             ) {
+                                viewModel.cancelCurrentStroke()
+                                liveInk.stroke = null
+                                boardStage?.setLiveInk(null)
+                                rulerLivePreview = null
+
                                 val pDeg = tool.pointerAngleDeg
-                                val rad = Math.toRadians(pDeg.toDouble()).toFloat()
-                                val dir = direction(tool.rotationDeg)
-                                val perp = perpendicular(tool.rotationDeg)
-                                val armDir = dir * cos(rad) - perp * sin(rad)
-                                val armScreen = tool.center + armDir * tool.span
-                                val rightBaseScreen = tool.center + dir * tool.span
-                                val leftBaseScreen = tool.center - dir * tool.span
-                                val offset = Offset(canvasOffsetX, canvasOffsetY)
-                                val centerWorld = CanvasTransform.screenToWorld(tool.center, canvasScale, offset)
-                                val armWorld = CanvasTransform.screenToWorld(armScreen, canvasScale, offset)
-                                val rightBaseWorld = CanvasTransform.screenToWorld(rightBaseScreen, canvasScale, offset)
-                                val leftBaseWorld = CanvasTransform.screenToWorld(leftBaseScreen, canvasScale, offset)
-                                when (mathGesture.zone) {
-                                    MathToolZone.ANGLE_MODE_1 -> {
-                                        // Left Angle: from Left baseline (180°) to arm
-                                        val leftAngleDeg = (180f - pDeg).coerceIn(0f, 180f)
-                                        viewModel.commitStroke(straightStroke(centerWorld, leftBaseWorld, state.selectedColor, state.strokeWidth))
-                                        viewModel.commitStroke(straightStroke(centerWorld, armWorld, state.selectedColor, state.strokeWidth))
-                                        val arcScreenPoints = mutableListOf<Offset>()
-                                        val steps = (leftAngleDeg / 3f).roundToInt().coerceAtLeast(8)
-                                        val arcR = tool.span * 0.45f
-                                        for (i in 0..steps) {
-                                            val deg = 180f - (leftAngleDeg * i) / steps
-                                            val r = Math.toRadians(deg.toDouble()).toFloat()
-                                            val d = dir * cos(r) - perp * sin(r)
-                                            arcScreenPoints.add(tool.center + d * arcR)
-                                        }
-                                        viewModel.commitStroke(
-                                            arcStroke(
-                                                screenPointsToWorld(arcScreenPoints, canvasScale, offset),
-                                                state.selectedColor,
-                                                (state.strokeWidth * 0.85f).coerceAtLeast(2f)
-                                            )
-                                        )
-                                        val midRad = Math.toRadians((180.0 - leftAngleDeg / 2.0)).toFloat()
-                                        val midD = dir * cos(midRad) - perp * sin(midRad)
-                                        val labelScreen = tool.center + midD * (arcR + 32f)
-                                        viewModel.commitStroke(
-                                            measurementLabel("${leftAngleDeg.roundToInt()}\u00B0", CanvasTransform.screenToWorld(labelScreen, canvasScale, offset), state.selectedColor)
-                                        )
-                                        Toast.makeText(context, "Left Angle ${leftAngleDeg.roundToInt()}\u00B0 drawn", Toast.LENGTH_SHORT).show()
-                                    }
-                                    MathToolZone.ANGLE_MODE_ARC_LEFT -> {
-                                        // Left Arc: circular arc only from Left baseline (180°) down to arm
-                                        viewModel.cancelCurrentStroke()
-                                        liveInk.stroke = null
-                                        boardStage?.setLiveInk(null)
-                                        rulerLivePreview = null
+                                val isSamePlaceAndAngle = lastProtractorDrawCenter != null &&
+                                    (tool.center - lastProtractorDrawCenter!!).getDistance() <= 12f &&
+                                    kotlin.math.abs((lastProtractorDrawDeg ?: -1f) - pDeg) < 0.5f &&
+                                    lastProtractorDrawZone == mathGesture.zone
 
-                                        val leftAngleDeg = (180f - pDeg).coerceIn(0f, 180f)
-                                        val arcScreenPoints = mutableListOf<Offset>()
-                                        val steps = (leftAngleDeg / 2.5f).roundToInt().coerceAtLeast(8)
-                                        for (i in 0..steps) {
-                                            val deg = 180f - (leftAngleDeg * i) / steps
-                                            val r = Math.toRadians(deg.toDouble()).toFloat()
-                                            val d = dir * cos(r) - perp * sin(r)
-                                            arcScreenPoints.add(tool.center + d * tool.span)
-                                        }
-                                        viewModel.commitStroke(
-                                            arcStroke(
-                                                screenPointsToWorld(arcScreenPoints, canvasScale, offset),
-                                                state.selectedColor,
-                                                state.strokeWidth
-                                            )
-                                        )
-                                        Toast.makeText(context, "Left Arc (${leftAngleDeg.roundToInt()}\u00B0) drawn", Toast.LENGTH_SHORT).show()
-                                    }
-                                    MathToolZone.ANGLE_MODE_ARC -> {
-                                        // Right Arc: circular arc only from Right baseline (0°) up to arm
-                                        viewModel.cancelCurrentStroke()
-                                        liveInk.stroke = null
-                                        boardStage?.setLiveInk(null)
-                                        rulerLivePreview = null
+                                if (isSamePlaceAndAngle) {
+                                    Toast.makeText(context, "Angle already drawn at this position", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    lastProtractorDrawCenter = tool.center
+                                    lastProtractorDrawDeg = pDeg
+                                    lastProtractorDrawZone = mathGesture.zone
 
-                                        val arcScreenPoints = mutableListOf<Offset>()
-                                        val steps = (pDeg / 2.5f).roundToInt().coerceAtLeast(8)
-                                        for (i in 0..steps) {
-                                            val deg = (pDeg * i) / steps
-                                            val r = Math.toRadians(deg.toDouble()).toFloat()
-                                            val d = dir * cos(r) - perp * sin(r)
-                                            arcScreenPoints.add(tool.center + d * tool.span)
-                                        }
-                                        viewModel.commitStroke(
-                                            arcStroke(
-                                                screenPointsToWorld(arcScreenPoints, canvasScale, offset),
-                                                state.selectedColor,
-                                                state.strokeWidth
+                                    val rad = Math.toRadians(pDeg.toDouble()).toFloat()
+                                    val dir = direction(tool.rotationDeg)
+                                    val perp = perpendicular(tool.rotationDeg)
+                                    val armDir = dir * cos(rad) - perp * sin(rad)
+                                    val offset = Offset(canvasOffsetX, canvasOffsetY)
+                                    val centerWorld = CanvasTransform.screenToWorld(tool.center, canvasScale, offset)
+
+                                    val safeScale = canvasScale.coerceAtLeast(0.1f)
+                                    val armLenWorld = tool.span / safeScale
+                                    val cornerArcRWorld = (armLenWorld * 0.16f).coerceIn(22f, 40f)
+
+                                    val armWorld = centerWorld + armDir * armLenWorld
+                                    val rightBaseWorld = centerWorld + dir * armLenWorld
+                                    val leftBaseWorld = centerWorld - dir * armLenWorld
+
+                                    val newStrokes = mutableListOf<Stroke>()
+
+                                    when (mathGesture.zone) {
+                                        MathToolZone.ANGLE_MODE_1 -> {
+                                            // Left Angle: from Left baseline (180°) to arm originating from corner
+                                            val leftAngleDeg = (180f - pDeg).coerceIn(0f, 180f)
+                                            newStrokes.add(straightStroke(centerWorld, leftBaseWorld, state.selectedColor, state.strokeWidth))
+                                            newStrokes.add(straightStroke(centerWorld, armWorld, state.selectedColor, state.strokeWidth))
+                                            val arcWorldPoints = mutableListOf<Offset>()
+                                            val steps = (leftAngleDeg / 3f).roundToInt().coerceAtLeast(10)
+                                            for (i in 0..steps) {
+                                                val deg = 180f - (leftAngleDeg * i) / steps
+                                                val r = Math.toRadians(deg.toDouble()).toFloat()
+                                                val d = dir * cos(r) - perp * sin(r)
+                                                arcWorldPoints.add(centerWorld + d * cornerArcRWorld)
+                                            }
+                                            newStrokes.add(
+                                                arcStroke(
+                                                    arcWorldPoints,
+                                                    state.selectedColor,
+                                                    (state.strokeWidth * 0.85f).coerceAtLeast(2f)
+                                                )
                                             )
-                                        )
-                                        Toast.makeText(context, "Right Arc (${pDeg.roundToInt()}\u00B0) drawn", Toast.LENGTH_SHORT).show()
-                                    }
-                                    MathToolZone.ANGLE_MODE_2 -> {
-                                        // Right Angle: from Right baseline (0°) to arm
-                                        viewModel.commitStroke(straightStroke(centerWorld, rightBaseWorld, state.selectedColor, state.strokeWidth))
-                                        viewModel.commitStroke(straightStroke(centerWorld, armWorld, state.selectedColor, state.strokeWidth))
-                                        val arcScreenPoints = mutableListOf<Offset>()
-                                        val steps = (pDeg / 3f).roundToInt().coerceAtLeast(8)
-                                        val arcR = tool.span * 0.45f
-                                        for (i in 0..steps) {
-                                            val deg = (pDeg * i) / steps
-                                            val r = Math.toRadians(deg.toDouble()).toFloat()
-                                            val d = dir * cos(r) - perp * sin(r)
-                                            arcScreenPoints.add(tool.center + d * arcR)
-                                        }
-                                        viewModel.commitStroke(
-                                            arcStroke(
-                                                screenPointsToWorld(arcScreenPoints, canvasScale, offset),
-                                                state.selectedColor,
-                                                (state.strokeWidth * 0.85f).coerceAtLeast(2f)
+                                            val midRad = Math.toRadians((180.0 - leftAngleDeg / 2.0)).toFloat()
+                                            val midD = dir * cos(midRad) - perp * sin(midRad)
+                                            val labelWorld = centerWorld + midD * (cornerArcRWorld + 20f)
+                                            newStrokes.add(
+                                                measurementLabel("${leftAngleDeg.roundToInt()}°", labelWorld, state.selectedColor)
                                             )
-                                        )
-                                        val midRad = Math.toRadians((pDeg / 2f).toDouble()).toFloat()
-                                        val midD = dir * cos(midRad) - perp * sin(midRad)
-                                        val labelScreen = tool.center + midD * (arcR + 32f)
-                                        viewModel.commitStroke(
-                                            measurementLabel("${pDeg.roundToInt()}\u00B0", CanvasTransform.screenToWorld(labelScreen, canvasScale, offset), state.selectedColor)
-                                        )
-                                        Toast.makeText(context, "Right Angle ${pDeg.roundToInt()}\u00B0 drawn", Toast.LENGTH_SHORT).show()
+                                            viewModel.commitProtractorAngle(newStrokes)
+                                            val latest = viewModel.state.value
+                                            boardStage?.syncPage(
+                                                strokes = latest.strokes,
+                                                background = latest.canvasBackground,
+                                                showGrid = latest.showGrid,
+                                                dark = latest.isDarkCanvas,
+                                                scale = latest.scale,
+                                                offsetX = latest.offsetX,
+                                                offsetY = latest.offsetY,
+                                                selected = latest.selectedStrokeIds,
+                                                customBackgroundUri = latest.pageCustomBackgroundUris.getOrElse(latest.pageIndex) { "" },
+                                                pageIndex = latest.pageIndex
+                                            )
+                                            boardStage?.invalidate()
+                                            Toast.makeText(context, "Angle ${leftAngleDeg.roundToInt()}° drawn", Toast.LENGTH_SHORT).show()
+                                        }
+                                        MathToolZone.ANGLE_MODE_ARC_LEFT -> {
+                                            // Left Arc: only the circular arc is drawn (rays drawn only when Angle tool is used)
+                                            val leftAngleDeg = (180f - pDeg).coerceIn(0f, 180f)
+                                            val arcWorldPoints = mutableListOf<Offset>()
+                                            val steps = (leftAngleDeg / 2.5f).roundToInt().coerceAtLeast(10)
+                                            for (i in 0..steps) {
+                                                val deg = 180f - (leftAngleDeg * i) / steps
+                                                val r = Math.toRadians(deg.toDouble()).toFloat()
+                                                val d = dir * cos(r) - perp * sin(r)
+                                                arcWorldPoints.add(centerWorld + d * armLenWorld)
+                                            }
+                                            newStrokes.add(
+                                                arcStroke(
+                                                    arcWorldPoints,
+                                                    state.selectedColor,
+                                                    state.strokeWidth
+                                                )
+                                            )
+                                            viewModel.commitProtractorAngle(newStrokes)
+                                            val latest = viewModel.state.value
+                                            boardStage?.syncPage(
+                                                strokes = latest.strokes,
+                                                background = latest.canvasBackground,
+                                                showGrid = latest.showGrid,
+                                                dark = latest.isDarkCanvas,
+                                                scale = latest.scale,
+                                                offsetX = latest.offsetX,
+                                                offsetY = latest.offsetY,
+                                                selected = latest.selectedStrokeIds,
+                                                customBackgroundUri = latest.pageCustomBackgroundUris.getOrElse(latest.pageIndex) { "" },
+                                                pageIndex = latest.pageIndex
+                                            )
+                                            boardStage?.invalidate()
+                                            Toast.makeText(context, "Arc (${leftAngleDeg.roundToInt()}°) drawn", Toast.LENGTH_SHORT).show()
+                                        }
+                                        MathToolZone.ANGLE_MODE_ARC -> {
+                                            // Right Arc: only the circular arc is drawn (rays drawn only when Angle tool is used)
+                                            val arcWorldPoints = mutableListOf<Offset>()
+                                            val steps = (pDeg / 2.5f).roundToInt().coerceAtLeast(10)
+                                            for (i in 0..steps) {
+                                                val deg = (pDeg * i) / steps
+                                                val r = Math.toRadians(deg.toDouble()).toFloat()
+                                                val d = dir * cos(r) - perp * sin(r)
+                                                arcWorldPoints.add(centerWorld + d * armLenWorld)
+                                            }
+                                            newStrokes.add(
+                                                arcStroke(
+                                                    arcWorldPoints,
+                                                    state.selectedColor,
+                                                    state.strokeWidth
+                                                )
+                                            )
+                                            viewModel.commitProtractorAngle(newStrokes)
+                                            val latest = viewModel.state.value
+                                            boardStage?.syncPage(
+                                                strokes = latest.strokes,
+                                                background = latest.canvasBackground,
+                                                showGrid = latest.showGrid,
+                                                dark = latest.isDarkCanvas,
+                                                scale = latest.scale,
+                                                offsetX = latest.offsetX,
+                                                offsetY = latest.offsetY,
+                                                selected = latest.selectedStrokeIds,
+                                                customBackgroundUri = latest.pageCustomBackgroundUris.getOrElse(latest.pageIndex) { "" },
+                                                pageIndex = latest.pageIndex
+                                            )
+                                            boardStage?.invalidate()
+                                            Toast.makeText(context, "Arc (${pDeg.roundToInt()}°) drawn", Toast.LENGTH_SHORT).show()
+                                        }
+                                        MathToolZone.ANGLE_MODE_2 -> {
+                                            // Right Angle: from Right baseline (0°) to arm originating from corner
+                                            newStrokes.add(straightStroke(centerWorld, rightBaseWorld, state.selectedColor, state.strokeWidth))
+                                            newStrokes.add(straightStroke(centerWorld, armWorld, state.selectedColor, state.strokeWidth))
+                                            val arcWorldPoints = mutableListOf<Offset>()
+                                            val steps = (pDeg / 3f).roundToInt().coerceAtLeast(10)
+                                            for (i in 0..steps) {
+                                                val deg = (pDeg * i) / steps
+                                                val r = Math.toRadians(deg.toDouble()).toFloat()
+                                                val d = dir * cos(r) - perp * sin(r)
+                                                arcWorldPoints.add(centerWorld + d * cornerArcRWorld)
+                                            }
+                                            newStrokes.add(
+                                                arcStroke(
+                                                    arcWorldPoints,
+                                                    state.selectedColor,
+                                                    (state.strokeWidth * 0.85f).coerceAtLeast(2f)
+                                                )
+                                            )
+                                            val midRad = Math.toRadians((pDeg / 2f).toDouble()).toFloat()
+                                            val midD = dir * cos(midRad) - perp * sin(midRad)
+                                            val labelWorld = centerWorld + midD * (cornerArcRWorld + 20f)
+                                            newStrokes.add(
+                                                measurementLabel("${pDeg.roundToInt()}°", labelWorld, state.selectedColor)
+                                            )
+                                            viewModel.commitProtractorAngle(newStrokes)
+                                            val latest = viewModel.state.value
+                                            boardStage?.syncPage(
+                                                strokes = latest.strokes,
+                                                background = latest.canvasBackground,
+                                                showGrid = latest.showGrid,
+                                                dark = latest.isDarkCanvas,
+                                                scale = latest.scale,
+                                                offsetX = latest.offsetX,
+                                                offsetY = latest.offsetY,
+                                                selected = latest.selectedStrokeIds,
+                                                customBackgroundUri = latest.pageCustomBackgroundUris.getOrElse(latest.pageIndex) { "" },
+                                                pageIndex = latest.pageIndex
+                                            )
+                                            boardStage?.invalidate()
+                                            Toast.makeText(context, "Angle ${pDeg.roundToInt()}° drawn", Toast.LENGTH_SHORT).show()
+                                        }
+                                        else -> Unit
                                     }
-                                    else -> Unit
                                 }
                             } else if (tool != null && tool.kind == MathToolKind.COMPASS && (mathGesture.zone == MathToolZone.PENCIL || mathGesture.zone == MathToolZone.ROTATE)) {
+                                val fixedCenter = mathGesture.pivot ?: tool.center
                                 val worldCenter = CanvasTransform.screenToWorld(
-                                    tool.center,
+                                    fixedCenter,
                                     canvasScale,
                                     Offset(canvasOffsetX, canvasOffsetY)
                                 )
                                 val worldRadius = tool.span / canvasScale.coerceAtLeast(0.001f)
-                                if (mathGesture.movedPx <= MATH_TAP_SLOP || isFullCircleSweep(mathGesture.sweepDeg)) {
+                                if (mathGesture.movedPx <= maxOf(MATH_TAP_SLOP * 2.5f, 40f) || isFullCircleSweep(mathGesture.sweepDeg)) {
                                     viewModel.cancelCurrentStroke()
                                     viewModel.commitStroke(
                                         circleStroke(worldCenter, worldRadius, state.selectedColor, state.strokeWidth)
@@ -3361,6 +4118,20 @@ fun CanvasScreen(
                                 } else if (mathGesture.arcMode) {
                                     viewModel.finishStroke()
                                 }
+                                val latest = viewModel.state.value
+                                boardStage?.syncPage(
+                                    strokes = latest.strokes,
+                                    background = latest.canvasBackground,
+                                    showGrid = latest.showGrid,
+                                    dark = latest.isDarkCanvas,
+                                    scale = latest.scale,
+                                    offsetX = latest.offsetX,
+                                    offsetY = latest.offsetY,
+                                    selected = latest.selectedStrokeIds,
+                                    customBackgroundUri = latest.pageCustomBackgroundUris.getOrElse(latest.pageIndex) { "" },
+                                    pageIndex = latest.pageIndex
+                                )
+                                boardStage?.invalidate()
                             }
                             }
                         mathReadout = null
@@ -3387,6 +4158,50 @@ fun CanvasScreen(
                             if (activeTool == WhiteboardTool.LASER) {
                                 viewModel.finishLaser()
                             }
+                            if (activeTool == WhiteboardTool.SNIP) {
+                                snipStartPoint = null
+                                val snipViewport = CanvasTransform.calculateViewportWorldBounds(
+                                    viewportSize = canvasSize,
+                                    scale = canvasScale,
+                                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                                )
+                                when (snipMode) {
+                                    SnipMode.RECTANGLE, SnipMode.SQUARE -> {
+                                        val r = snipSelectionRect
+                                        if (r != null && r.width >= 8f && r.height >= 8f) {
+                                            val inserted = viewModel.executeUniversalSnip(r, null, snipMode, snipViewport)
+                                            if (inserted != null) {
+                                                lassoSelectionPath = null
+                                                selectionToolbarDismissed = false
+                                                Toast.makeText(context, context.getString(R.string.snip_captured_toast), Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        snipSelectionRect = null
+                                        snipStartPoint = null
+                                    }
+                                    SnipMode.FREEFORM -> {
+                                        if (snipFreeformPoints.size >= 5) {
+                                            val minX = snipFreeformPoints.minOf { it.x }
+                                            val maxX = snipFreeformPoints.maxOf { it.x }
+                                            val minY = snipFreeformPoints.minOf { it.y }
+                                            val maxY = snipFreeformPoints.maxOf { it.y }
+                                            if (maxX - minX >= 16f && maxY - minY >= 16f) {
+                                                val r = Rect(minX, minY, maxX, maxY)
+                                                val pointsList = snipFreeformPoints.toList()
+                                                val inserted = viewModel.executeUniversalSnip(r, pointsList, snipMode, snipViewport)
+                                                if (inserted != null) {
+                                                    lassoSelectionPath = null
+                                                    selectionToolbarDismissed = false
+                                                    Toast.makeText(context, context.getString(R.string.snip_captured_toast), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                        snipFreeformPoints.clear()
+                                        snipStartPoint = null
+                                    }
+                                    SnipMode.FULL_CANVAS -> Unit
+                                }
+                            }
                             if (activeTool == WhiteboardTool.LASSO) {
                                 if (isDraggingSelection) {
                                     viewModel.endSelectionMove()
@@ -3400,6 +4215,7 @@ fun CanvasScreen(
                                 }
                                 lassoPoints = emptyList()
                                 isDraggingSelection = false
+                                isDraggingDocument = false
                                 resizeStrokeId = null
                                 resizeHandle = null
                                 resizeInitialBounds = null
@@ -3414,9 +4230,9 @@ fun CanvasScreen(
                                     }
                                 }
                                 activeTracks.clear()
-                                boardStage?.clearLiveStrokes()
                                 liveInk.stroke = null
                                 if (finishedMultiStrokes.isNotEmpty()) {
+                                    boardStage?.setLiveStrokes(finishedMultiStrokes)
                                     viewModel.commitStrokes(finishedMultiStrokes)
                                     if (finishedMultiStrokes.size == 1) {
                                         val finished = finishedMultiStrokes.first()
@@ -3472,6 +4288,12 @@ fun CanvasScreen(
                         if (wasMultiTouch && lassoPoints.isNotEmpty()) {
                             lassoPoints = emptyList()
                         }
+                        if (wasMultiTouch && activeTool == WhiteboardTool.LASER) {
+                            viewModel.clearLaser()
+                        }
+                        if (wasMultiTouch && activeTool == WhiteboardTool.SNIP) {
+                            snipStartPoint = null
+                        }
 
                         if (wasMultiTouch) {
                             viewModel.setMathTools(mathTools)
@@ -3479,11 +4301,30 @@ fun CanvasScreen(
                     }
                 }
         ) {
+            LaunchedEffect(state.strokes, state.pageIndex, state.canvasBackground, state.scale, state.offsetX, state.offsetY) {
+                boardStage?.syncPage(
+                    strokes = if (eraserSession.active) eraserSession.strokes else state.strokes,
+                    background = state.canvasBackground,
+                    showGrid = state.showGrid,
+                    dark = state.isDarkCanvas,
+                    scale = state.scale,
+                    offsetX = state.offsetX,
+                    offsetY = state.offsetY,
+                    selected = state.selectedStrokeIds,
+                    customBackgroundUri = state.pageCustomBackgroundUris.getOrElse(state.pageIndex) { "" },
+                    pageIndex = state.pageIndex,
+                    hasLassoSelection = lassoSelectionPath != null,
+                    customBackgroundColor = state.customBackgroundColor
+                )
+            }
             AndroidView(
                 factory = { context ->
                     BoardStageView(context).also {
                         it.onMoveMedia = { id, dx, dy ->
                             viewModel.moveStroke(id, Offset(dx, dy))
+                        }
+                        it.onCloseMedia = { id ->
+                            viewModel.deleteStroke(id)
                         }
                         boardStage = it
                     }
@@ -3492,7 +4333,10 @@ fun CanvasScreen(
                     stage.onMoveMedia = { id, dx, dy ->
                         viewModel.moveStroke(id, Offset(dx, dy))
                     }
-                    val page = viewModel.state.value
+                    stage.onCloseMedia = { id ->
+                        viewModel.deleteStroke(id)
+                    }
+                    val page = state
                     stage.syncPage(
                         strokes = if (eraserSession.active) eraserSession.strokes else page.strokes,
                         background = page.canvasBackground,
@@ -3504,7 +4348,9 @@ fun CanvasScreen(
                         selected = page.selectedStrokeIds,
                         customBackgroundUri = page.pageCustomBackgroundUris.getOrElse(page.pageIndex) { "" },
                         pageIndex = page.pageIndex,
-                        hasLassoSelection = lassoSelectionPath != null
+                        hasLassoSelection = lassoSelectionPath != null,
+                        customBackgroundColor = page.customBackgroundColor,
+                        editingTextId = page.editingTextId
                     )
                     stage.currentStroke = page.currentStroke
                     val document = page.document
@@ -3545,66 +4391,10 @@ fun CanvasScreen(
                         style = DrawStroke(width = 2f)
                     )
                 }
-                if (state.currentTool == WhiteboardTool.SHADE) {
-                    val edge = (shadeEdge * size.height).coerceIn(0f, size.height)
-                    val shade = Color(0xF21B1F2A)
-                    if (shadeFromTop) {
-                        drawRect(shade, size = Size(size.width, edge))
-                    } else {
-                        drawRect(shade, topLeft = Offset(0f, edge), size = Size(size.width, size.height - edge))
-                    }
-                    drawLine(
-                        color = Color(0xFF8B5CF6),
-                        start = Offset(0f, edge),
-                        end = Offset(size.width, edge),
-                        strokeWidth = 6f
-                    )
-                }
                 withTransform({
                     translate(canvasOffsetX, canvasOffsetY)
                     scale(canvasScale, canvasScale, pivot = Offset.Zero)
                 }) {
-                    if (state.laserPoints.isNotEmpty()) {
-                        val scale = canvasScale.coerceAtLeast(0.5f)
-                        if (state.laserPoints.size >= 2) {
-                            val laserPath = state.laserPoints.toSmoothedPath()
-                            // Outer laser glow
-                            drawPath(
-                                path = laserPath,
-                                color = Color(0x55FF2A2A),
-                                style = DrawStroke(
-                                    width = 14f / scale,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                            // Intense laser core beam
-                            drawPath(
-                                path = laserPath,
-                                color = Color(0xFFFF2A2A),
-                                style = DrawStroke(
-                                    width = 6f / scale,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                            // Bright white center line
-                            drawPath(
-                                path = laserPath,
-                                color = Color(0xFFFFF0F0),
-                                style = DrawStroke(
-                                    width = 2.5f / scale,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                        }
-                        val center = state.laserPoints.last()
-                        val radius = 9f / scale
-                        drawCircle(Color(0x55FF2A2A), radius * 2.4f, center)
-                        drawCircle(Color(0xFFFF2A2A), radius, center)
-                        drawCircle(Color.White, radius * 0.45f, center)
-                    }
                     val activeLasso = if (lassoPoints.size >= 2) lassoPoints else if (state.selectedStrokeIds.isNotEmpty()) lassoSelectionPath else null
                     if (activeLasso != null && activeLasso.size >= 2) {
                         val lassoPath = activeLasso.toSmoothedPath()
@@ -3690,6 +4480,13 @@ fun CanvasScreen(
                 }
             }
 
+            LaserOverlay(
+                viewModel = viewModel,
+                canvasScale = canvasScale,
+                canvasOffsetX = canvasOffsetX,
+                canvasOffsetY = canvasOffsetY
+            )
+
             val currentDoc = state.document
             if (currentDoc != null && state.splitCount <= 1) {
                 val docWidth = if (currentDoc.pageWidth > 0f) currentDoc.pageWidth else 1600f
@@ -3717,12 +4514,17 @@ fun CanvasScreen(
                 }
 
                 // 2. Draggable Top Header Pill
+                val headerY = if (pdfScreenY < 72f) {
+                    (pdfScreenY + 12f).roundToInt()
+                } else {
+                    (pdfScreenY - 44f).roundToInt()
+                }
                 Box(
                     modifier = Modifier
                         .offset {
                             IntOffset(
                                 (pdfScreenX + 12f).roundToInt().coerceAtLeast(10),
-                                (pdfScreenY - 42f).roundToInt().coerceAtLeast(10)
+                                headerY.coerceAtLeast(10)
                             )
                         }
                         .wrapContentSize()
@@ -3734,9 +4536,16 @@ fun CanvasScreen(
                                 change.consume()
                                 val worldDx = dragAmount.x / canvasScale.coerceAtLeast(0.001f)
                                 val worldDy = dragAmount.y / canvasScale.coerceAtLeast(0.001f)
+                                val newX = state.documentFrameX + worldDx
+                                val newY = state.documentFrameY + worldDy
                                 viewModel.setDocumentFrame(
-                                    state.documentFrameX + worldDx,
-                                    state.documentFrameY + worldDy,
+                                    newX,
+                                    newY,
+                                    state.documentFrameScale
+                                )
+                                boardStage?.setDocumentFrame(
+                                    newX,
+                                    newY,
                                     state.documentFrameScale
                                 )
                             }
@@ -3800,6 +4609,11 @@ fun CanvasScreen(
                                     state.documentFrameY,
                                     newScale
                                 )
+                                boardStage?.setDocumentFrame(
+                                    state.documentFrameX,
+                                    state.documentFrameY,
+                                    newScale
+                                )
                             }
                         },
                     contentAlignment = Alignment.Center
@@ -3816,14 +4630,93 @@ fun CanvasScreen(
 
         }
 
+        // Interactive Screen Curtain Overlay
+        CurtainOverlay(
+            state = curtainState,
+            onStateChange = { curtainState = it },
+            onClose = {
+                curtainState = curtainState.copy(isVisible = false)
+                if (state.currentTool == WhiteboardTool.SHADE) {
+                    viewModel.setTool(WhiteboardTool.PEN)
+                }
+            }
+        )
+
+        // Universal Snip Tool Overlay
+        SnipOverlay(
+            isActive = state.currentTool == WhiteboardTool.SNIP,
+            isDarkTheme = state.isDarkTheme,
+            snipMode = snipMode,
+            selectionRect = snipSelectionRect,
+            freeformPoints = snipFreeformPoints,
+            canvasScale = canvasScale,
+            canvasOffsetX = canvasOffsetX,
+            canvasOffsetY = canvasOffsetY,
+            onClose = {
+                viewModel.setTool(WhiteboardTool.PEN)
+                snipSelectionRect = null
+                snipFreeformPoints.clear()
+                snipStartPoint = null
+            },
+            onSetMode = { mode ->
+                viewModel.setSnipMode(mode)
+                snipSelectionRect = null
+                snipFreeformPoints.clear()
+                snipStartPoint = null
+                if (mode == SnipMode.FULL_CANVAS) {
+                    val viewport = CanvasTransform.calculateViewportWorldBounds(
+                        viewportSize = canvasSize,
+                        scale = canvasScale,
+                        offset = Offset(canvasOffsetX, canvasOffsetY)
+                    )
+                    val inserted = viewModel.executeUniversalSnip(viewport, null, SnipMode.FULL_CANVAS, viewport)
+                    if (inserted != null) {
+                        lassoSelectionPath = null
+                        selectionToolbarDismissed = false
+                        Toast.makeText(context, context.getString(R.string.snip_captured_toast), Toast.LENGTH_SHORT).show()
+                    }
+                    snipStartPoint = null
+                    snipSelectionRect = null
+                    snipFreeformPoints.clear()
+                }
+            }
+        )
+
+        if (show3DLibrary) {
+            ThreeDLibraryDialog(
+                onDismiss = { show3DLibrary = false },
+                onAddToBoard = { model ->
+                    val localPath = model.localGlbPath
+                    if (model.hasLocalFile && !localPath.isNullOrBlank()) {
+                        placed3DWidget = PlacedThreeDWidget(
+                            instanceId = java.util.UUID.randomUUID().toString(),
+                            modelId = model.id,
+                            title = model.title,
+                            localGlbPath = localPath,
+                            parts = model.parts,
+                            supportedAnimations = model.supportedAnimations,
+                            defaultAnimation = model.defaultAnimation,
+                            supportsAnimation = model.supportsAnimation
+                        )
+                        show3DLibrary = false
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Download the model before adding it to the board",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
+        }
 
         AvitriSphareWhiteboardChrome(
             state = state,
             viewModel = viewModel,
-            onExit = onNavigateBack,
+            onExit = { showExitConfirmDialog = true },
             onOpenMenu = { showSidebar = true },
-            onInsertImage = { imagePickerLauncher.launch("image/*") },
-            onPickCustomBackground = { customBgPickerLauncher.launch("image/*") },
+            onInsertImage = { imagePickerLauncher.launch(arrayOf("image/*")) },
+            onPickCustomBackground = { customBgPickerLauncher.launch(arrayOf("image/*")) },
             onExport = {
                 exportResult = null
                 viewModel.clearSelection()
@@ -3840,6 +4733,8 @@ fun CanvasScreen(
             onRename = { showEditTitleDialog = true },
             onSearchImages = { showImageSearch = true },
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
+            onOpen3DLibrary = { show3DLibrary = true },
+            onOpenVirtualLabs = { showVirtualLabsLibrary = true },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -3890,6 +4785,13 @@ fun CanvasScreen(
                 viewModel.updateTransform(canvasScale, canvasOffsetX, canvasOffsetY)
             },
             onFit = { viewModel.fitToContent(canvasSize.width, canvasSize.height) },
+            worldViewportCenter = {
+                CanvasTransform.screenToWorld(
+                    screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                    scale = canvasScale,
+                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                )
+            },
             placedMathTools = mathTools,
             pxPerCm = pxPerCm,
             onMathDrag = { kind, root ->
@@ -3898,7 +4800,7 @@ fun CanvasScreen(
             onMathAdjust = { kind, adjust -> adjustMathTool(kind, adjust) },
             onMathDragEnd = { kind, root, moved ->
                 mathGhost = null
-                val overToolbar = moved && droppedOnToolbar(root, chromeBounds.dock)
+                val overToolbar = moved && (droppedOnToolbar(root, chromeBounds.dock) || droppedOnToolbar(root, chromeBounds.sideDock))
                 if (overToolbar) {
                     val existing = mathTools.find { it.kind == kind }
                     if (existing != null) {
@@ -3918,6 +4820,15 @@ fun CanvasScreen(
                     kotlin.math.abs(prev.right - next.right) < 1f &&
                     kotlin.math.abs(prev.bottom - next.bottom) < 1f
                 if (!unchanged) chromeBounds.dock = next
+            },
+            onSideDockBounds = { next ->
+                val prev = chromeBounds.sideDock
+                val unchanged = prev != null &&
+                    kotlin.math.abs(prev.left - next.left) < 1f &&
+                    kotlin.math.abs(prev.top - next.top) < 1f &&
+                    kotlin.math.abs(prev.right - next.right) < 1f &&
+                    kotlin.math.abs(prev.bottom - next.bottom) < 1f
+                if (!unchanged) chromeBounds.sideDock = next
             },
             onFrostedBounds = { rects ->
                 if (!frostUnchanged(chromeBounds.frost, rects)) {
@@ -3950,11 +4861,9 @@ fun CanvasScreen(
             onCopySelection = { viewModel.copySelectedStrokes() },
             onPasteClipboard = { viewModel.pasteStrokeClipboard() },
             onToggleLocale = {
-                val nextLang = when (currentLanguage) {
-                    AppLanguage.ENGLISH -> AppLanguage.HINDI
-                    AppLanguage.HINDI -> AppLanguage.MARATHI
-                    AppLanguage.MARATHI -> AppLanguage.ENGLISH
-                }
+                val allLangs = AppLanguage.entries
+                val nextIdx = (allLangs.indexOf(currentLanguage) + 1).let { if (it >= allLangs.size) 0 else it }
+                val nextLang = allLangs[nextIdx]
                 onLanguageChange(nextLang)
                 panelSession?.setUiLocaleTag(nextLang.code)
                 viewModel.setUiLocaleTag(nextLang.code)
@@ -3974,6 +4883,11 @@ fun CanvasScreen(
                 stopwatchState = stopwatchState.copy(isVisible = next)
                 if (next) bringToolToFront(UtilityToolKind.STOPWATCH)
             },
+            onOpenFlashCards = { showFlashCards = !showFlashCards },
+            onOpenSpinWheel = { showSpinWheel = !showSpinWheel },
+            onOpenCrossword = { showCrossword = !showCrossword },
+            onOpenWordSearch = { showWordSearch = !showWordSearch },
+            onOpenQuizLeaderboard = { showQuizLeaderboard = !showQuizLeaderboard },
             isCalculatorVisible = calculatorState.isVisible,
             onToggleCalculator = {
                 val next = !calculatorState.isVisible
@@ -3994,6 +4908,37 @@ fun CanvasScreen(
                     if (next) bringToolToFront(UtilityToolKind.PERIODIC_TABLE)
                 }
             },
+            isCurtainVisible = curtainState.isVisible,
+            onToggleCurtain = {
+                val next = !curtainState.isVisible
+                curtainState = curtainState.copy(isVisible = next)
+                if (!next && state.currentTool == WhiteboardTool.SHADE) {
+                    viewModel.setTool(WhiteboardTool.PEN)
+                }
+            },
+            isTranslatorVisible = translatorState.isVisible,
+            onToggleTranslator = {
+                val next = !translatorState.isVisible
+                translatorState = translatorState.copy(isVisible = next)
+                if (next) bringToolToFront(UtilityToolKind.TRANSLATOR)
+            },
+            onOpenQuickTranslate = { strokeId, originalText ->
+                quickTranslateState = QuickTranslatePopoverState(
+                    targetStrokeId = strokeId,
+                    originalText = originalText,
+                    translatedText = "",
+                    selectedLanguage = IndianLanguage.HINDI,
+                    isTranslating = true,
+                    isVisible = true
+                )
+                coroutineScope.launch {
+                    val res = translatorEngine.translate(originalText, IndianLanguage.HINDI)
+                    quickTranslateState = quickTranslateState.copy(
+                        translatedText = res.getOrDefault(""),
+                        isTranslating = false
+                    )
+                }
+            },
             onOpenStickerEmoji = {
                 viewModel.clearSelection()
                 selectionToolbarDismissed = true
@@ -4009,6 +4954,185 @@ fun CanvasScreen(
                 editingNodeText = currentText
             }
         )
+
+        FlashCardsFloatingPanel(
+            visible = showFlashCards,
+            isDark = state.isDarkTheme,
+            onDismiss = { showFlashCards = false },
+        )
+        SpinWheelFloatingPanel(
+            visible = showSpinWheel,
+            isDark = state.isDarkTheme,
+            onDismiss = { showSpinWheel = false },
+        )
+        CrosswordFloatingPanel(
+            visible = showCrossword,
+            isDark = state.isDarkTheme,
+            onDismiss = { showCrossword = false },
+        )
+        WordSearchFloatingPanel(
+            visible = showWordSearch,
+            isDark = state.isDarkTheme,
+            onDismiss = { showWordSearch = false },
+        )
+        QuizLeaderboardFloatingPanel(
+            visible = showQuizLeaderboard,
+            isDark = state.isDarkTheme,
+            onDismiss = { showQuizLeaderboard = false },
+        )
+
+        // Drawn after the chrome so it covers the toolbar too; same window as the rest of the
+        // canvas (not a Dialog) because SceneView's SurfaceView can hang in a separate window.
+        if (state.splitCount <= 1) {
+            placed3DWidget?.let { widget ->
+                ThreeDModelWidget(
+                    widget = widget,
+                    onClose = { placed3DWidget = null },
+                    onSnapshot = { bitmap ->
+                        coroutineScope.launch {
+                            val savedPath = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val mediaDir = File(context.filesDir, "media")
+                                        .apply { mkdirs() }
+                                    val file = File(
+                                        mediaDir,
+                                        "3d-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}.png"
+                                    )
+                                    file.outputStream().use { output ->
+                                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                    }
+                                    bitmap.recycle()
+                                    file.absolutePath
+                                }.getOrNull()
+                            }
+                            if (savedPath != null) {
+                                val center = CanvasTransform.screenToWorld(
+                                    screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                                    scale = canvasScale,
+                                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                                )
+                                viewModel.addImage(savedPath, center)
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "3D view added to the canvas",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not capture the 3D view",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        if (showVirtualLabsLibrary) {
+            VirtualLabLibraryDialog(
+                onDismiss = { showVirtualLabsLibrary = false },
+                onOpenLab = { labId, teacherMode ->
+                    showVirtualLabsLibrary = false
+                    activeVirtualLabId = labId
+                    activeVirtualLabTeacherMode = teacherMode
+                }
+            )
+        }
+
+        activeVirtualLabId?.let { labId ->
+            VirtualLabHostScreen(
+                labId = labId,
+                initialTeacherMode = activeVirtualLabTeacherMode,
+                source = "whiteboard",
+                onBack = { activeVirtualLabId = null },
+                onInsertObservationSummaryToBoard = { summaryText ->
+                    val center = CanvasTransform.screenToWorld(
+                        screenPoint = Offset(canvasSize.width / 2f, canvasSize.height / 2f),
+                        scale = canvasScale,
+                        offset = Offset(canvasOffsetX, canvasOffsetY)
+                    )
+                    val textColor = if (state.isDarkCanvas) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+                    viewModel.addTextOrSticky(
+                        text = summaryText,
+                        worldPoint = center,
+                        isSticky = false,
+                        color = textColor
+                    )
+                    activeVirtualLabId = null
+                    Toast.makeText(context, "Observation table added to whiteboard", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+
+        // Context paste popup at touched location on long press of empty canvas
+        if (showCanvasPasteMenu && state.hasStrokeClipboard) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            showCanvasPasteMenu = false
+                        }
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            val x = (canvasPasteMenuScreenPos.x - 48.dp.toPx()).roundToInt().coerceIn(16, (canvasSize.width - 120.dp.toPx()).roundToInt().coerceAtLeast(16))
+                            val y = (canvasPasteMenuScreenPos.y - 48.dp.toPx()).roundToInt().coerceIn(16, (canvasSize.height - 70.dp.toPx()).roundToInt().coerceAtLeast(16))
+                            IntOffset(x, y)
+                        }
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF0F172A),
+                        border = BorderStroke(1.5.dp, BrandOrange),
+                        shadowElevation = 12.dp,
+                        modifier = Modifier.clickable {
+                            viewModel.pasteStrokeClipboard(targetCenter = canvasPasteMenuWorldPos)
+                            showCanvasPasteMenu = false
+                            val latest = viewModel.state.value
+                            boardStage?.syncPage(
+                                strokes = latest.strokes,
+                                background = latest.canvasBackground,
+                                showGrid = latest.showGrid,
+                                dark = latest.isDarkCanvas,
+                                scale = latest.scale,
+                                offsetX = latest.offsetX,
+                                offsetY = latest.offsetY,
+                                selected = latest.selectedStrokeIds,
+                                customBackgroundUri = latest.pageCustomBackgroundUris.getOrElse(latest.pageIndex) { "" },
+                                pageIndex = latest.pageIndex
+                            )
+                            boardStage?.invalidate()
+                            Toast.makeText(context, "Pasted at position", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentPaste,
+                                contentDescription = "Paste",
+                                tint = BrandOrange,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Paste",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // Mind Map Node & Connector Floating Controls (Layout, Connect, Adders)
         if (lineConnectionSourceNodeId == null && state.selectedStrokeIds.size == 1) {
@@ -4266,7 +5390,7 @@ fun CanvasScreen(
                         },
                         onInsertImage = {
                             viewModel.targetMindmapBoxId = selectedNode.id
-                            imagePickerLauncher.launch("image/*")
+                            imagePickerLauncher.launch(arrayOf("image/*"))
                         },
                         onOpenStickers = {
                             viewModel.targetMindmapBoxId = selectedNode.id
@@ -4281,7 +5405,7 @@ fun CanvasScreen(
         }
 
 
-        // Floating Utility Panels (Timer, Stopwatch, Calculator, Periodic Table)
+        // Floating Utility Panels (Timer, Stopwatch, Calculator, Periodic Table, AI Translator)
         CanvasUtilityPanelsHost(
             toolZOrder = toolZOrder,
             timerState = timerState,
@@ -4292,229 +5416,408 @@ fun CanvasScreen(
             onCalculatorStateChange = { calculatorState = it },
             periodicTableState = periodicTableState,
             onPeriodicTableStateChange = { periodicTableState = it },
+            translatorState = translatorState,
+            onTranslatorStateChange = { translatorState = it },
+            onTranslate = { textToTranslate, targetLang ->
+                translatorState = translatorState.copy(isTranslating = true, errorMessage = null)
+                coroutineScope.launch {
+                    val res = translatorEngine.translate(textToTranslate, targetLang)
+                    translatorState = translatorState.copy(
+                        translatedText = res.getOrDefault(""),
+                        isTranslating = false,
+                        errorMessage = if (res.isFailure) res.exceptionOrNull()?.message else null
+                    )
+                }
+            },
+            onAddTranslationToCanvas = { translatedText ->
+                val centerWorld = CanvasTransform.screenToWorld(
+                    screenPoint = canvasCenter(),
+                    scale = canvasScale,
+                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                )
+                viewModel.addTextOrSticky(
+                    text = translatedText,
+                    worldPoint = centerWorld,
+                    isSticky = false
+                )
+                val latest = viewModel.state.value
+                boardStage?.syncPage(
+                    strokes = latest.strokes,
+                    background = latest.canvasBackground,
+                    showGrid = latest.showGrid,
+                    dark = latest.isDarkCanvas,
+                    scale = latest.scale,
+                    offsetX = latest.offsetX,
+                    offsetY = latest.offsetY,
+                    selected = latest.selectedStrokeIds
+                )
+            },
             onBringToFront = { bringToolToFront(it) }
         )
 
         val openDocument = state.document
         if (openDocument != null) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xF21C2130),
-                shadowElevation = 8.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            if (isDocumentBarCollapsed) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 140.dp, top = 8.dp)
+                        .clickable { isDocumentBarCollapsed = false },
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xF21C2130),
+                    shadowElevation = 8.dp
                 ) {
-                    TextButton(onClick = {
-                        viewModel.selectPage(pageStep(state.pageIndex, state.pageCount, -1))
-                    }) { Text("Prev", color = Color.White) }
-                    Text(
-                        "${openDocument.name}  ${state.pageIndex + 1}/${state.pageCount}",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        maxLines = 1
-                    )
-                    TextButton(onClick = {
-                        viewModel.selectPage(pageStep(state.pageIndex, state.pageCount, 1))
-                    }) { Text("Next", color = Color.White) }
-
-                    if (openDocument.kind == DocumentKind.PDF) {
-                        if (state.isPdfOcrActive) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Description,
+                            contentDescription = "Document",
+                            tint = Color(0xFF60A5FA),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        val docTitle = openDocument.name.let {
+                            if (it.length > DocumentViewerConfig.TITLE_MAX_LENGTH) {
+                                it.take(DocumentViewerConfig.TITLE_MAX_LENGTH) + "…"
+                            } else it
+                        }
+                        Text(
+                            "$docTitle  (${state.pageIndex + 1}/${state.pageCount})",
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF2563EB).copy(alpha = 0.35f),
+                            modifier = Modifier.padding(start = 4.dp)
+                        ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    color = Color(0xFF60A5FA),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    "OCR: ${state.pdfOcrCurrentPage}/${state.pdfOcrTotalPages}",
+                                    stringResource(R.string.pdf_show_controls),
                                     color = Color(0xFF93C5FD),
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                TextButton(onClick = { viewModel.cancelPdfOcr() }) {
-                                    Text(stringResource(R.string.pdf_stop), color = Color(0xFFFF6B6B))
-                                }
-                            }
-                        } else {
-                            val currentOcrDoc = state.pdfOcrDocument
-                            val hasOcrForCurrentPage = currentOcrDoc?.pages?.any { it.pageIndex == state.pageIndex } == true
-                            if (currentOcrDoc != null) {
-                                TextButton(
-                                    onClick = { viewModel.togglePdfSearchPanel() },
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = if (state.showPdfSearchPanel) Color(0xFF34D399) else Color(0xFF60A5FA)
-                                    )
-                                ) {
-                                    Text(
-                                        if (state.showPdfSearchPanel) "Hide Text" else "Search & Text",
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                            if (!hasOcrForCurrentPage) {
-                                TextButton(
-                                    onClick = { viewModel.makePdfEditableCurrentPage() },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF60A5FA))
-                                ) {
-                                    Text(stringResource(R.string.pdf_ocr_page), fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            if (currentOcrDoc == null || currentOcrDoc.pages.size < state.pageCount) {
-                                TextButton(
-                                    onClick = { viewModel.makePdfEditable() },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF93C5FD))
-                                ) {
-                                    Text(
-                                        if (currentOcrDoc == null) "OCR all pages" else "OCR all",
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.pdf_show_controls),
+                                    tint = Color(0xFF93C5FD),
+                                    modifier = Modifier.size(14.dp)
+                                )
                             }
                         }
-                    }
-
-                    // 4-Directional Move Controls
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF283248))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            "Move:",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                        IconButton(
-                            onClick = {
-                                viewModel.setDocumentFrame(
-                                    state.documentFrameX - 60f,
-                                    state.documentFrameY,
-                                    state.documentFrameScale
-                                )
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Text("ÔåÉ", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        IconButton(
-                            onClick = {
-                                viewModel.setDocumentFrame(
-                                    state.documentFrameX + 60f,
-                                    state.documentFrameY,
-                                    state.documentFrameScale
-                                )
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Text("ÔåÆ", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        IconButton(
-                            onClick = {
-                                viewModel.setDocumentFrame(
-                                    state.documentFrameX,
-                                    state.documentFrameY - 60f,
-                                    state.documentFrameScale
-                                )
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Text("Ôåæ", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        IconButton(
-                            onClick = {
-                                viewModel.setDocumentFrame(
-                                    state.documentFrameX,
-                                    state.documentFrameY + 60f,
-                                    state.documentFrameScale
-                                )
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Text("Ôåô", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Spacer(Modifier.width(4.dp))
-
-                    // PDF Zoom Controls
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF283248))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                viewModel.setDocumentFrame(
-                                    state.documentFrameX,
-                                    state.documentFrameY,
-                                    (state.documentFrameScale * 0.9f).coerceIn(0.2f, 3.0f)
-                                )
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Shrink PDF", tint = Color.White, modifier = Modifier.size(14.dp))
-                        }
-                        Text(
-                            "${(state.documentFrameScale * 100).roundToInt()}%",
-                            color = Color(0xFF60A5FA),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                        IconButton(
-                            onClick = {
-                                viewModel.setDocumentFrame(
-                                    state.documentFrameX,
-                                    state.documentFrameY,
-                                    (state.documentFrameScale * 1.1f).coerceIn(0.2f, 3.0f)
-                                )
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Enlarge PDF", tint = Color.White, modifier = Modifier.size(14.dp))
-                        }
-                    }
-
-                    Spacer(Modifier.width(4.dp))
-
-                    TextButton(onClick = {
-                        if (canvasSize.width > 0 && canvasSize.height > 0) {
-                            viewModel.fitToContent(canvasSize.width, canvasSize.height)
-                        } else {
-                            viewModel.resetDocumentFrame()
-                        }
-                    }) {
-                        Text(stringResource(R.string.pdf_fit), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                    }
-                    TextButton(onClick = {
-                        viewModel.exportAnnotatedPdf { uri ->
-                            exportedUri = uri
-                            showExportDialog = true
-                        }
-                    }) { Text(stringResource(R.string.pdf_export), color = Color.White) }
-                    TextButton(onClick = { viewModel.closeDocument() }) {
-                        Text("Close", color = Color.White)
                     }
                 }
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xF21C2130),
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = {
+                            viewModel.selectPage(pageStep(state.pageIndex, state.pageCount, -1))
+                        }) { Text(stringResource(R.string.pdf_prev), color = Color.White) }
+                        val docTitle = if (openDocument.name.length > DocumentViewerConfig.TITLE_MAX_LENGTH) {
+                            openDocument.name.take(DocumentViewerConfig.TITLE_MAX_LENGTH) + "…"
+                        } else openDocument.name
+                        Text(
+                            "$docTitle  ${state.pageIndex + 1}/${state.pageCount}",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        TextButton(onClick = {
+                            viewModel.selectPage(pageStep(state.pageIndex, state.pageCount, 1))
+                        }) { Text(stringResource(R.string.pdf_next), color = Color.White) }
+
+                        if (openDocument.kind == DocumentKind.PDF) {
+                            if (state.isPdfOcrActive) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        color = Color(0xFF60A5FA),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "OCR: ${state.pdfOcrCurrentPage}/${state.pdfOcrTotalPages}",
+                                        color = Color(0xFF93C5FD),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    TextButton(onClick = { viewModel.cancelPdfOcr() }) {
+                                        Text(stringResource(R.string.pdf_stop), color = Color(0xFFFF6B6B))
+                                    }
+                                }
+                            } else {
+                                val currentOcrDoc = state.pdfOcrDocument
+                                val hasOcrForCurrentPage = currentOcrDoc?.pages?.any { it.pageIndex == state.pageIndex } == true
+                                if (currentOcrDoc != null) {
+                                    TextButton(
+                                        onClick = { viewModel.togglePdfSearchPanel() },
+                                        colors = ButtonDefaults.textButtonColors(
+                                            contentColor = if (state.showPdfSearchPanel) Color(0xFF34D399) else Color(0xFF60A5FA)
+                                        )
+                                    ) {
+                                        Text(
+                                            if (state.showPdfSearchPanel) "Hide Text" else "Search & Text",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                if (!hasOcrForCurrentPage) {
+                                    TextButton(
+                                        onClick = { viewModel.makePdfEditableCurrentPage() },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF60A5FA))
+                                    ) {
+                                        Text(stringResource(R.string.pdf_ocr_page), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                if (currentOcrDoc == null || currentOcrDoc.pages.size < state.pageCount) {
+                                    TextButton(
+                                        onClick = { viewModel.makePdfEditable() },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF93C5FD))
+                                    ) {
+                                        Text(
+                                            if (currentOcrDoc == null) "OCR all pages" else "OCR all",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4-Directional Move Controls
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF283248))
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.pdf_move),
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    viewModel.setDocumentFrame(
+                                        state.documentFrameX - DocumentViewerConfig.FRAME_NUDGE_STEP_PX,
+                                        state.documentFrameY,
+                                        state.documentFrameScale
+                                    )
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = stringResource(R.string.pdf_move_left),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    viewModel.setDocumentFrame(
+                                        state.documentFrameX + DocumentViewerConfig.FRAME_NUDGE_STEP_PX,
+                                        state.documentFrameY,
+                                        state.documentFrameScale
+                                    )
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowForward,
+                                    contentDescription = stringResource(R.string.pdf_move_right),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    viewModel.setDocumentFrame(
+                                        state.documentFrameX,
+                                        state.documentFrameY - DocumentViewerConfig.FRAME_NUDGE_STEP_PX,
+                                        state.documentFrameScale
+                                    )
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowUpward,
+                                    contentDescription = stringResource(R.string.pdf_move_up),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    viewModel.setDocumentFrame(
+                                        state.documentFrameX,
+                                        state.documentFrameY + DocumentViewerConfig.FRAME_NUDGE_STEP_PX,
+                                        state.documentFrameScale
+                                    )
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDownward,
+                                    contentDescription = stringResource(R.string.pdf_move_down),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.width(4.dp))
+
+                        // PDF Zoom Controls
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF283248))
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.setDocumentFrame(
+                                        state.documentFrameX,
+                                        state.documentFrameY,
+                                        (state.documentFrameScale * DocumentViewerConfig.ZOOM_OUT_FACTOR)
+                                            .coerceIn(DocumentViewerConfig.MIN_SCALE, DocumentViewerConfig.MAX_SCALE)
+                                    )
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.pdf_shrink), tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                            Text(
+                                "${(state.documentFrameScale * 100).roundToInt()}%",
+                                color = Color(0xFF60A5FA),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    viewModel.setDocumentFrame(
+                                        state.documentFrameX,
+                                        state.documentFrameY,
+                                        (state.documentFrameScale * DocumentViewerConfig.ZOOM_IN_FACTOR)
+                                            .coerceIn(DocumentViewerConfig.MIN_SCALE, DocumentViewerConfig.MAX_SCALE)
+                                    )
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.pdf_enlarge), tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+
+                        Spacer(Modifier.width(4.dp))
+
+                        TextButton(onClick = {
+                            if (canvasSize.width > 0 && canvasSize.height > 0) {
+                                viewModel.fitToContent(canvasSize.width, canvasSize.height)
+                            } else {
+                                viewModel.resetDocumentFrame()
+                            }
+                        }) {
+                            Text(stringResource(R.string.pdf_fit), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        }
+                        TextButton(onClick = {
+                            viewModel.exportAnnotatedPdf { uri ->
+                                exportedUri = uri
+                                showExportDialog = true
+                            }
+                        }) { Text(stringResource(R.string.pdf_export), color = Color.White) }
+
+                        // Hide Topbar Button (Collapse without closing document)
+                        TextButton(
+                            onClick = { isDocumentBarCollapsed = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF93C5FD))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowUp,
+                                contentDescription = stringResource(R.string.pdf_hide_bar),
+                                tint = Color(0xFF93C5FD),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Text(stringResource(R.string.pdf_hide_bar), fontSize = 11.5.sp)
+                        }
+
+                        // Close Document with confirmation (Safeguard)
+                        TextButton(
+                            onClick = { showCloseDocConfirmDialog = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF8080))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.pdf_close_doc),
+                                tint = Color(0xFFFF8080),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Text(stringResource(R.string.pdf_close_doc), fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+
+            if (showCloseDocConfirmDialog) {
+                AlertDialog(
+                    onDismissRequest = { showCloseDocConfirmDialog = false },
+                    title = { Text(stringResource(R.string.pdf_close_doc_title), fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text(stringResource(R.string.pdf_close_doc_message, openDocument.name))
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showCloseDocConfirmDialog = false
+                                viewModel.closeDocument()
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFEF4444))
+                        ) {
+                            Text(stringResource(R.string.pdf_close_doc), fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCloseDocConfirmDialog = false }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
             }
 
             val ocrDoc = state.pdfOcrDocument
@@ -4664,6 +5967,47 @@ fun CanvasScreen(
                         }
                     }
                 }
+            }
+
+            // Floating Side Navigation Controls for Multi-Page Documents
+            if (state.pageCount > 1) {
+                DocumentSideNavigation(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(y = (-100).dp)
+                        .padding(start = 12.dp),
+                    currentPage = state.pageIndex,
+                    pageCount = state.pageCount,
+                    onPrevPage = {
+                        if (state.pageIndex > 0) {
+                            viewModel.selectPage(state.pageIndex - 1)
+                        }
+                    },
+                    onNextPage = {
+                        if (state.pageIndex < state.pageCount - 1) {
+                            viewModel.selectPage(state.pageIndex + 1)
+                        }
+                    }
+                )
+
+                DocumentSideNavigation(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .offset(y = (-100).dp)
+                        .padding(end = 12.dp),
+                    currentPage = state.pageIndex,
+                    pageCount = state.pageCount,
+                    onPrevPage = {
+                        if (state.pageIndex > 0) {
+                            viewModel.selectPage(state.pageIndex - 1)
+                        }
+                    },
+                    onNextPage = {
+                        if (state.pageIndex < state.pageCount - 1) {
+                            viewModel.selectPage(state.pageIndex + 1)
+                        }
+                    }
+                )
             }
         }
 
@@ -4864,43 +6208,221 @@ fun CanvasScreen(
             }
         }
 
-                val editing = state.strokes.firstOrNull { it.id == state.editingTextId }
+        val editing = state.strokes.firstOrNull { it.id == state.editingTextId }
         if (editing != null && editing.points.isNotEmpty()) {
-            val origin = CanvasTransform.worldToScreen(
-                editing.points.first(),
-                canvasScale,
-                Offset(canvasOffsetX, canvasOffsetY)
-            )
-            Column(
+            val originalText = remember(editing.id) { editing.text }
+            var draft by remember(editing.id) { mutableStateOf(editing.text) }
+            val editFocusRequester = remember(editing.id) { FocusRequester() }
+
+            LaunchedEffect(editing.id) {
+                editFocusRequester.requestFocus()
+            }
+
+            Box(
                 modifier = Modifier
-                    .offset { IntOffset(origin.x.roundToInt().coerceAtLeast(8), origin.y.roundToInt().coerceAtLeast(8)) }
-                    .width(240.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .padding(8.dp)
-            ) {
-                val warning = state.smartWriteWarning
-                if (warning != null) {
-                    Text(warning, color = Color(0xFFB45309), fontSize = 12.sp)
-                    Spacer(Modifier.height(4.dp))
-                }
-                var draft by remember(editing.id) { mutableStateOf(editing.text) }
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = {
-                        draft = it
-                        viewModel.editStrokeText(editing.id, it)
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.2f))
+                    .imePadding()
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            viewModel.endTextEdit()
+                        }
                     },
-                    singleLine = false,
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color(editing.colorValue),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TextButton(onClick = { viewModel.endTextEdit() }) {
-                    Text("Done")
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .widthIn(min = 360.dp, max = 680.dp)
+                        .fillMaxWidth(0.72f)
+                        .padding(16.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                // Consumes tap inside popup so backdrop is not triggered
+                            }
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (state.isDarkTheme) Color(0xFF1E293B) else Color.White,
+                    shadowElevation = 16.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp)
+                    ) {
+                        // Header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.text_edit_title),
+                                    tint = BrandOrange,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    stringResource(R.string.text_edit_title),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = if (state.isDarkTheme) Color.White else Color(0xFF0F172A)
+                                )
+                            }
+
+                            // Font size controls
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.text_size_label),
+                                    fontSize = 12.sp,
+                                    color = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val newSize = (editing.strokeWidth - TextStrokeConfig.FONT_STEP)
+                                            .coerceIn(TextStrokeConfig.MIN_FONT_SIZE, TextStrokeConfig.MAX_FONT_SIZE)
+                                        viewModel.setTextStrokeSize(editing.id, newSize)
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Text(
+                                        "−",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = if (state.isDarkTheme) Color.White else Color.Black
+                                    )
+                                }
+                                Text(
+                                    "${editing.strokeWidth.toInt()}px",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (state.isDarkTheme) Color.White else Color.Black
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val newSize = (editing.strokeWidth + TextStrokeConfig.FONT_STEP)
+                                            .coerceIn(TextStrokeConfig.MIN_FONT_SIZE, TextStrokeConfig.MAX_FONT_SIZE)
+                                        viewModel.setTextStrokeSize(editing.id, newSize)
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Text(
+                                        "+",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = if (state.isDarkTheme) Color.White else Color.Black
+                                    )
+                                }
+                            }
+                        }
+
+                        val warning = state.smartWriteWarning
+                        if (warning != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(warning, color = Color(0xFFB45309), fontSize = 12.sp)
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = {
+                                draft = it
+                                viewModel.editStrokeText(editing.id, it)
+                            },
+                            singleLine = false,
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                color = if (editing.colorValue != 0) Color(editing.colorValue) else (if (state.isDarkTheme) Color.White else Color(0xFF0F172A)),
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp
+                            ),
+                            placeholder = {
+                                Text(stringResource(R.string.text_edit_placeholder), color = Color.Gray, fontSize = 15.sp)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 280.dp)
+                                .focusRequester(editFocusRequester),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+
+                        // Footer Action Buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Delete button
+                            OutlinedButton(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    viewModel.deleteStroke(editing.id)
+                                    viewModel.endTextEdit()
+                                },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = Color(0xFFEF4444)
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.delete),
+                                    tint = Color(0xFFEF4444),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.text_delete), fontSize = 13.sp)
+                            }
+
+                            Spacer(Modifier.weight(1f))
+
+                            TextButton(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    viewModel.editStrokeText(editing.id, originalText)
+                                    viewModel.endTextEdit()
+                                }
+                            ) {
+                                Text(stringResource(R.string.cancel), fontSize = 13.sp)
+                            }
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Button(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    viewModel.editStrokeText(editing.id, draft)
+                                    viewModel.endTextEdit()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = stringResource(R.string.text_done),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.text_done), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -5134,9 +6656,10 @@ fun CanvasScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            // 0. Profile
+                            // Section 1: Account
+                            SidebarSectionLabel(title = "ACCOUNT", isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Person,
                                 label = stringResource(R.string.tool_profile),
@@ -5147,7 +6670,14 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // Rename board
+                            Divider(
+                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+
+                            // Section 2: Board & Files
+                            SidebarSectionLabel(title = "BOARD & FILES", isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Edit,
                                 label = stringResource(R.string.menu_rename_board),
@@ -5158,7 +6688,6 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 1. Open (Ctrl+O)
                             SidebarMenuItem(
                                 icon = Icons.Default.FolderOpen,
                                 label = stringResource(R.string.menu_open),
@@ -5170,7 +6699,16 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 2. Export lesson (PDF, PNG ZIP, IWB)
+                            SidebarMenuItem(
+                                icon = Icons.Default.FolderOpen,
+                                label = stringResource(R.string.menu_open_iwb),
+                                isDark = isDark,
+                                onClick = {
+                                    showSidebar = false
+                                    iwbPickerLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
+
                             SidebarMenuItem(
                                 icon = Icons.Default.IosShare,
                                 label = stringResource(R.string.menu_export_lesson),
@@ -5184,18 +6722,14 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 3. Open GYOASH Lesson (.iwb)...
-                            SidebarMenuItem(
-                                icon = Icons.Default.FolderOpen,
-                                label = stringResource(R.string.menu_open_iwb),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    iwbPickerLauncher.launch(arrayOf("*/*"))
-                                }
+                            Divider(
+                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(vertical = 8.dp)
                             )
 
-
+                            // Section 3: Canvas & Tools
+                            SidebarSectionLabel(title = "CANVAS & TOOLS", isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Hub,
                                 label = "Mind Map Templates...",
@@ -5206,26 +6740,6 @@ fun CanvasScreen(
                                 }
                             )
 
-
-                            Divider(
-                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-
-                            // 5. Command palette (Ctrl+/)
-                            SidebarMenuItem(
-                                icon = Icons.Default.Bolt,
-                                label = stringResource(R.string.menu_command_palette),
-                                shortcut = "Ctrl+/",
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showCommandPalette = true
-                                }
-                            )
-
-                            // 6. Find on canvas (Ctrl+F)
                             SidebarMenuItem(
                                 icon = Icons.Default.Search,
                                 label = stringResource(R.string.menu_find_on_canvas),
@@ -5237,7 +6751,35 @@ fun CanvasScreen(
                                 }
                             )
 
-                            // 7. Help (?)
+                            SidebarMenuItem(
+                                icon = Icons.Default.Bolt,
+                                label = stringResource(R.string.menu_command_palette),
+                                shortcut = "Ctrl+/",
+                                isDark = isDark,
+                                onClick = {
+                                    showSidebar = false
+                                    showCommandPalette = true
+                                }
+                            )
+
+                            Divider(
+                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+
+                            // Section 4: Layout & Help
+                            SidebarSectionLabel(title = "LAYOUT & HELP", isDark = isDark)
+                            val isLeftNavbar = state.navbarPosition == NavbarPosition.LEFT
+                            SidebarMenuItem(
+                                icon = Icons.Default.SwapHoriz,
+                                label = if (isLeftNavbar) stringResource(R.string.navbar_bottom) else stringResource(R.string.navbar_left),
+                                isDark = isDark,
+                                onClick = {
+                                    viewModel.toggleNavbarPosition()
+                                }
+                            )
+
                             SidebarMenuItem(
                                 icon = Icons.Default.HelpOutline,
                                 label = stringResource(R.string.menu_help),
@@ -5248,79 +6790,36 @@ fun CanvasScreen(
                                     showHelpDialog = true
                                 }
                             )
-
-                            // Clean all (except pen)
-                            SidebarMenuItem(
-                                icon = Icons.Default.CleaningServices,
-                                label = stringResource(R.string.tool_clean_all),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showCleanAllDialog = true
-                                }
-                            )
-
-                            // 8. Reset the canvas
-                            SidebarMenuItem(
-                                icon = Icons.Default.LayersClear,
-                                label = stringResource(R.string.menu_reset_canvas),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showClearDialog = true
-                                }
-                            )
-
-                            Divider(
-                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-
-                            // 9. Change Language (English, Hindi, Marathi)
-                            SidebarMenuItem(
-                                icon = Icons.Default.Language,
-                                label = stringResource(R.string.change_language),
-                                shortcut = currentLanguage.nativeName,
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    showLanguageDialog = true
-                                }
-                            )
-
-                            // 10. Theme (Light / Dark)
-                            SidebarMenuItem(
-                                icon = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                label = if (isDark) stringResource(R.string.theme_light) else stringResource(R.string.theme_dark),
-                                isDark = isDark,
-                                onClick = {
-                                    viewModel.toggleAppTheme()
-                                }
-                            )
                         }
 
-                        // Exit button on bottom left corner inside the main menu section
-                            Divider(
-                                color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                            SidebarMenuItem(
-                                icon = Icons.Default.Logout,
-                                label = stringResource(R.string.tool_exit),
-                                iconTint = Color(0xFFEF4444),
-                                textColor = Color(0xFFEF4444),
-                                isDark = isDark,
-                                onClick = {
-                                    showSidebar = false
-                                    onNavigateBack()
-                                }
-                            )
+                        // Exit button pinned at the bottom of the main menu
+                        Divider(
+                            color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
+                            thickness = 1.dp,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                        SidebarMenuItem(
+                            icon = Icons.Default.Logout,
+                            label = stringResource(R.string.tool_exit),
+                            iconTint = Color(0xFFEF4444),
+                            textColor = Color(0xFFEF4444),
+                            isDark = isDark,
+                            onClick = {
+                                showSidebar = false
+                                showExitConfirmDialog = true
+                            }
+                        )
                     }
                 }
             }
         }
+
+        com.avitrisphare.whiteboard.presentation.live.CanvasLiveOverlay(
+            classroomName = liveClassroomName,
+            subjectName = liveSubjectName,
+            onExpandStage = onOpenLiveClass,
+            viewModel = liveViewModel
+        )
 
         if (state.isLoading) {
             CircularProgressIndicator(
@@ -5328,6 +6827,10 @@ fun CanvasScreen(
                 color = LocalAvitriSphareColors.current.brand
             )
         }
+    }
+
+    if (showLiveClass) {
+        LiveClassPanel(onClose = { showLiveClass = false })
     }
 
     if (showLiveCollabDialog) {
@@ -5399,7 +6902,7 @@ fun CanvasScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     listOf(
-                        "Insert Image" to { showCommandPalette = false; imagePickerLauncher.launch("image/*") },
+                        "Insert Image" to { showCommandPalette = false; imagePickerLauncher.launch(arrayOf("image/*")) },
                         "Draw Rectangle" to { showCommandPalette = false; viewModel.setTool(WhiteboardTool.RECTANGLE) },
                         "Draw Diamond" to { showCommandPalette = false; viewModel.setTool(WhiteboardTool.DIAMOND) },
                         "Draw Arrow" to { showCommandPalette = false; viewModel.setTool(WhiteboardTool.ARROW) },
@@ -5420,18 +6923,19 @@ fun CanvasScreen(
                         "Stopwatch" to { showCommandPalette = false; stopwatchState = stopwatchState.copy(isVisible = true); bringToolToFront(UtilityToolKind.STOPWATCH) },
                         "Scientific Calculator" to { showCommandPalette = false; calculatorState = calculatorState.copy(isVisible = true); bringToolToFront(UtilityToolKind.CALCULATOR) },
                         "Periodic Table" to { showCommandPalette = false; periodicTableState = periodicTableState.copy(isVisible = true); bringToolToFront(UtilityToolKind.PERIODIC_TABLE) },
+                        "Virtual Labs: Open Simulations" to { showCommandPalette = false; showVirtualLabsLibrary = true },
                         "Graph paper" to { showCommandPalette = false; viewModel.toggleGraphPaper() },
                         "Standard eraser" to { showCommandPalette = false; viewModel.setEraserMode(EraserMode.STANDARD) },
                         "Smart eraser" to { showCommandPalette = false; viewModel.setEraserMode(EraserMode.SMART) },
                         "Clean all (everything including pen)" to { showCommandPalette = false; showCleanAllDialog = true },
                         "Clear page" to { showCommandPalette = false; showClearDialog = true },
                         "Export as PNG" to { showCommandPalette = false; viewModel.exportAsPng(context) { exportedUri = it; showExportDialog = true } },
-                        "Export lesson (PDF/ZIP/IWB)" to {
+                        "Export lesson (PDF/PNG/GSH)" to {
                             showCommandPalette = false
                             exportResult = null
                             showExportLessonDialog = true
                         },
-                        "Open GYOASH Lesson (.iwb)" to {
+                        "Open GSH Lesson (.gsh)" to {
                             showCommandPalette = false
                             iwbPickerLauncher.launch(arrayOf("*/*"))
                         },
@@ -5680,7 +7184,7 @@ fun CanvasScreen(
                                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                                             )
                                             viewModel.addImage(image, centerWorld)
-                                            android.widget.Toast.makeText(context, "Image copied to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Image copied to canvas!", Toast.LENGTH_SHORT).show()
                                             showImageSearch = false
                                         }
                                     })
@@ -5729,10 +7233,10 @@ fun CanvasScreen(
                                             offset = Offset(canvasOffsetX, canvasOffsetY)
                                         )
                                         viewModel.addImage(clip, centerWorld)
-                                        android.widget.Toast.makeText(context, "Pasted from clipboard!", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Pasted from clipboard!", Toast.LENGTH_SHORT).show()
                                         showImageSearch = false
                                     } else {
-                                        android.widget.Toast.makeText(context, "No image link found in clipboard", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "No image link found in clipboard", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -5859,7 +7363,7 @@ fun CanvasScreen(
                                         offset = Offset(canvasOffsetX, canvasOffsetY)
                                     )
                                     viewModel.addYouTube(trimmed, centerWorld)
-                                    android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                     showYouTubeDialog = false
                                 } else {
                                     youtubeSearchTerm = trimmed
@@ -5881,7 +7385,7 @@ fun CanvasScreen(
                                             offset = Offset(canvasOffsetX, canvasOffsetY)
                                         )
                                         viewModel.addYouTube(trimmed, centerWorld)
-                                        android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                         showYouTubeDialog = false
                                     } else {
                                         youtubeSearchTerm = trimmed
@@ -5954,7 +7458,7 @@ fun CanvasScreen(
                                                     offset = Offset(canvasOffsetX, canvasOffsetY)
                                                 )
                                                 viewModel.addYouTube(url, centerWorld)
-                                                android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                                 showYouTubeDialog = false
                                             }
                                         },
@@ -5966,7 +7470,7 @@ fun CanvasScreen(
                                                     offset = Offset(canvasOffsetX, canvasOffsetY)
                                                 )
                                                 viewModel.addYouTube(url, centerWorld)
-                                                android.widget.Toast.makeText(context, "YouTube video added to canvas!", android.widget.Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "YouTube video added to canvas!", Toast.LENGTH_SHORT).show()
                                                 showYouTubeDialog = false
                                                 true
                                             } else false
@@ -6017,10 +7521,10 @@ fun CanvasScreen(
                                             offset = Offset(canvasOffsetX, canvasOffsetY)
                                         )
                                         viewModel.addYouTube(clip, centerWorld)
-                                        android.widget.Toast.makeText(context, "Pasted YouTube video from clipboard!", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Pasted YouTube video from clipboard!", Toast.LENGTH_SHORT).show()
                                         showYouTubeDialog = false
                                     } else {
-                                        android.widget.Toast.makeText(context, "No YouTube video link found in clipboard", android.widget.Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "No YouTube video link found in clipboard", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -6108,9 +7612,15 @@ fun CanvasScreen(
     if (editingNodeStrokeId != null) {
         BoardModal(
             title = "Edit Text",
-            onDismiss = { editingNodeStrokeId = null },
+            onDismiss = {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+                editingNodeStrokeId = null
+            },
             confirmLabel = "Save",
             onConfirm = {
+                keyboardController?.hide()
+                focusManager.clearFocus()
                 editingNodeStrokeId?.let { id ->
                     viewModel.updateStrokeText(id, editingNodeText)
                     val latest = viewModel.state.value
@@ -6193,34 +7703,206 @@ fun CanvasScreen(
     }
 
     if (showProfileDialog) {
-        var profileDraft by remember(state.userName) { mutableStateOf(state.userName) }
+        val isDark = state.isDarkTheme
+        val snapshot = remember(showProfileDialog) { panelSession?.snapshot() }
+        var isLoadingProfile by remember(showProfileDialog) { mutableStateOf(true) }
+        var teacherProfile by remember(showProfileDialog) {
+            mutableStateOf<com.avitrisphare.whiteboard.data.remote.TeacherSelfProfile?>(null)
+        }
+        var profileError by remember(showProfileDialog) { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(showProfileDialog) {
+            isLoadingProfile = true
+            profileError = null
+            when (val res = viewModel.loadTeacherProfile()) {
+                is com.avitrisphare.whiteboard.data.remote.ApiCall.Ok -> {
+                    teacherProfile = res.value
+                }
+                is com.avitrisphare.whiteboard.data.remote.ApiCall.Err -> {
+                    profileError = res.message
+                }
+            }
+            isLoadingProfile = false
+        }
+
+        val displayName = teacherProfile?.name
+            ?: snapshot?.teacher?.name
+            ?: state.userName.ifBlank { "Teacher" }
+        val displayEmail = teacherProfile?.email
+            ?: snapshot?.teacher?.email.orEmpty()
+        val displaySchool = teacherProfile?.schoolName
+            ?: snapshot?.schoolName.orEmpty()
+        val initials = displayName
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifBlank { "T" }
+
         BoardModal(
             title = stringResource(R.string.tool_profile),
             onDismiss = { showProfileDialog = false },
-            confirmLabel = stringResource(R.string.save),
-            isDark = state.isDarkTheme,
-            onConfirm = {
-                viewModel.setUserName(profileDraft)
-                showProfileDialog = false
-            }
+            confirmLabel = null,
+            onConfirm = null,
+            cancelLabel = stringResource(R.string.close),
+            isDark = isDark
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(LocalAvitriSphareColors.current.brand),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initials,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1E293B)
+                        )
+                        if (displayEmail.isNotBlank()) {
+                            Text(
+                                text = displayEmail,
+                                fontSize = 12.5.sp,
+                                color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                            )
+                        }
+                        if (displaySchool.isNotBlank()) {
+                            Text(
+                                text = displaySchool,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = LocalAvitriSphareColors.current.brand
+                            )
+                        }
+                    }
+                }
+
+                if (isLoadingProfile) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalAvitriSphareColors.current.brand
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Loading teacher details...",
+                            fontSize = 12.5.sp,
+                            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                        )
+                    }
+                } else {
+                    if (profileError != null && teacherProfile == null) {
+                        Text(
+                            text = "Showing saved panel details ($profileError)",
+                            fontSize = 11.5.sp,
+                            color = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+                        )
+                    }
+
+                    val phoneText = teacherProfile?.phone?.takeIf { it.isNotBlank() } ?: "Not provided"
+                    val departmentText = teacherProfile?.department?.takeIf { it.isNotBlank() } ?: "Not provided"
+                    val qualificationsText = teacherProfile?.qualifications?.takeIf { it.isNotBlank() } ?: "Not provided"
+                    val experienceText = teacherProfile?.experienceYears?.let {
+                        if (it == 1) "1 year" else "$it years"
+                    } ?: "Not provided"
+                    val subjectsText = teacherProfile?.subjects
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ")
+                        ?: snapshot?.teacher?.subject?.takeIf { it.isNotBlank() }
+                        ?: "Not assigned"
+                    val classroomsText = teacherProfile?.classrooms
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ")
+                        ?: snapshot?.classroomName?.takeIf { it.isNotBlank() }
+                        ?: "Not assigned"
+
+                    ProfileDetailRow("Phone", phoneText, isDark)
+                    ProfileDetailRow("Department", departmentText, isDark)
+                    ProfileDetailRow("Qualifications", qualificationsText, isDark)
+                    ProfileDetailRow("Experience", experienceText, isDark)
+                    ProfileDetailRow("Subjects", subjectsText, isDark)
+                    ProfileDetailRow("Assigned Classes", classroomsText, isDark)
+                }
+
                 Text(
-                    text = "Your name",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF1F2937)
-                )
-                OutlinedTextField(
-                    value = profileDraft,
-                    onValueChange = { profileDraft = it },
-                    singleLine = true,
-                    colors = boardFieldColors(state.isDarkTheme),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    text = "Teacher details are synced from the Teacher App and are read-only here.",
+                    fontSize = 11.sp,
+                    color = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
                 )
             }
         }
+    }
+
+    if (showExitConfirmDialog) {
+        val isDark = state.isDarkTheme
+        AlertDialog(
+            onDismissRequest = { showExitConfirmDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.tool_exit),
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.logout_confirm_msg),
+                    color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitConfirmDialog = false
+                        onNavigateBack()
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_yes),
+                        color = Color(0xFFEF4444),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirmDialog = false }) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                    )
+                }
+            },
+            containerColor = if (isDark) Color(0xFF1E293B) else Color.White,
+            shape = RoundedCornerShape(20.dp)
+        )
     }
 
     if (showDeleteDialog) {
@@ -6303,6 +7985,7 @@ fun CanvasScreen(
             onConfirm = {
                 viewModel.clearCanvas()
                 removeAllMathTools()
+                boardStage?.clearAll()
                 showClearDialog = false
             },
             confirmDestructive = true
@@ -6319,6 +8002,7 @@ fun CanvasScreen(
             onConfirm = {
                 viewModel.clearCanvas()
                 removeAllMathTools()
+                boardStage?.clearAll()
                 showCleanAllDialog = false
             },
             confirmDestructive = true
@@ -6424,12 +8108,137 @@ fun CanvasScreen(
             onDismiss = { showLanguageDialog = false }
         )
     }
+
+    if (quickTranslateState.isVisible) {
+        QuickTranslatePopover(
+            originalText = quickTranslateState.originalText,
+            translatedText = quickTranslateState.translatedText,
+            selectedLanguage = quickTranslateState.selectedLanguage,
+            isTranslating = quickTranslateState.isTranslating,
+            isDarkTheme = state.isDarkTheme,
+            onLanguageSelected = { lang ->
+                quickTranslateState = quickTranslateState.copy(selectedLanguage = lang, isTranslating = true)
+                coroutineScope.launch {
+                    val res = translatorEngine.translate(quickTranslateState.originalText, lang)
+                    quickTranslateState = quickTranslateState.copy(
+                        translatedText = res.getOrDefault(""),
+                        isTranslating = false
+                    )
+                }
+            },
+            onApplySideBySide = { bilingualText ->
+                val targetId = quickTranslateState.targetStrokeId
+                if (targetId.isNotBlank()) {
+                    viewModel.updateStrokeText(targetId, bilingualText)
+                    val latest = viewModel.state.value
+                    boardStage?.syncPage(
+                        strokes = latest.strokes,
+                        background = latest.canvasBackground,
+                        showGrid = latest.showGrid,
+                        dark = latest.isDarkCanvas,
+                        scale = latest.scale,
+                        offsetX = latest.offsetX,
+                        offsetY = latest.offsetY,
+                        selected = latest.selectedStrokeIds
+                    )
+                }
+                quickTranslateState = quickTranslateState.copy(isVisible = false)
+            },
+            onApplyReplace = { replacementText ->
+                val targetId = quickTranslateState.targetStrokeId
+                if (targetId.isNotBlank()) {
+                    viewModel.updateStrokeText(targetId, replacementText)
+                    val latest = viewModel.state.value
+                    boardStage?.syncPage(
+                        strokes = latest.strokes,
+                        background = latest.canvasBackground,
+                        showGrid = latest.showGrid,
+                        dark = latest.isDarkCanvas,
+                        scale = latest.scale,
+                        offsetX = latest.offsetX,
+                        offsetY = latest.offsetY,
+                        selected = latest.selectedStrokeIds
+                    )
+                }
+                quickTranslateState = quickTranslateState.copy(isVisible = false)
+            },
+            onDismiss = {
+                quickTranslateState = quickTranslateState.copy(isVisible = false)
+            }
+        )
+    }
+
+    val currentRulerMenu = rulerUnitMenuState
+    if (currentRulerMenu != null) {
+        val (toolId, screenPos) = currentRulerMenu
+        val tool = mathTools.find { it.id == toolId }
+        if (tool != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(toolId) { detectTapGestures { rulerUnitMenuState = null } }
+            ) {
+                val density = LocalDensity.current
+                val menuW = 84.dp
+                val menuWPx = with(density) { menuW.toPx() }
+                val menuHPx = with(density) { 142.dp.toPx() }
+                val posX = (screenPos.x - menuWPx / 2f).coerceIn(16f, (canvasSize.width - menuWPx - 16f).coerceAtLeast(16f))
+                val posY = (screenPos.y - menuHPx - 8f).coerceIn(16f, (canvasSize.height - menuHPx - 16f).coerceAtLeast(16f))
+
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
+                        .width(menuW),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (state.isDarkCanvas) Color(0xFF1E293B) else Color(0xFFFAFAFA),
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, if (state.isDarkCanvas) Color(0xFF475569) else Color(0xFFE2E8F0))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        for (unit in listOf("cm", "mm", "inch")) {
+                            val isSelected = tool.rulerUnit.equals(unit, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        replaceMathTool(tool.copy(rulerUnit = unit))
+                                        rulerUnitMenuState = null
+                                    }
+                                    .background(
+                                        if (isSelected) (if (state.isDarkCanvas) Color(0x3338BDF8) else Color(0x220284C7))
+                                        else Color.Transparent
+                                    )
+                                    .padding(vertical = 10.dp, horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = unit,
+                                    fontSize = 17.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) {
+                                        if (state.isDarkCanvas) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                                    } else {
+                                        if (state.isDarkCanvas) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     }
 }
 
 /** Dock position kept off the compose state so opening a panel does not redraw the page. */
 private class ChromeBounds {
     var dock: Rect? = null
+    var sideDock: Rect? = null
     var frost: List<Rect> = emptyList()
 }
 
@@ -6446,3 +8255,158 @@ private fun frostUnchanged(current: List<Rect>, next: List<Rect>): Boolean {
     }
     return true
 }
+
+@Composable
+private fun LaserOverlay(
+    viewModel: CanvasViewModel,
+    canvasScale: Float,
+    canvasOffsetX: Float,
+    canvasOffsetY: Float,
+    modifier: Modifier = Modifier
+) {
+    val trail by viewModel.laserTrail.collectAsStateWithLifecycle()
+    val head by viewModel.laserHead.collectAsStateWithLifecycle()
+    val isDown by viewModel.isLaserDown.collectAsStateWithLifecycle()
+
+    var animTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isDown, trail.isNotEmpty()) {
+        while (isDown || trail.isNotEmpty()) {
+            animTick = withFrameMillis { it }
+        }
+    }
+
+    if (trail.isEmpty() && head == null) return
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val tick = animTick
+        val now = android.os.SystemClock.uptimeMillis()
+        val lifespanMs = 700f
+
+        withTransform({
+            translate(canvasOffsetX, canvasOffsetY)
+            scale(canvasScale, canvasScale, pivot = Offset.Zero)
+        }) {
+            val scale = canvasScale.coerceAtLeast(0.0001f)
+
+            // 1. Draw smooth open trail segments with fading taper
+            if (trail.size >= 2) {
+                for (i in 0 until trail.size - 1) {
+                    val p1 = trail[i]
+                    val p2 = trail[i + 1]
+                    val age1 = (now - p1.timestampMs).coerceAtLeast(0L).toFloat()
+                    val age2 = (now - p2.timestampMs).coerceAtLeast(0L).toFloat()
+                    val life1 = (1f - (age1 / lifespanMs)).coerceIn(0f, 1f)
+                    val life2 = (1f - (age2 / lifespanMs)).coerceIn(0f, 1f)
+                    val avgLife = (life1 + life2) / 2f
+                    if (avgLife <= 0.01f) continue
+
+                    // Outer laser glow
+                    drawLine(
+                        color = Color(0xFFFF2A2A).copy(alpha = 0.35f * avgLife),
+                        start = p1.point,
+                        end = p2.point,
+                        strokeWidth = (14f * avgLife) / scale,
+                        cap = StrokeCap.Round
+                    )
+                    // Intense laser core beam
+                    drawLine(
+                        color = Color(0xFFFF2A2A).copy(alpha = 0.85f * avgLife),
+                        start = p1.point,
+                        end = p2.point,
+                        strokeWidth = (6f * avgLife) / scale,
+                        cap = StrokeCap.Round
+                    )
+                    // Bright white center line
+                    drawLine(
+                        color = Color(0xFFFFF0F0).copy(alpha = 0.95f * avgLife),
+                        start = p1.point,
+                        end = p2.point,
+                        strokeWidth = (2.5f * avgLife) / scale,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            // 2. Draw glowing laser pointer head (dot) at current pointer position
+            val headPoint = head ?: trail.lastOrNull()?.point
+            if (headPoint != null) {
+                val headLife = if (isDown) 1f else {
+                    val lastPoint = trail.lastOrNull()
+                    if (lastPoint != null) {
+                        val age = (now - lastPoint.timestampMs).coerceAtLeast(0L).toFloat()
+                        (1f - (age / lifespanMs)).coerceIn(0f, 1f)
+                    } else 0f
+                }
+                if (headLife > 0.01f) {
+                    val radius = (9f * headLife) / scale
+                    // Outer wide glow
+                    drawCircle(Color(0xFFFF2A2A).copy(alpha = 0.35f * headLife), radius * 2.2f, headPoint)
+                    // Core glow
+                    drawCircle(Color(0xFFFF2A2A).copy(alpha = 0.9f * headLife), radius, headPoint)
+                    // Intense white center
+                    drawCircle(Color.White.copy(alpha = headLife), radius * 0.45f, headPoint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentSideNavigation(
+    modifier: Modifier = Modifier,
+    currentPage: Int,
+    pageCount: Int,
+    onPrevPage: () -> Unit,
+    onNextPage: () -> Unit
+) {
+    val canGoPrev = currentPage > 0
+    val canGoNext = currentPage < pageCount - 1
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xF21C2130),
+        border = BorderStroke(1.dp, Color(0x3360A5FA)),
+        shadowElevation = 8.dp
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+        ) {
+            IconButton(
+                onClick = onPrevPage,
+                enabled = canGoPrev,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.pdf_prev),
+                    tint = if (canGoPrev) Color.White else Color(0x4DFFFFFF),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Text(
+                "${currentPage + 1}/${pageCount}",
+                color = Color(0xFF93C5FD),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(vertical = 2.dp, horizontal = 4.dp)
+            )
+            IconButton(
+                onClick = onNextPage,
+                enabled = canGoNext,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.pdf_next),
+                    tint = if (canGoNext) Color.White else Color(0x4DFFFFFF),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+    }
+}
+

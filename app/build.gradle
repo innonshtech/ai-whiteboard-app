@@ -10,6 +10,7 @@ plugins {
 repositories {
     google()
     mavenCentral()
+    maven { url 'https://jitpack.io' }
 }
 
 android {
@@ -25,6 +26,7 @@ android {
 
         // Default to deployed EC2 API. Can be overridden in bloom/local.properties via api.base.url.
         def apiBaseUrl = "http://13.203.229.124:3000"
+        // def apiBaseUrl = "http://192.168.1.14:3000"
         def localPropsFile = rootProject.file("local.properties")
         if (localPropsFile.exists()) {
             def localProps = new Properties()
@@ -63,6 +65,7 @@ android {
 
     buildTypes {
         debug {
+            // buildConfigField "boolean", "DEMO_MODE", "true"
             buildConfigField "boolean", "DEMO_MODE", "false"
         }
         release {
@@ -86,6 +89,10 @@ android {
     buildFeatures {
         compose true
         buildConfig true
+    }
+
+    packagingOptions {
+        pickFirst 'lib/**/libc++_shared.so'
     }
 
     ksp {
@@ -133,13 +140,16 @@ dependencies {
     ksp 'androidx.room:room-compiler:2.6.1'
 
     implementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'io.github.sceneview:sceneview:2.1.1'
     implementation 'com.google.zxing:core:3.5.3'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'io.livekit:livekit-android:2.12.1'
     implementation 'androidx.input:input-motionprediction:1.0.0'
     implementation 'androidx.datastore:datastore-preferences:1.0.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
     implementation 'com.google.mlkit:digital-ink-recognition:18.1.0'
+    implementation 'com.google.mlkit:translate:17.0.3'
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
