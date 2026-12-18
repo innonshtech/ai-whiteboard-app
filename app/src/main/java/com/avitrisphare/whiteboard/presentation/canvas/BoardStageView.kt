@@ -183,7 +183,6 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         customBackgroundColor: Int? = null,
         editingTextId: String? = null
     ) {
-        if (previewing) return
         val customBgChanged = customBackgroundUri != this.customBackgroundUri
         val colorChanged = customBackgroundColor != this.customBackgroundColor
         val editingIdChanged = this.editingTextId != editingTextId
@@ -205,6 +204,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         this.pageBackground = background
         this.customBackgroundUri = customBackgroundUri
         this.customBackgroundColor = customBackgroundColor
+        if (previewing && !customBgChanged && !colorChanged && !pageIndexChanged) return
         this.showGrid = showGrid
         this.dark = dark
         this.scale = scale
