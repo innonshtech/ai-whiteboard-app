@@ -1,11 +1,25 @@
 package com.avitrisphare.whiteboard.presentation.canvas.utility
 
+import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UtilityToolModelsTest {
+
+    @Test
+    fun testPanelPositionAfterDragAccumulatesAndStaysOnScreen() {
+        val start = Offset(80f, 160f)
+        val moved = panelPositionAfterDrag(start, Offset(40f, -20f))
+        assertEquals(120f, moved.x, 0.001f)
+        assertEquals(140f, moved.y, 0.001f)
+
+        val clamped = panelPositionAfterDrag(Offset(10f, 8f), Offset(-40f, -50f))
+        assertEquals(0f, clamped.x, 0.001f)
+        assertEquals(0f, clamped.y, 0.001f)
+    }
+
 
     @Test
     fun testTimerUiStateFormatting() {
