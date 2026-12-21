@@ -45,7 +45,7 @@ fun AiTeacherMenu(
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
-    val tools = remember { aiToolCatalog() }
+    val tools = remember { aiToolCatalog().filter { it.enabled } }
     val filtered = remember(query, tools) {
         if (query.isBlank()) {
             tools
@@ -58,7 +58,7 @@ fun AiTeacherMenu(
         Column(modifier = Modifier.padding(18.dp)) {
             AiPanelHeader(
                 title = "AI Teacher",
-                subtitle = "11 tools · generate on the board",
+                subtitle = "${tools.size} tools · generate on the board",
                 isDark = isDark,
                 onBack = null,
                 onClose = onDismiss,
