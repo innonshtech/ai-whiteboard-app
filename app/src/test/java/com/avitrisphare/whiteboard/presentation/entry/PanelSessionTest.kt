@@ -39,4 +39,17 @@ class PanelSessionTest {
         assertFalse(isLicenseTimestampExpired(null, now))
         assertFalse(isLicenseTimestampExpired("not-a-timestamp", now))
     }
+
+    @Test
+    fun licenseExpiryReminderCountsDownInsideSevenDays() {
+        val zone = java.time.ZoneOffset.UTC
+        val now = java.time.Instant.parse("2026-12-21T09:00:00Z")
+        assertEquals(7, licenseExpiryReminder("2026-12-28T09:00:00Z", now, zone)?.daysRemaining)
+        assertEquals(6, licenseExpiryReminder("2026-12-27T09:00:00Z", now, zone)?.daysRemaining)
+        assertEquals(1, licenseExpiryReminder("2026-12-22T09:00:00Z", now, zone)?.daysRemaining)
+        assertEquals(0, licenseExpiryReminder("2026-12-21T18:00:00Z", now, zone)?.daysRemaining)
+        assertEquals(null, licenseExpiryReminder("2026-12-29T09:00:00Z", now, zone))
+        assertEquals(null, licenseExpiryReminder("2026-12-21T08:00:00Z", now, zone))
+        assertEquals(null, licenseExpiryReminder(null, now, zone))
+    }
 }

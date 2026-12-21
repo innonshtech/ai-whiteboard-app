@@ -208,6 +208,10 @@
     <string name="new_board">नवीन बोर्ड</string>
     <string name="view_all">सर्व पहा</string>
     <string name="log_out">लॉग आऊट</string>
+    <string name="license_expiry_banner_days">परवाना %d दिवसांत संपेल</string>
+    <string name="license_expiry_banner_one_day">परवाना 1 दिवसात संपेल</string>
+    <string name="license_expiry_banner_today">परवाना आज संपेल</string>
+    <string name="license_expiry_banner_body">व्यत्यय टाळण्यासाठी %s पूर्वी या वर्गाचा परवाना नूतनीकरण करा. नूतनीकरणासाठी शाळा प्रशासकांना सांगा.</string>
     <string name="no_boards_yet">अद्याप कोणतेही बोर्ड नाहीत. आजचा धडा सुरू करण्यासाठी व्हाईटबोर्ड उघडा.</string>
     <string name="search_notes">टिपा शोधा...</string>
     <string name="new_note">नवीन टीप</string>

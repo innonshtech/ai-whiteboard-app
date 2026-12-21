@@ -84,6 +84,7 @@ import androidx.compose.ui.res.stringResource
 import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.presentation.common.LanguageSelectionDialog
+import com.avitrisphare.whiteboard.presentation.common.LicenseExpiryReminderBanner
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -1524,6 +1525,8 @@ fun CanvasScreen(
     val context = LocalContext.current
     val liveViewModel: com.avitrisphare.whiteboard.presentation.live.LiveClassViewModel = hiltViewModel()
     val liveClassState by liveViewModel.state.collectAsState()
+    val backgroundCatalogViewModel: WhiteboardBackgroundViewModel = hiltViewModel()
+    val backgroundCatalogState by backgroundCatalogViewModel.state.collectAsState()
 
     LaunchedEffect(noteId, initialImportUri) {
         android.util.Log.i("GSH_DEBUG", "CanvasScreen LaunchedEffect noteId=$noteId, initialImportUri=$initialImportUri")
@@ -4717,6 +4720,20 @@ fun CanvasScreen(
             onOpenMenu = { showSidebar = true },
             onInsertImage = { imagePickerLauncher.launch(arrayOf("image/*")) },
             onPickCustomBackground = { customBgPickerLauncher.launch(arrayOf("image/*")) },
+            catalogBackgrounds = backgroundCatalogState.items,
+            catalogLoading = backgroundCatalogState.loading,
+            schoolPlanId = panelSession?.planId(),
+            applyingCatalogId = backgroundCatalogState.applyingId,
+            onPickCatalogBackground = { item ->
+                backgroundCatalogViewModel.applyBackground(
+                    background = item,
+                    schoolPlanId = panelSession?.planId(),
+                    onReady = { path -> viewModel.setPageBackground(CanvasBackground.CUSTOM, path) },
+                    onLocked = { message ->
+                        TopToast.show(context, message)
+                    }
+                )
+            },
             onExport = {
                 exportResult = null
                 viewModel.clearSelection()
@@ -6827,6 +6844,22 @@ fun CanvasScreen(
                 color = LocalAvitriSphareColors.current.brand
             )
         }
+
+        var canvasLicenseExpiresAt by remember { mutableStateOf(panelSession?.snapshot()?.expiresAt) }
+        LaunchedEffect(panelSession) {
+            while (true) {
+                canvasLicenseExpiresAt = panelSession?.snapshot()?.expiresAt
+                delay(60_000L)
+            }
+        }
+        LicenseExpiryReminderBanner(
+            expiresAt = canvasLicenseExpiresAt,
+            compact = true,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(start = 16.dp, end = 16.dp, top = 64.dp)
+                .widthIn(max = 720.dp)
+        )
     }
 
     if (showLiveClass) {

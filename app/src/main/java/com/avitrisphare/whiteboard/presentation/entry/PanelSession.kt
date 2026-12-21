@@ -106,6 +106,8 @@ class PanelSessionStore(context: Context) {
             .putString(KEY_CLASSROOM, license.classroomName)
             .putString(KEY_CLASSROOM_ID, license.classroomId)
             .putString(KEY_EXPIRES_AT, license.expiresAt)
+            .putString(KEY_PLAN_ID, license.planId)
+            .putString(KEY_PLAN_NAME, license.planName)
             .putBoolean(KEY_PANEL_LOCKED, false)
         if (!license.schoolEmail.isNullOrBlank()) {
             editor.putString(KEY_SCHOOL_EMAIL, license.schoolEmail)
@@ -127,6 +129,8 @@ class PanelSessionStore(context: Context) {
             .remove(KEY_CLASSROOM)
             .remove(KEY_CLASSROOM_ID)
             .remove(KEY_EXPIRES_AT)
+            .remove(KEY_PLAN_ID)
+            .remove(KEY_PLAN_NAME)
             .remove(KEY_PANEL_LOCKED)
             .apply()
         logout()
@@ -144,6 +148,10 @@ class PanelSessionStore(context: Context) {
     }
 
     fun schoolId(): String = prefs.getString(KEY_SCHOOL_ID, null) ?: "school"
+
+    fun planId(): String? = prefs.getString(KEY_PLAN_ID, null)
+
+    fun planName(): String? = prefs.getString(KEY_PLAN_NAME, null)
 
     fun replaceCredentials(accessToken: String, refreshToken: String?) {
         val editor = prefs.edit().putString(KEY_ACCESS, accessToken)
@@ -195,6 +203,8 @@ class PanelSessionStore(context: Context) {
         private const val KEY_UI_LOCALE = "ui_locale"
         private const val KEY_EXPIRES_AT = "expires_at"
         private const val KEY_PANEL_LOCKED = "panel_locked"
+        private const val KEY_PLAN_ID = "plan_id"
+        private const val KEY_PLAN_NAME = "plan_name"
     }
 }
 
@@ -232,6 +242,32 @@ fun isLicenseTimestampExpired(
     } catch (_: Exception) {
         false
     }
+}
+
+const val LICENSE_EXPIRY_REMINDER_DAYS = 7
+
+data class LicenseExpiryReminder(
+    val daysRemaining: Int,
+    val expiresAt: java.time.Instant
+)
+
+fun licenseExpiryReminder(
+    expiresAt: String?,
+    now: java.time.Instant = java.time.Instant.now(),
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): LicenseExpiryReminder? {
+    if (expiresAt.isNullOrBlank()) return null
+    val expiry = try {
+        java.time.Instant.parse(expiresAt.trim())
+    } catch (_: Exception) {
+        return null
+    }
+    if (!now.isBefore(expiry)) return null
+    val today = now.atZone(zone).toLocalDate()
+    val expiryDate = expiry.atZone(zone).toLocalDate()
+    val daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(today, expiryDate).toInt()
+    if (daysRemaining < 0 || daysRemaining > LICENSE_EXPIRY_REMINDER_DAYS) return null
+    return LicenseExpiryReminder(daysRemaining = daysRemaining, expiresAt = expiry)
 }
 
 fun displayNameFromEmail(email: String): String {

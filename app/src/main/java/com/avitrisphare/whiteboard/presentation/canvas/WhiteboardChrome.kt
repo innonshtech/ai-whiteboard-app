@@ -5,7 +5,13 @@ import com.avitrisphare.whiteboard.presentation.aiteacher.AiTeacherEntryPoint
 
 import com.avitrisphare.whiteboard.presentation.common.TopToast
 import com.avitrisphare.whiteboard.presentation.common.TopToast as Toast
+import com.avitrisphare.whiteboard.domain.model.WhiteboardBackground
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -389,6 +395,11 @@ fun AvitriSphareWhiteboardChrome(
     isCurtainVisible: Boolean = false,
     onToggleCurtain: () -> Unit = {},
     onPickCustomBackground: () -> Unit = {},
+    catalogBackgrounds: List<WhiteboardBackground> = emptyList(),
+    catalogLoading: Boolean = false,
+    schoolPlanId: String? = null,
+    applyingCatalogId: String? = null,
+    onPickCatalogBackground: (WhiteboardBackground) -> Unit = {},
     onOpenStickerEmoji: () -> Unit = {},
     onSelectSticker: (String, String) -> Unit = { _, _ -> },
     onOpenMindmapTemplates: () -> Unit = {},
@@ -2911,6 +2922,109 @@ fun AvitriSphareWhiteboardChrome(
                                         color = if (state.canvasBackground == type) Color(0xFF4F46E5) else Color(0xFF6B7280),
                                         fontWeight = if (state.canvasBackground == type) FontWeight.Bold else FontWeight.Normal
                                     )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+                        Spacer(Modifier.height(8.dp))
+
+                        Text("Library images", fontSize = 11.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        if (catalogLoading && catalogBackgrounds.isEmpty()) {
+                            Text("Loading catalog…", fontSize = 11.sp, color = Color(0xFF6B7280))
+                        } else if (catalogBackgrounds.isEmpty()) {
+                            Text("No Super Admin backgrounds yet", fontSize = 11.sp, color = Color(0xFF6B7280))
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                catalogBackgrounds.forEach { item ->
+                                    val unlocked = item.isUnlockedFor(schoolPlanId)
+                                    val selected = state.pageCustomBackgroundUris
+                                        .getOrNull(state.pageIndex)
+                                        ?.contains(item.id) == true
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .width(72.dp)
+                                            .clickable {
+                                                if (!unlocked) {
+                                                    TopToast.show(context, "Locked · ${item.lockLabel()}")
+                                                } else {
+                                                    onPickCatalogBackground(item)
+                                                    panel = null
+                                                }
+                                            }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .border(
+                                                    width = if (selected) 2.dp else 1.dp,
+                                                    color = if (selected) Color(0xFF4F46E5) else Color(0xFFD1D5DB),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                        ) {
+                                            val thumbPath = item.localThumbnailPath ?: item.localImagePath
+                                            val bitmap = thumbPath?.let { path ->
+                                                runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+                                            }
+                                            if (bitmap != null) {
+                                                Image(
+                                                    bitmap = bitmap.asImageBitmap(),
+                                                    contentDescription = item.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Box(
+                                                    Modifier.fillMaxSize().background(Color(0xFFE2E8F0)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                            if (!unlocked) {
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .background(Color(0x990F172A)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.Lock, contentDescription = "Locked", tint = Color.White, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            if (applyingCatalogId == item.id) {
+                                                Box(
+                                                    Modifier.fillMaxSize().background(Color(0x66FFFFFF)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("…", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            item.title,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            color = Color(0xFF334155)
+                                        )
+                                        Text(
+                                            if (item.isFree) "Free" else if (unlocked) item.lockLabel() else "Locked · ${item.lockLabel()}",
+                                            fontSize = 9.sp,
+                                            color = if (item.isFree) Color(0xFF059669) else if (unlocked) Color(0xFFB45309) else Color(0xFFDC2626),
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }

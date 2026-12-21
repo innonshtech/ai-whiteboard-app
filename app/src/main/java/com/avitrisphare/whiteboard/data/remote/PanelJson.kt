@@ -12,7 +12,9 @@ data class VerifiedLicense(
     val classroomName: String,
     val classroomId: String?,
     val expiresAt: String? = null,
-    val status: String = "VALID"
+    val status: String = "VALID",
+    val planId: String? = null,
+    val planName: String? = null
 )
 
 sealed class LicenseCheckResult {
@@ -110,7 +112,9 @@ fun parseVerifyLicenseResult(json: String): LicenseCheckResult {
                     classroomName = classroomName,
                     classroomId = classroom?.str("id"),
                     expiresAt = expiresAt,
-                    status = "VALID"
+                    status = "VALID",
+                    planId = school?.str("planId"),
+                    planName = school?.str("planName")
                 )
             )
             "EXPIRED" -> LicenseCheckResult.Expired(
