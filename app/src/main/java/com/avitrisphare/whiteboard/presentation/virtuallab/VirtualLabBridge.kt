@@ -22,7 +22,12 @@ import com.google.gson.JsonParser
 import java.io.ByteArrayInputStream
 
 object VirtualLabAssetOrigin {
-    const val HOST = "virtuallabs.local"
+    // Must not end in ".local": Android resolves that suffix via mDNS and, since an
+    // April 2022 platform change, refuses to resolve it at all on mobile data or with
+    // any VPN active — the request falls through to a real (failing) network lookup on
+    // those real devices even though this host is always fully intercepted below and
+    // never actually needs resolving. Use the domain Google reserves for exactly this.
+    const val HOST = "appassets.androidplatform.net"
     const val BASE_URL = "https://$HOST/"
 
     fun buildLabUrl(assetPath: String, teacherMode: Boolean): String {
