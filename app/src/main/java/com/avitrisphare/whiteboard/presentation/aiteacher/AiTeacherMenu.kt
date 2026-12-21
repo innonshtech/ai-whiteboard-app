@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.presentation.canvas.boardFieldColors
 
-/** The FAB's 11-tool grid. Only the enabled tools are wired to a real feature; the rest show "Coming soon". */
+/** The FAB's AI tool grid. Only the enabled tools are wired to a real feature; the rest show "Coming soon". */
 @Composable
 fun AiTeacherMenu(
     isDark: Boolean,
@@ -45,7 +45,7 @@ fun AiTeacherMenu(
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
-    val tools = remember { aiToolCatalog().filter { it.enabled } }
+    val tools = remember { aiToolCatalog().sortedByDescending { it.enabled } }
     val filtered = remember(query, tools) {
         if (query.isBlank()) {
             tools
