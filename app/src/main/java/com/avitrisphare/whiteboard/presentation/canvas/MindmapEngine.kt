@@ -3,8 +3,6 @@ package com.avitrisphare.whiteboard.presentation.canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path as ComposePath
-import com.avitrisphare.whiteboard.data.remote.AiDiagramPart
-import com.avitrisphare.whiteboard.data.remote.AiDiagramShape
 import com.avitrisphare.whiteboard.data.remote.AiMindMapNode
 import com.avitrisphare.whiteboard.data.remote.AiMindMapType
 import com.avitrisphare.whiteboard.domain.model.Stroke
@@ -252,111 +250,6 @@ object MindmapEngine {
             )
         }
         return strokes
-    }
-
-    private fun lightenColor(color: Int, factor: Float): Int {
-        val r = (color shr 16) and 0xFF
-        val g = (color shr 8) and 0xFF
-        val b = color and 0xFF
-        val lr = (r + (255 - r) * factor).toInt().coerceIn(0, 255)
-        val lg = (g + (255 - g) * factor).toInt().coerceIn(0, 255)
-        val lb = (b + (255 - b) * factor).toInt().coerceIn(0, 255)
-        return (0xFF shl 24) or (lr shl 16) or (lg shl 8) or lb
-    }
-
-    private fun diagramShapeStrokeType(shape: AiDiagramShape): StrokeType = when (shape) {
-        AiDiagramShape.ELLIPSE -> StrokeType.ELLIPSE
-        AiDiagramShape.RECTANGLE -> StrokeType.RECTANGLE
-        AiDiagramShape.ROUND_RECT -> StrokeType.ROUND_RECT
-        AiDiagramShape.CIRCLE -> StrokeType.CIRCLE
-        AiDiagramShape.TRIANGLE -> StrokeType.TRIANGLE
-    }
-
-    /**
-     * Converts a Gemini-generated labeled diagram (AiCanvasApi) into editable board strokes: one
-     * shape per part (plain colored shapes — already draggable/recolorable/resizable via the
-     * board's normal shape editing, no mindmap-specific toolbar needed), plus an outside text
-     * label and a straight leader line (a real CONNECTOR, so it follows either end when dragged)
-     * for each. Labels stack down the left or right side depending on which half of the diagram
-     * their part sits in, mirroring a typical textbook labeled diagram.
-     */
-    fun generateFromAiDiagram(parts: List<AiDiagramPart>, center: Offset): List<Stroke> {
-        if (parts.isEmpty()) return emptyList()
-
-        val diagramSize = 460f
-        val originX = center.x - diagramSize / 2f
-        val originY = center.y - diagramSize / 2f
-        fun toWorld(v: Float) = v / 1000f * diagramSize
-
-        data class Built(val part: AiDiagramPart, val shapeStroke: Stroke)
-
-        val built = parts.mapIndexed { index, part ->
-            val left = originX + toWorld(part.x)
-            val top = originY + toWorld(part.y)
-            val width = toWorld(part.width).coerceAtLeast(16f)
-            val height = toWorld(part.height).coerceAtLeast(16f)
-            val borderColor = aiNodeColor(part.colorKey, index)
-            val fillColor = lightenColor(borderColor, 0.82f)
-            val shapeStroke = Stroke(
-                id = part.id,
-                points = listOf(Offset(left, top), Offset(left + width, top + height)),
-                colorValue = borderColor,
-                fillColor = fillColor,
-                strokeWidth = 3f,
-                strokeType = diagramShapeStrokeType(part.shape),
-                cornerRadius = if (part.shape == AiDiagramShape.ROUND_RECT) 16f else 0f,
-                stickerKind = "diagram:part"
-            )
-            Built(part, shapeStroke)
-        }
-
-        val diagramCenterX = originX + diagramSize / 2f
-        val leftSide = built.filter { it.shapeStroke.bounds.center.x < diagramCenterX }
-            .sortedBy { it.shapeStroke.bounds.center.y }
-        val rightSide = built.filter { it.shapeStroke.bounds.center.x >= diagramCenterX }
-            .sortedBy { it.shapeStroke.bounds.center.y }
-
-        val labelWidth = 170f
-        val labelHeight = 40f
-        val labelGap = 60f
-        val labelSpacing = 56f
-
-        fun layoutSide(side: List<Built>, onLeft: Boolean): List<Stroke> {
-            if (side.isEmpty()) return emptyList()
-            val totalHeight = labelSpacing * (side.size - 1)
-            var y = center.y - totalHeight / 2f
-            val result = mutableListOf<Stroke>()
-            side.forEach { item ->
-                val labelX = if (onLeft) originX - labelGap - labelWidth else originX + diagramSize + labelGap
-                val labelId = "${item.part.id}_label"
-                val labelStroke = Stroke(
-                    id = labelId,
-                    points = listOf(Offset(labelX, y - labelHeight / 2f)),
-                    colorValue = PALETTE_DARK,
-                    strokeWidth = 18f,
-                    strokeType = StrokeType.TEXT,
-                    text = item.part.label,
-                    stickerKind = "diagram:label"
-                )
-                val anchorX = if (onLeft) item.shapeStroke.bounds.left else item.shapeStroke.bounds.right
-                val leader = Stroke(
-                    points = listOf(Offset(anchorX, item.shapeStroke.bounds.center.y), Offset(labelX, y)),
-                    colorValue = 0xFF94A3B8.toInt(),
-                    strokeWidth = 2.5f,
-                    strokeType = StrokeType.CONNECTOR,
-                    linkFromId = item.shapeStroke.id,
-                    linkToId = labelId,
-                    stickerKind = "straight"
-                )
-                result += labelStroke
-                result += leader
-                y += labelSpacing
-            }
-            return result
-        }
-
-        val labelsAndLeaders = layoutSide(leftSide, onLeft = true) + layoutSide(rightSide, onLeft = false)
-        return built.map { it.shapeStroke } + labelsAndLeaders
     }
 
     fun calculateBoundaryIntersection(rect: Rect, target: Offset): Offset {

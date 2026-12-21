@@ -30,7 +30,6 @@ import com.avitrisphare.whiteboard.domain.model.StrokeType
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
 import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
 import com.avitrisphare.whiteboard.data.remote.AiChapter
-import com.avitrisphare.whiteboard.data.remote.AiDiagramKind
 import com.avitrisphare.whiteboard.data.remote.AiWorksheetQuestionType
 import com.avitrisphare.whiteboard.data.remote.AiWorksheetResult
 import com.avitrisphare.whiteboard.data.remote.AiDiagramResult
@@ -47,6 +46,8 @@ import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
 import com.avitrisphare.whiteboard.data.remote.AiStandard
 import com.avitrisphare.whiteboard.data.remote.AiSubject
 import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
+import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
@@ -366,7 +367,8 @@ class CanvasViewModel @Inject constructor(
     private val noteRepository: NoteRepository,
     private val panelApi: PanelApi,
     private val aiTeacherApi: AiTeacherApi,
-    private val aiCanvasApi: AiCanvasApi
+    private val aiCanvasApi: AiCanvasApi,
+    private val formulaSolverApi: FormulaSolverApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -3646,10 +3648,12 @@ class CanvasViewModel @Inject constructor(
         return generated.map { it.id }
     }
 
-    /** Places an AI-generated labeled diagram (or its flowchart fallback) on the board. */
-    fun createAiDiagram(result: AiDiagramResult, center: Offset): List<String> {
-        saveToUndoStack()
-
+    /**
+     * Downloads and persists an AI-generated diagram image locally (same pattern as [addImage]:
+     * [storeImage] handles the http(s) fetch), then places it on the board as one draggable/
+     * resizable IMAGE stroke centered on [center].
+     */
+    suspend fun createAiDiagram(result: AiDiagramResult, center: Offset): List<String> {
         val boundary = getScreenWorldBounds()
         val effectiveCenter = MindmapEngine.calculateNonOverlappingCenter(
             existingStrokes = _state.value.strokes,
@@ -3657,25 +3661,49 @@ class CanvasViewModel @Inject constructor(
             boundary = boundary
         )
 
-        var generated = when (result.kind) {
-            AiDiagramKind.LABELED_DIAGRAM -> MindmapEngine.generateFromAiDiagram(result.parts, effectiveCenter)
-            AiDiagramKind.FLOWCHART -> {
-                var chain = MindmapEngine.generateFromAiNodes(result.nodes, AiMindMapType.FLOWCHART, effectiveCenter)
-                val rootId = result.nodes.minByOrNull { it.order }?.id
-                if (rootId != null) {
-                    chain = MindmapEngine.layoutTree(targetNodeId = rootId, strokes = chain, isHorizontal = false)
+        val (stored, dimensions) = withContext(Dispatchers.IO) {
+            val path = storeImage(result.imageUrl) ?: result.imageUrl
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (path.startsWith("/")) {
+                BitmapFactory.decodeFile(path, bounds)
+            } else {
+                runCatching {
+                    BitmapCache.openInputStream(context, path)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
                 }
-                if (result.loopBackToId != null) {
-                    chain = addFlowchartLoopBack(chain, result.nodes, result.loopBackToId)
-                }
-                chain
             }
+            val bmp = BitmapCache.decodeSampledBitmap(context, path, 2048)
+            if (bmp != null && path != result.imageUrl) {
+                BitmapCache.put(result.imageUrl, bmp)
+            }
+            Pair(path, Pair(bounds.outWidth, bounds.outHeight))
         }
 
+        val origW = dimensions.first.toFloat()
+        val origH = dimensions.second.toFloat()
+        val maxDim = 560f
+        val (imgW, imgH) = if (origW > 0 && origH > 0) {
+            val s = minOf(maxDim / origW, maxDim / origH).coerceAtMost(1f)
+            Pair((origW * s).coerceAtLeast(80f), (origH * s).coerceAtLeast(80f))
+        } else {
+            Pair(520f, 360f)
+        }
+
+        saveToUndoStack()
+        val newStroke = Stroke(
+            points = listOf(
+                Offset(effectiveCenter.x - imgW / 2f, effectiveCenter.y - imgH / 2f),
+                Offset(effectiveCenter.x + imgW / 2f, effectiveCenter.y + imgH / 2f)
+            ),
+            strokeType = StrokeType.IMAGE,
+            imageUri = stored,
+            colorValue = 0xFF6366F1.toInt()
+        )
         _state.update { s ->
             s.copy(
-                strokes = s.strokes + generated,
-                selectedStrokeIds = emptySet(),
+                strokes = s.strokes + newStroke,
+                selectedStrokeIds = setOf(newStroke.id),
                 currentTool = WhiteboardTool.SELECT,
                 canUndo = true,
                 canRedo = false
@@ -3683,10 +3711,10 @@ class CanvasViewModel @Inject constructor(
         }
         redoStack.clear()
         scheduleSave()
-        return generated.map { it.id }
+        return listOf(newStroke.id)
     }
 
-    /** Shared by [createAiMindMap] and [createAiDiagram]'s flowchart fallback. */
+    /** Shared by [createAiMindMap]'s flowchart fallback. */
     private fun addFlowchartLoopBack(
         strokes: List<Stroke>,
         nodes: List<AiMindMapNode>,
@@ -5970,6 +5998,45 @@ class CanvasViewModel @Inject constructor(
     ): ApiCall<AiWorksheetResult> = aiCanvasApi.generateWorksheet(
         topic, className, board, questionTypes, numberOfQuestions, marksPerQuestion, aiTeacherBearerToken()
     )
+
+    /** Exactly one of [text]/[imageBytes] should be set — see FormulaSolverApi.solve(). */
+    suspend fun solveFormula(
+        text: String?,
+        imageBytes: ByteArray?,
+        imageMimeType: String = "image/png"
+    ): ApiCall<FormulaSolveResult> =
+        formulaSolverApi.solve(text, imageBytes, imageMimeType, aiTeacherBearerToken())
+
+    /** Places the Formula Solver's answer and steps as a single resizable FRAME card. */
+    fun placeFormulaSolutionOnBoard(result: FormulaSolveResult, worldPoint: Offset) {
+        val text = buildString {
+            append("# Formula Solver\n\n")
+            append("**Problem:** ").append(result.recognizedInput).append("\n\n")
+            (result.math?.finalAnswer ?: result.chemistry?.finalAnswer)?.let {
+                append("**Answer:** ").append(it).append("\n\n")
+            }
+            if (result.steps.isNotEmpty()) {
+                append("## Steps\n")
+                result.steps.forEach { step ->
+                    append(step.order).append(". ")
+                    if (!step.expression.isNullOrBlank()) append(step.expression).append(" — ")
+                    append(step.explanation).append("\n")
+                }
+            }
+            val formulas = result.math?.formulas.orEmpty()
+            if (formulas.isNotEmpty()) {
+                append("\n## Formulas used\n")
+                formulas.forEach { append("- ").append(it).append("\n") }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
 
     private fun aiTeacherBearerToken(): String =
         PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()

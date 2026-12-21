@@ -6,6 +6,7 @@ import com.avitrisphare.whiteboard.data.live.LiveClassSockets
 import com.avitrisphare.whiteboard.data.live.LiveKitRoomPublisher
 import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
 import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
+import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
 import com.avitrisphare.whiteboard.data.remote.LiveClassApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.ThreeDModelsApi
@@ -68,4 +69,9 @@ object NetworkModule {
     @Singleton
     fun provideWhiteboardBackgroundsApi(client: OkHttpClient): WhiteboardBackgroundsApi =
         WhiteboardBackgroundsApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun provideFormulaSolverApi(client: OkHttpClient): FormulaSolverApi =
+        FormulaSolverApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
 }

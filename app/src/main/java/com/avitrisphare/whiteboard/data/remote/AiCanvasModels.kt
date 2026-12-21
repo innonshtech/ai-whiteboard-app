@@ -68,87 +68,23 @@ fun parseMindMap(json: String): ApiCall<AiMindMapResult> {
 
 // ── Diagram: POST /api/v1/ai-canvas/diagrams ───────────────────────────────────
 
-enum class AiDiagramKind { LABELED_DIAGRAM, FLOWCHART }
-
-enum class AiDiagramShape { ELLIPSE, RECTANGLE, ROUND_RECT, CIRCLE, TRIANGLE }
-
-data class AiDiagramPart(
-    val id: String,
-    val label: String,
-    val shape: AiDiagramShape,
-    val x: Float,
-    val y: Float,
-    val width: Float,
-    val height: Float,
-    val colorKey: String?
-)
-
 data class AiDiagramResult(
     val generationId: String,
     val title: String,
-    val kind: AiDiagramKind,
-    val parts: List<AiDiagramPart>,
-    val nodes: List<AiMindMapNode>,
-    val loopBackToId: String?,
+    val imageUrl: String,
     val createdAt: String?
 )
 
 fun parseDiagram(json: String): ApiCall<AiDiagramResult> {
     return try {
         val root = JsonParser.parseString(json).asJsonObject
-        val kindName = root.canvasStr("kind") ?: return ApiCall.Err("The server did not return a diagram kind")
-        val kind = try {
-            AiDiagramKind.valueOf(kindName)
-        } catch (_: IllegalArgumentException) {
-            return ApiCall.Err("Unknown diagram kind from the server: $kindName")
-        }
-        val parts = root.getAsJsonArray("parts")?.mapNotNull { el ->
-            if (!el.isJsonObject) return@mapNotNull null
-            val p = el.asJsonObject
-            val shapeName = p.canvasStr("shape") ?: return@mapNotNull null
-            val shape = try {
-                AiDiagramShape.valueOf(shapeName)
-            } catch (_: IllegalArgumentException) {
-                AiDiagramShape.ROUND_RECT
-            }
-            AiDiagramPart(
-                id = p.canvasStr("id") ?: return@mapNotNull null,
-                label = p.canvasStr("label") ?: return@mapNotNull null,
-                shape = shape,
-                x = p.canvasFloat("x") ?: return@mapNotNull null,
-                y = p.canvasFloat("y") ?: return@mapNotNull null,
-                width = p.canvasFloat("width") ?: return@mapNotNull null,
-                height = p.canvasFloat("height") ?: return@mapNotNull null,
-                colorKey = p.canvasStr("colorKey")
-            )
-        }.orEmpty()
-        val nodes = root.getAsJsonArray("nodes")?.mapNotNull { el ->
-            if (!el.isJsonObject) return@mapNotNull null
-            val n = el.asJsonObject
-            AiMindMapNode(
-                id = n.canvasStr("id") ?: return@mapNotNull null,
-                parentId = n.canvasStr("parentId"),
-                label = n.canvasStr("label") ?: return@mapNotNull null,
-                relationshipLabel = n.canvasStr("relationshipLabel"),
-                colorKey = n.canvasStr("colorKey"),
-                date = n.canvasStr("date"),
-                order = n.canvasInt("order") ?: 0
-            )
-        }.orEmpty()
-        if (kind == AiDiagramKind.LABELED_DIAGRAM && parts.isEmpty()) {
-            return ApiCall.Err("The generator returned no diagram parts")
-        }
-        if (kind == AiDiagramKind.FLOWCHART && nodes.isEmpty()) {
-            return ApiCall.Err("The generator returned no steps")
-        }
+        val imageUrl = root.canvasStr("imageUrl")
+        if (imageUrl.isNullOrBlank()) return ApiCall.Err("The generator returned no image")
         ApiCall.Ok(
             AiDiagramResult(
                 generationId = root.canvasStr("generationId").orEmpty(),
                 title = root.canvasStr("title").orEmpty(),
-                kind = kind,
-                parts = parts,
-                nodes = nodes,
-                loopBackToId = root.canvasStr("loopBackToId"),
+                imageUrl = imageUrl,
                 createdAt = root.canvasStr("createdAt")
             )
         )

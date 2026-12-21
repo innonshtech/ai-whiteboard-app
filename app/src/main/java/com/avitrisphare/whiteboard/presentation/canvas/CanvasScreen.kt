@@ -1680,6 +1680,7 @@ fun CanvasScreen(
     var show3DLibrary by remember { mutableStateOf(false) }
     var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
+    var showFormulaSolver by remember { mutableStateOf(false) }
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -4752,6 +4753,7 @@ fun CanvasScreen(
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
             onOpen3DLibrary = { show3DLibrary = true },
             onOpenVirtualLabs = { showVirtualLabsLibrary = true },
+            onOpenFormulaSolver = { showFormulaSolver = true },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -5054,6 +5056,26 @@ fun CanvasScreen(
                     showVirtualLabsLibrary = false
                     activeVirtualLabId = labId
                     activeVirtualLabTeacherMode = teacherMode
+                }
+            )
+        }
+
+        if (showFormulaSolver) {
+            FormulaSolverDialog(
+                viewModel = viewModel,
+                onDismiss = { showFormulaSolver = false },
+                onInsertToBoard = { result ->
+                    val screenCenter = if (canvasSize.width > 0f && canvasSize.height > 0f) {
+                        Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+                    } else {
+                        Offset(540f, 400f)
+                    }
+                    val center = CanvasTransform.screenToWorld(
+                        screenPoint = screenCenter,
+                        scale = canvasScale,
+                        offset = Offset(canvasOffsetX, canvasOffsetY)
+                    )
+                    viewModel.placeFormulaSolutionOnBoard(result, center)
                 }
             )
         }
