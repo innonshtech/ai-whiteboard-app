@@ -92,7 +92,13 @@ class PanelSessionStore(context: Context) {
                 email = email,
                 subject = prefs.getString(KEY_SUBJECT, null) ?: "Class",
                 accessToken = prefs.getString(KEY_ACCESS, null).orEmpty(),
-                refreshToken = prefs.getString(KEY_REFRESH, null)
+                refreshToken = prefs.getString(KEY_REFRESH, null),
+                schoolBoard = prefs.getString(KEY_SCHOOL_BOARD, null),
+                assignedStandards = prefs.getString(KEY_ASSIGNED_STANDARDS, null)
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: emptyList()
             )
         }
     )
@@ -144,6 +150,8 @@ class PanelSessionStore(context: Context) {
             .putString(KEY_SUBJECT, teacher.subject)
             .putString(KEY_ACCESS, teacher.accessToken)
             .putString(KEY_REFRESH, teacher.refreshToken)
+            .putString(KEY_SCHOOL_BOARD, teacher.schoolBoard)
+            .putString(KEY_ASSIGNED_STANDARDS, teacher.assignedStandards.joinToString(","))
             .apply()
     }
 
@@ -167,6 +175,8 @@ class PanelSessionStore(context: Context) {
             .remove(KEY_SUBJECT)
             .remove(KEY_ACCESS)
             .remove(KEY_REFRESH)
+            .remove(KEY_SCHOOL_BOARD)
+            .remove(KEY_ASSIGNED_STANDARDS)
             .apply()
     }
 
@@ -199,6 +209,8 @@ class PanelSessionStore(context: Context) {
         private const val KEY_SUBJECT = "teacher_subject"
         private const val KEY_ACCESS = "access_token"
         private const val KEY_REFRESH = "refresh_token"
+        private const val KEY_SCHOOL_BOARD = "school_board"
+        private const val KEY_ASSIGNED_STANDARDS = "assigned_standards"
         private const val KEY_DEMO_NOTE_ID = "demo_note_id"
         private const val KEY_UI_LOCALE = "ui_locale"
         private const val KEY_EXPIRES_AT = "expires_at"

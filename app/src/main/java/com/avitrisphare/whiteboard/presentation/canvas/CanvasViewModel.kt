@@ -5961,7 +5961,16 @@ class CanvasViewModel @Inject constructor(
 
     // ── AI Teacher: picker reads, generation calls, and board placement ──────
 
-    suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> = aiTeacherApi.getStandards()
+    suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> {
+        val result = aiTeacherApi.getStandards()
+        if (result !is ApiCall.Ok) return result
+        val assigned = PanelSessionStore(context).snapshot().teacher?.assignedStandards.orEmpty()
+        val assignedGrades = assigned
+            .mapNotNull { Regex("\\d+").find(it)?.value?.toIntOrNull() }
+            .toSet()
+        if (assignedGrades.isEmpty()) return result
+        return ApiCall.Ok(result.value.filter { it.value in assignedGrades })
+    }
 
     suspend fun aiTeacherMediums(): ApiCall<List<AiMedium>> = aiTeacherApi.getMediums()
 
