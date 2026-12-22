@@ -2647,11 +2647,31 @@ class CanvasViewModel @Inject constructor(
             _state.value.strokes.filter { it.id != id && isMindMapNode(it) }.map { it.bounds }
         } else emptyList()
 
-        val minW = 60f
-        val minH = 36f
+        val isYouTube = orig.isYouTubeWindow()
+        val minW = if (isYouTube) 240f else 60f
+        val minH = if (isYouTube) 240f / YOUTUBE_ASPECT_RATIO else 36f
 
         val isAspectLocked = orig.strokeType in lockedAspect
-        val proposed = if (isAspectLocked) {
+        val proposed = if (isYouTube) {
+            val anchor = when (hit.kind) {
+                ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
+                ShapeHandle.TOP_RIGHT -> Offset(initialBounds.left, initialBounds.bottom)
+                ShapeHandle.BOTTOM_LEFT -> Offset(initialBounds.right, initialBounds.top)
+                ShapeHandle.BOTTOM_RIGHT -> Offset(initialBounds.left, initialBounds.top)
+                else -> Offset(initialBounds.left, initialBounds.top)
+            }
+            val lockedPt = lockToAspectRatio(anchor, point, YOUTUBE_ASPECT_RATIO)
+            var left = minOf(anchor.x, lockedPt.x)
+            var top = minOf(anchor.y, lockedPt.y)
+            var right = maxOf(anchor.x, lockedPt.x)
+            var bottom = maxOf(anchor.y, lockedPt.y)
+            var width = maxOf(right - left, minW)
+            var height = maxOf(width / YOUTUBE_ASPECT_RATIO, minH)
+            width = height * YOUTUBE_ASPECT_RATIO
+            if (lockedPt.x >= anchor.x) right = left + width else left = right - width
+            if (lockedPt.y >= anchor.y) bottom = top + height else top = bottom - height
+            Rect(left, top, right, bottom)
+        } else if (isAspectLocked) {
             val anchor = when (hit.kind) {
                 ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
                 ShapeHandle.TOP_RIGHT -> Offset(initialBounds.left, initialBounds.bottom)

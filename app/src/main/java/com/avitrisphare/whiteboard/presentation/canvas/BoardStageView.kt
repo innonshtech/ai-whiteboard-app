@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Region
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.net.Uri
@@ -449,7 +450,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             return false
         }
         val hit = mediaUnder(event.x, event.y) ?: return false
-        val strokeId = (hit.tag as? String) ?: ((hit.parent as? View)?.tag as? String)
+        val strokeId = mediaStrokeId(hit)
         if (tool == WhiteboardTool.SELECT || tool == WhiteboardTool.LASSO) {
             val stroke = strokes.firstOrNull { it.id == strokeId }
             if (stroke != null) {
@@ -467,6 +468,13 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             }
         }
         return hit is WebView || hit is TextureView
+    }
+
+    fun shouldBlockInkOverYouTube(event: MotionEvent, tool: WhiteboardTool): Boolean {
+        if (!tool.blocksInkOverYouTube()) return false
+        val worldX = (event.x - offsetX) / scale.coerceAtLeast(0.001f)
+        val worldY = (event.y - offsetY) / scale.coerceAtLeast(0.001f)
+        return youtubeWindowAt(strokes, Offset(worldX, worldY)) != null
     }
 
     fun deliverToMedia(event: MotionEvent) {
@@ -524,11 +532,42 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     }
 
     private fun mediaUnder(x: Float, y: Float): View? {
+        val headerPx = (36f * density.density).toInt()
         for (index in media.childCount - 1 downTo 0) {
             val child = media.getChildAt(index)
-            if (x >= child.left && x <= child.right && y >= child.top && y <= child.bottom) {
-                return if (child is FrameLayout && child.childCount > 0) child.getChildAt(0) else child
+            if (x < child.left || x > child.right || y < child.top || y > child.bottom) continue
+            val strokeId = child.tag as? String
+            val youtube = strokeId != null && strokes.any { it.id == strokeId && it.isYouTubeWindow() }
+            if (youtube && y - child.top <= headerPx) {
+                return null
             }
+            val localX = x - child.left
+            val localY = y - child.top
+            findInteractiveMedia(child, localX, localY)?.let { return it }
+            if (child is FrameLayout && child.childCount > 0) return child.getChildAt(0)
+            return child
+        }
+        return null
+    }
+
+    private fun findInteractiveMedia(view: View, x: Float, y: Float): View? {
+        if (view is WebView || view is TextureView) {
+            if (x >= 0f && y >= 0f && x <= view.width && y <= view.height) return view
+        }
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                findInteractiveMedia(child, x - child.left, y - child.top)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun mediaStrokeId(hit: View): String? {
+        var current: View? = hit
+        while (current != null && current !== this) {
+            (current.tag as? String)?.let { return it }
+            current = current.parent as? View
         }
         return null
     }
@@ -601,6 +640,9 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         params.topMargin = top
         view.layoutParams = params
         view.requestLayout()
+        if (stroke.isYouTubeWindow()) {
+            findWebView(view)?.evaluateJavascript("window.fitPlayer && window.fitPlayer()", null)
+        }
     }
 
     private fun createMedia(stroke: Stroke): View {
@@ -677,18 +719,30 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     private fun webEmbedView(stroke: Stroke): View {
         val d = context.resources.displayMetrics.density
         val headerHeight = (36f * d).toInt()
+        val videoId = youtubeVideoId(stroke.text)
+        val isYouTube = videoId != null
 
-        val container = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = stroke.id
-            val outline = GradientDrawable().apply {
-                setColor(android.graphics.Color.WHITE)
-                setStroke((1.5f * d).toInt(), android.graphics.Color.parseColor("#94A3B8"))
-                cornerRadius = 10f * d
+        val outline = GradientDrawable().apply {
+            setColor(android.graphics.Color.BLACK)
+            setStroke((1.5f * d).toInt(), android.graphics.Color.parseColor("#94A3B8"))
+            cornerRadius = 10f * d
+        }
+
+        val container = if (isYouTube) {
+            FrameLayout(context).apply {
+                tag = stroke.id
+                background = outline
+                elevation = 6f * d
+                clipToOutline = true
             }
-            background = outline
-            elevation = 6f * d
-            clipToOutline = true
+        } else {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                tag = stroke.id
+                background = outline.apply { setColor(android.graphics.Color.WHITE) }
+                elevation = 6f * d
+                clipToOutline = true
+            }
         }
 
         val header = LinearLayout(context).apply {
@@ -697,9 +751,6 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             setPadding((10f * d).toInt(), 0, (8f * d).toInt(), 0)
             setBackgroundColor(android.graphics.Color.parseColor("#E2E8F0"))
         }
-
-        val videoId = youtubeVideoId(stroke.text)
-        val isYouTube = videoId != null
 
         val icon = ImageView(context).apply {
             setImageResource(if (isYouTube) android.R.drawable.ic_media_play else android.R.drawable.ic_menu_compass)
@@ -790,10 +841,18 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = true
+            if (isYouTube) {
+                settings.useWideViewPort = false
+                settings.loadWithOverviewMode = false
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
+                setInitialScale(100)
+            } else {
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.setSupportZoom(true)
+                settings.builtInZoomControls = true
+            }
             settings.displayZoomControls = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.userAgentString =
@@ -864,22 +923,47 @@ class BoardStageView(context: Context) : FrameLayout(context) {
                     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
                     <meta name="referrer" content="strict-origin-when-cross-origin">
                     <style>
-                      * { box-sizing: border-box; }
-                      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #000; }
-                      iframe { width: 100%; height: 100%; border: none; }
+                      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+                      .player { position: absolute; inset: 0; }
+                      iframe {
+                        position: absolute; top: 0; left: 0;
+                        width: 100% !important; height: 100% !important;
+                        border: 0; display: block;
+                      }
                     </style>
                     </head>
                     <body>
-                    <iframe
+                    <div class="player">
+                    <iframe id="yt"
                       src="$originUrl/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=$originUrl"
                       referrerpolicy="strict-origin-when-cross-origin"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                       allowfullscreen>
                     </iframe>
+                    </div>
+                    <script>
+                      function fitPlayer() {
+                        var w = document.documentElement.clientWidth || window.innerWidth || 0;
+                        var h = document.documentElement.clientHeight || window.innerHeight || 0;
+                        var iframe = document.getElementById('yt');
+                        if (!iframe || w <= 0 || h <= 0) return;
+                        iframe.style.width = w + 'px';
+                        iframe.style.height = h + 'px';
+                      }
+                      window.addEventListener('resize', fitPlayer);
+                      window.addEventListener('orientationchange', fitPlayer);
+                      document.addEventListener('DOMContentLoaded', fitPlayer);
+                      fitPlayer();
+                    </script>
                     </body>
                     </html>
                 """.trimIndent()
                 loadDataWithBaseURL(originUrl, iframeHtml, "text/html", "UTF-8", null)
+                addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                    if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                        (v as? WebView)?.evaluateJavascript("window.fitPlayer && window.fitPlayer()", null)
+                    }
+                }
             } else {
                 val headers = mapOf("Referer" to "https://www.google.com")
                 loadUrl(stroke.text, headers)
@@ -938,8 +1022,14 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         }
         header.addView(closeBtn)
 
-        container.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headerHeight))
-        container.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (isYouTube) {
+            container.addView(web, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            container.addView(header, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, headerHeight))
+        } else {
+            val host = container as LinearLayout
+            host.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headerHeight))
+            host.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
 
         return container
     }
@@ -1055,9 +1145,24 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         private val path = Path()
         private val liveScope = CanvasDrawScope()
 
+        private fun clipOutYouTubeWindows(canvas: android.graphics.Canvas) {
+            for (stroke in strokes) {
+                if (!stroke.isYouTubeWindow()) continue
+                val b = stroke.bounds
+                val left = offsetX + b.left * scale
+                val top = offsetY + b.top * scale
+                val right = offsetX + b.right * scale
+                val bottom = offsetY + b.bottom * scale
+                if (right <= left || bottom <= top) continue
+                @Suppress("DEPRECATION")
+                canvas.clipRect(left, top, right, bottom, Region.Op.DIFFERENCE)
+            }
+        }
+
         override fun onDraw(canvas: android.graphics.Canvas) {
             if (activeLiveStrokes.isNotEmpty()) {
                 canvas.save()
+                clipOutYouTubeWindows(canvas)
                 canvas.translate(offsetX, offsetY)
                 canvas.scale(scale, scale)
                 for (s in activeLiveStrokes) {
@@ -1074,14 +1179,18 @@ class BoardStageView(context: Context) : FrameLayout(context) {
             if ((stroke == null || stroke.points.isEmpty()) && (active == null || active.points.isEmpty())) return
             val s = if (active != null && active.points.isNotEmpty()) active else stroke!!
             if (s.points.size >= 2 && (isEditableShape(s.strokeType) || s.strokeType == StrokeType.FRAME)) {
+                canvas.save()
+                clipOutYouTubeWindows(canvas)
                 liveScope.draw(density, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas), Size(width.toFloat(), height.toFloat())) {
                     inPageSpace(offsetX, offsetY, scale) {
                         renderStroke(context, s, scale, false)
                     }
                 }
+                canvas.restore()
                 return
             }
             canvas.save()
+            clipOutYouTubeWindows(canvas)
             canvas.translate(offsetX, offsetY)
             canvas.scale(scale, scale)
 

@@ -12,36 +12,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,94 +49,114 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.PanelHomeworkAttachment
+import com.avitrisphare.whiteboard.data.remote.PanelHomeworkItem
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
-import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
-@Immutable
-data class HomeworkItem(
-    val id: String,
-    val title: String,
-    val subject: String,
-    val classroomName: String,
-    val description: String,
-    val dueDate: String,
-    val totalStudents: Int,
-    val submittedCount: Int,
-    val pendingReviewCount: Int,
-    val hasBoardAttachment: Boolean = false,
-    val status: String = "ACTIVE"
-)
+internal fun filterHomeworkForPanel(
+    items: List<PanelHomeworkItem>,
+    classroomId: String?,
+    classroomName: String,
+    subject: String
+): List<PanelHomeworkItem> {
+    val cleanSubject = subject.trim()
+    return items.filter { item ->
+        val classMatches = when {
+            !classroomId.isNullOrBlank() && item.classroomId.isNotBlank() ->
+                item.classroomId == classroomId
+            classroomName.isNotBlank() && item.classroomName.isNotBlank() ->
+                item.classroomName.equals(classroomName, ignoreCase = true)
+            else -> true
+        }
+        val subjectMatches = cleanSubject.isBlank() ||
+            item.subject.equals(cleanSubject, ignoreCase = true)
+        val notDraft = !item.status.equals("DRAFT", ignoreCase = true)
+        classMatches && subjectMatches && notDraft
+    }
+}
+
+private fun formatHomeworkDueDate(raw: String): String {
+    if (raw.isBlank()) return "—"
+    val patterns = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+        "yyyy-MM-dd'T'HH:mm:ssX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd"
+    )
+    for (pattern in patterns) {
+        try {
+            val parser = SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val parsed = parser.parse(raw) ?: continue
+            return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(parsed)
+        } catch (_: Exception) {
+        }
+    }
+    return raw
+}
 
 @Composable
 fun HomeworkScreen(
     teacher: PanelTeacher,
     schoolName: String,
     classroomName: String,
+    classroomId: String?,
     subject: String,
+    panelApi: PanelApi,
     onBack: () -> Unit
 ) {
     val todayDate = remember {
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
     }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableStateOf("ACTIVE") }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var viewingHomework by remember { mutableStateOf<HomeworkItem?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableStateOf(0) }
+    var homeworkList by remember { mutableStateOf<List<PanelHomeworkItem>>(emptyList()) }
+    var viewingHomework by remember { mutableStateOf<PanelHomeworkItem?>(null) }
+    var previewingAttachment by remember { mutableStateOf<PanelHomeworkAttachment?>(null) }
 
-    val homeworkList = remember {
-        mutableStateListOf(
-            HomeworkItem(
-                id = "hw-1",
-                title = "Quadratic Equations Exercise 4.2",
-                subject = "Mathematics",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                description = "Solve questions 1 to 15 from Chapter 4 Exercise 4.2. Show all working steps clearly including quadratic formula derivation.",
-                dueDate = "Tomorrow, 05:00 PM",
-                totalStudents = 38,
-                submittedCount = 26,
-                pendingReviewCount = 8,
-                hasBoardAttachment = true
-            ),
-            HomeworkItem(
-                id = "hw-2",
-                title = "Electromagnetic Induction & Faraday's Laws",
-                subject = "Physics",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                description = "Complete the observation worksheet for magnetic flux diagrams drawn on today's whiteboard. Write 2-page reflection on Lenz law experiments.",
-                dueDate = "Saturday, 11:59 PM",
-                totalStudents = 38,
-                submittedCount = 14,
-                pendingReviewCount = 14,
-                hasBoardAttachment = true
-            ),
-            HomeworkItem(
-                id = "hw-3",
-                title = "Reflection & Refraction Ray Diagrams",
-                subject = "Physics",
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                description = "Draw ray diagrams for concave and convex mirrors with object at 6 different standard positions (infinity, C, between C & F, F, between F & P).",
-                dueDate = "Completed 2 days ago",
-                totalStudents = 38,
-                submittedCount = 37,
-                pendingReviewCount = 0,
-                hasBoardAttachment = false,
-                status = "COMPLETED"
-            )
+    LaunchedEffect(teacher.accessToken, classroomId, classroomName, subject, reloadNonce) {
+        isLoading = true
+        errorMessage = null
+        val resolvedClassId = panelApi.resolveClassroomId(
+            accessToken = teacher.accessToken,
+            preferredClassroomId = classroomId,
+            classroomName = classroomName
         )
+        when (val res = panelApi.getHomeworkList(teacher.accessToken, resolvedClassId)) {
+            is ApiCall.Ok -> {
+                homeworkList = filterHomeworkForPanel(
+                    items = res.value,
+                    classroomId = resolvedClassId ?: classroomId,
+                    classroomName = classroomName,
+                    subject = subject
+                )
+            }
+            is ApiCall.Err -> {
+                errorMessage = res.message
+            }
+        }
+        isLoading = false
     }
 
-    val filteredList = remember(activeTab, homeworkList.toList()) {
-        homeworkList.filter {
-            if (activeTab == "ACTIVE") it.status == "ACTIVE" else it.status == "COMPLETED"
-        }
+    val activeItems = remember(homeworkList) {
+        homeworkList.filter { it.status == "ACTIVE" || it.status == "OVERDUE" }
     }
+    val pastItems = remember(homeworkList) {
+        homeworkList.filter { it.status != "ACTIVE" && it.status != "OVERDUE" }
+    }
+    val filteredList = if (activeTab == "ACTIVE") activeItems else pastItems
 
     Box(
         modifier = Modifier
@@ -151,42 +169,43 @@ fun HomeworkScreen(
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. TOP HEADER
+            // 1. TOP HEADER (View-only — assigned from Teacher App)
             IFPScreenHeader(
-                title = "Assign Homework",
-                subtitle = "Student Assignments & Submissions · $todayDate",
+                title = "Homework",
+                subtitle = "Assigned from Teacher App · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
                 schoolName = schoolName,
-                classroomName = classroomName.ifBlank { "Class 10-A" },
-                subject = subject.ifBlank { "Physics" },
+                classroomName = classroomName.ifBlank { "Class" },
+                subject = subject.ifBlank { "All Subjects" },
                 actions = {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(EntryGradient)
-                            .clickable { showCreateDialog = true }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .background(Color.White)
+                            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
+                            .clickable(enabled = !isLoading) { reloadNonce++ }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = Color.White,
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh homework",
+                            tint = Color(0xFF334155),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = "Assign New Homework",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
+                            text = "Refresh",
+                            color = Color(0xFF334155),
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp
                         )
                     }
                 }
             )
 
-            // 2. TAB CONTROLS & STATS BAR
+            // 2. TAB CONTROLS & CONTEXT BAR
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -211,7 +230,7 @@ fun HomeworkScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Active Homework (${homeworkList.count { it.status == "ACTIVE" }})",
+                            text = "Active Homework (${activeItems.size})",
                             color = if (activeTab == "ACTIVE") Color(0xFF2563EB) else Color(0xFF64748B),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -225,7 +244,7 @@ fun HomeworkScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Past & Reviewed (${homeworkList.count { it.status == "COMPLETED" }})",
+                            text = "Past & Closed (${pastItems.size})",
                             color = if (activeTab == "COMPLETED") Color(0xFF2563EB) else Color(0xFF64748B),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -236,192 +255,130 @@ fun HomeworkScreen(
                 Spacer(Modifier.weight(1f))
 
                 Text(
-                    text = "Showing tasks for ${classroomName.ifBlank { "Class 10-A" }}",
+                    text = buildString {
+                        append(teacher.name)
+                        if (classroomName.isNotBlank()) append(" · $classroomName")
+                        if (subject.isNotBlank()) append(" · $subject")
+                    },
                     color = Color(0xFF64748B),
                     fontSize = 12.sp
                 )
             }
 
             // 3. HOMEWORK LIST
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth()
             ) {
-                items(filteredList, key = { it.id }, contentType = { "homework" }) { item ->
-                    HomeworkCard(
-                        item = item,
-                        onClick = { viewingHomework = item }
-                    )
+                when {
+                    isLoading -> {
+                        CircularProgressIndicator(
+                            color = Color(0xFF2563EB),
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+                    errorMessage != null -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                color = Color(0xFFDC2626),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            TextButton(onClick = { reloadNonce++ }) {
+                                Text("Retry", color = Color(0xFF2563EB), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    filteredList.isEmpty() -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MenuBook,
+                                contentDescription = null,
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = if (activeTab == "ACTIVE") {
+                                    "No active homework assigned for ${classroomName.ifBlank { "this class" }}${if (subject.isNotBlank()) " ($subject)" else ""}"
+                                } else {
+                                    "No past homework found"
+                                },
+                                color = Color(0xFF64748B),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Homework assigned from the Teacher App appears here.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(filteredList, key = { it.id }, contentType = { "homework" }) { item ->
+                                HomeworkCard(
+                                    item = item,
+                                    onClick = { viewingHomework = item }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 20.dp)
-        )
-
-        // 4. CREATE HOMEWORK DIALOG
-        if (showCreateDialog) {
-            var titleInput by remember { mutableStateOf("") }
-            var descInput by remember { mutableStateOf("") }
-            var attachBoardNotes by remember { mutableStateOf(true) }
-
-            AlertDialog(
-                onDismissRequest = { showCreateDialog = false },
-                title = {
-                    Text(
-                        text = "Assign New Homework",
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0F172A)
-                    )
-                },
-                text = {
-                    Column(
-                        modifier = Modifier.width(500.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = titleInput,
-                            onValueChange = { titleInput = it },
-                            label = { Text("Homework Title") },
-                            placeholder = { Text("e.g. Chapter 4 Exercise Problems 1-10") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = classroomName.ifBlank { "Class 10-A" },
-                                onValueChange = {},
-                                label = { Text("Target Class") },
-                                enabled = false,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = subject.ifBlank { "Physics" },
-                                onValueChange = {},
-                                label = { Text("Subject") },
-                                enabled = false,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = descInput,
-                            onValueChange = { descInput = it },
-                            label = { Text("Instructions & Guidelines") },
-                            placeholder = { Text("Describe tasks, questions to solve, or submission requirements...") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(100.dp),
-                            maxLines = 4
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFEFF6FF))
-                                .border(1.dp, Color(0xFFDBEAFE), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Draw,
-                                contentDescription = null,
-                                tint = Color(0xFF2563EB),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Attach today's Whiteboard Notes",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF1E40AF)
-                                )
-                                Text(
-                                    text = "Students receive canvas slides as reference PDF",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF3B82F6)
-                                )
-                            }
-                            Switch(
-                                checked = attachBoardNotes,
-                                onCheckedChange = { attachBoardNotes = it }
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            if (titleInput.isNotBlank()) {
-                                homeworkList.add(
-                                    0,
-                                    HomeworkItem(
-                                        id = "hw-${System.currentTimeMillis()}",
-                                        title = titleInput.trim(),
-                                        subject = subject.ifBlank { "Physics" },
-                                        classroomName = classroomName.ifBlank { "Class 10-A" },
-                                        description = descInput.trim().ifBlank { "Complete assigned questions." },
-                                        dueDate = "In 2 days, 05:00 PM",
-                                        totalStudents = 38,
-                                        submittedCount = 0,
-                                        pendingReviewCount = 0,
-                                        hasBoardAttachment = attachBoardNotes
-                                    )
-                                )
-                                showCreateDialog = false
-                                scope.launch {
-                                    snackbar.showSnackbar("Homework assigned and notified to ${classroomName.ifBlank { "Class 10-A" }}!")
-                                }
-                            }
-                        }
-                    ) {
-                        Text("Publish to Class", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCreateDialog = false }) {
-                        Text("Cancel", color = Color(0xFF64748B))
-                    }
-                },
-                containerColor = Color.White,
-                shape = RoundedCornerShape(18.dp)
-            )
-        }
-
-        // 5. VIEW HOMEWORK DETAIL MODAL
-        if (viewingHomework != null) {
-            val hw = viewingHomework!!
+        // 4. VIEW HOMEWORK DETAIL MODAL (Preview-only attachments)
+        val hw = viewingHomework
+        if (hw != null) {
             AlertDialog(
                 onDismissRequest = { viewingHomework = null },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(imageVector = Icons.Default.MenuBook, contentDescription = null, tint = Color(0xFF059669))
+                        Icon(
+                            imageVector = Icons.Default.MenuBook,
+                            contentDescription = null,
+                            tint = Color(0xFF059669)
+                        )
                         Spacer(Modifier.width(8.dp))
-                        Text(hw.title, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), fontSize = 16.sp)
+                        Text(
+                            hw.title,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A),
+                            fontSize = 16.sp
+                        )
                     }
                 },
                 text = {
                     Column(
-                        modifier = Modifier.width(500.dp),
+                        modifier = Modifier
+                            .width(520.dp)
+                            .heightIn(max = 460.dp)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = hw.description,
-                            color = Color(0xFF334155),
-                            fontSize = 13.sp
-                        )
-
-                        Spacer(Modifier.height(2.dp))
+                        if (hw.description.isNotBlank()) {
+                            Text(
+                                text = hw.description,
+                                color = Color(0xFF334155),
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                        }
 
                         Row(
                             modifier = Modifier
@@ -433,7 +390,7 @@ fun HomeworkScreen(
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Class Roster", color = Color(0xFF64748B), fontSize = 11.sp)
+                                Text("Total Students", color = Color(0xFF64748B), fontSize = 11.sp)
                                 Text("${hw.totalStudents}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF0F172A))
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -446,23 +403,81 @@ fun HomeworkScreen(
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Due Date", color = Color(0xFF64748B), fontSize = 11.sp)
-                                Text(hw.dueDate, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color(0xFF2563EB))
+                                Text(
+                                    formatHomeworkDueDate(hw.dueDate),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF2563EB)
+                                )
                             }
                         }
 
-                        if (hw.hasBoardAttachment) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF0FDF4))
-                                    .border(1.dp, Color(0xFFDCFCE7), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.AttachFile, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Whiteboard notes (.PDF) attached to this assignment", color = Color(0xFF15803D), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        if (hw.attachments.isNotEmpty()) {
+                            Text(
+                                text = "Attachments (${hw.attachments.size}) — Tap to Preview",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                hw.attachments.forEach { attachment ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFF0FDF4))
+                                            .border(1.dp, Color(0xFFBBF7D0), RoundedCornerShape(10.dp))
+                                            .clickable { previewingAttachment = attachment }
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AttachFile,
+                                            contentDescription = null,
+                                            tint = Color(0xFF16A34A),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = attachment.name,
+                                                color = Color(0xFF15803D),
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (attachment.size.isNotBlank()) {
+                                                Text(
+                                                    text = attachment.size,
+                                                    color = Color(0xFF16A34A),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color.White)
+                                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Visibility,
+                                                contentDescription = "Preview",
+                                                tint = Color(0xFF15803D),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "Preview",
+                                                color = Color(0xFF15803D),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -476,14 +491,26 @@ fun HomeworkScreen(
                 shape = RoundedCornerShape(18.dp)
             )
         }
+
+        // 5. ATTACHMENT PREVIEW DIALOG (No download option)
+        val previewAttachment = previewingAttachment
+        if (previewAttachment != null) {
+            HomeworkAttachmentPreviewDialog(
+                attachment = previewAttachment,
+                panelApi = panelApi,
+                accessToken = teacher.accessToken,
+                onDismiss = { previewingAttachment = null }
+            )
+        }
     }
 }
 
 @Composable
 private fun HomeworkCard(
-    item: HomeworkItem,
+    item: PanelHomeworkItem,
     onClick: () -> Unit
 ) {
+    val isActive = item.status == "ACTIVE" || item.status == "OVERDUE"
     val progress = if (item.totalStudents > 0) item.submittedCount.toFloat() / item.totalStudents.toFloat() else 0f
     val pct = (progress * 100).toInt()
 
@@ -497,135 +524,139 @@ private fun HomeworkCard(
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Icon
         Box(
             modifier = Modifier
                 .size(42.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (item.status == "ACTIVE") Color(0xFFECFDF5) else Color(0xFFF1F5F9))
+                .background(if (isActive) Color(0xFFECFDF5) else Color(0xFFF1F5F9))
                 .border(
                     1.dp,
-                    if (item.status == "ACTIVE") Color(0xFFD1FAE5) else Color(0xFFE2E8F0),
+                    if (isActive) Color(0xFFD1FAE5) else Color(0xFFE2E8F0),
                     RoundedCornerShape(10.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (item.status == "ACTIVE") Icons.Default.MenuBook else Icons.Default.CheckCircle,
+                imageVector = if (isActive) Icons.Default.MenuBook else Icons.Default.CheckCircle,
                 contentDescription = null,
-                tint = if (item.status == "ACTIVE") Color(0xFF059669) else Color(0xFF64748B),
+                tint = if (isActive) Color(0xFF059669) else Color(0xFF64748B),
                 modifier = Modifier.size(20.dp)
             )
         }
 
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
 
-        // Info
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = item.title,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
                     color = Color(0xFF0F172A),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFFF5F3FF))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(text = item.subject, color = Color(0xFF7C3AED), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-                if (item.hasBoardAttachment) {
-                    Spacer(Modifier.width(6.dp))
+                if (item.subject.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color(0xFFEFF6FF))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(text = "Board Notes Attached", color = Color(0xFF2563EB), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = item.subject,
+                            color = Color(0xFF2563EB),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (item.attachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFF0FDF4))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.AttachFile, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(11.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "${item.attachments.size}",
+                            color = Color(0xFF15803D),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(3.dp))
+            if (item.description.isNotBlank()) {
+                Text(
+                    text = item.description,
+                    color = Color(0xFF64748B),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-            Text(
-                text = item.description,
-                color = Color(0xFF64748B),
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            // Submission Progress Bar
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(0.85f)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                LinearProgressIndicator(
-                    progress = progress,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(999.dp)),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = "Due: ${formatHomeworkDueDate(item.dueDate)}",
+                        color = Color(0xFF64748B),
+                        fontSize = 11.sp
+                    )
+                }
+                Text(
+                    text = "${item.submittedCount}/${item.totalStudents} Submitted ($pct%)",
                     color = Color(0xFF059669),
-                    trackColor = Color(0xFFE2E8F0)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "${item.submittedCount}/${item.totalStudents} submitted ($pct%)",
-                    color = Color(0xFF475569),
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.SemiBold
                 )
             }
+
+            LinearProgressIndicator(
+                progress = progress.coerceIn(0f, 1f),
+                modifier = Modifier
+                    .fillMaxWidth(0.5f)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = if (isActive) Color(0xFF059669) else Color(0xFF94A3B8),
+                trackColor = Color(0xFFF1F5F9)
+            )
         }
 
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
 
-        // Due date & Status
-        Column(horizontalAlignment = Alignment.End) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Schedule,
-                    contentDescription = null,
-                    tint = Color(0xFF64748B),
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = item.dueDate,
-                    color = if (item.status == "ACTIVE") Color(0xFFD97706) else Color(0xFF64748B),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp
-                )
-            }
-            if (item.pendingReviewCount > 0) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "${item.pendingReviewCount} pending review",
-                    color = Color(0xFF2563EB),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "View",
+                color = Color(0xFF2563EB),
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+            )
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = Color(0xFF2563EB),
+                modifier = Modifier.size(16.dp)
+            )
         }
-
-        Spacer(Modifier.width(8.dp))
-
-        Icon(
-            imageVector = Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = Color(0xFF94A3B8),
-            modifier = Modifier.size(18.dp)
-        )
     }
 }

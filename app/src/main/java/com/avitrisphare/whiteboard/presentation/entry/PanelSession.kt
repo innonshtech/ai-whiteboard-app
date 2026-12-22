@@ -98,7 +98,8 @@ class PanelSessionStore(context: Context) {
                     ?.split(",")
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
-                    ?: emptyList()
+                    ?: emptyList(),
+                schoolId = prefs.getString(KEY_TEACHER_SCHOOL_ID, null)
             )
         }
     )
@@ -152,6 +153,7 @@ class PanelSessionStore(context: Context) {
             .putString(KEY_REFRESH, teacher.refreshToken)
             .putString(KEY_SCHOOL_BOARD, teacher.schoolBoard)
             .putString(KEY_ASSIGNED_STANDARDS, teacher.assignedStandards.joinToString(","))
+            .putString(KEY_TEACHER_SCHOOL_ID, teacher.schoolId)
             .apply()
     }
 
@@ -177,6 +179,7 @@ class PanelSessionStore(context: Context) {
             .remove(KEY_REFRESH)
             .remove(KEY_SCHOOL_BOARD)
             .remove(KEY_ASSIGNED_STANDARDS)
+            .remove(KEY_TEACHER_SCHOOL_ID)
             .apply()
     }
 
@@ -211,6 +214,7 @@ class PanelSessionStore(context: Context) {
         private const val KEY_REFRESH = "refresh_token"
         private const val KEY_SCHOOL_BOARD = "school_board"
         private const val KEY_ASSIGNED_STANDARDS = "assigned_standards"
+        private const val KEY_TEACHER_SCHOOL_ID = "teacher_school_id"
         private const val KEY_DEMO_NOTE_ID = "demo_note_id"
         private const val KEY_UI_LOCALE = "ui_locale"
         private const val KEY_EXPIRES_AT = "expires_at"
