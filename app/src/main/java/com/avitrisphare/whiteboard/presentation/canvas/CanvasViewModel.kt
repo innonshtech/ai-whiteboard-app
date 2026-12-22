@@ -5973,8 +5973,25 @@ class CanvasViewModel @Inject constructor(
     suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
         aiTeacherApi.getTopicTree(bookId)
 
-    suspend fun generateLessonPlan(topicId: String): ApiCall<AiLessonPlan> =
-        aiTeacherApi.generateLessonPlan(topicId, aiTeacherBearerToken())
+    suspend fun generateLessonPlan(topicId: String, durationMinutes: Int = 40): ApiCall<AiLessonPlan> =
+        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken())
+
+    suspend fun regenerateLessonPlanSection(
+        topicId: String,
+        durationMinutes: Int,
+        section: String,
+        current: AiLessonPlan
+    ): ApiCall<AiLessonPlan> =
+        aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken())
+
+    suspend fun saveLessonPlan(
+        topicId: String,
+        title: String,
+        durationMinutes: Int,
+        plan: AiLessonPlan,
+        pdfBase64: String?
+    ): ApiCall<com.avitrisphare.whiteboard.data.remote.AiSavedLessonPlan> =
+        aiTeacherApi.saveLessonPlan(topicId, title, durationMinutes, plan, pdfBase64, aiTeacherBearerToken())
 
     suspend fun generateQuiz(topicId: String, questionType: String, count: Int, difficulty: String): ApiCall<AiQuiz> =
         aiTeacherApi.generateQuiz(topicId, questionType, count, difficulty, aiTeacherBearerToken())
@@ -6084,9 +6101,19 @@ class CanvasViewModel @Inject constructor(
                 plan.classroomActivities.forEach { append("- ").append(it).append("\n") }
                 append("\n")
             }
+            if (plan.homework.isNotEmpty()) {
+                append("## Homework\n")
+                plan.homework.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
             if (plan.assignmentIdeas.isNotEmpty()) {
                 append("## Assessment ideas\n")
                 plan.assignmentIdeas.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
+            if (plan.expectedLearningOutcomes.isNotEmpty()) {
+                append("## Expected learning outcomes\n")
+                plan.expectedLearningOutcomes.forEach { append("- ").append(it).append("\n") }
             }
         }.trimEnd()
         commitStroke(
