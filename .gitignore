@@ -40,6 +40,7 @@ app/schemas/
 # Documents and reports
 *.pdf
 *.html
+!app/src/main/assets/**/*.html
 logo/
 AVITRI_SPHARE_*.md
 *.py

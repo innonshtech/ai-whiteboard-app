@@ -84,7 +84,6 @@ import androidx.compose.ui.res.stringResource
 import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.presentation.common.LanguageSelectionDialog
-import com.avitrisphare.whiteboard.presentation.common.LicenseExpiryReminderBanner
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -6866,22 +6865,6 @@ fun CanvasScreen(
                 color = LocalAvitriSphareColors.current.brand
             )
         }
-
-        var canvasLicenseExpiresAt by remember { mutableStateOf(panelSession?.snapshot()?.expiresAt) }
-        LaunchedEffect(panelSession) {
-            while (true) {
-                canvasLicenseExpiresAt = panelSession?.snapshot()?.expiresAt
-                delay(60_000L)
-            }
-        }
-        LicenseExpiryReminderBanner(
-            expiresAt = canvasLicenseExpiresAt,
-            compact = true,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(start = 16.dp, end = 16.dp, top = 64.dp)
-                .widthIn(max = 720.dp)
-        )
     }
 
     if (showLiveClass) {

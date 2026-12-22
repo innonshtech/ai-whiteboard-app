@@ -72,8 +72,7 @@ class VirtualLabViewModel @Inject constructor(
     private var openStartedElapsedMs: Long = 0L
     private var sessionStartedElapsedMs: Long = 0L
 
-    private fun elapsedNowMs(): Long =
-        runCatching { elapsedNowMs() }.getOrElse { System.nanoTime() / 1_000_000L }
+    private fun elapsedNowMs(): Long = SystemClock.elapsedRealtime()
 
     init {
         viewModelScope.launch {
