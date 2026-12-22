@@ -45,6 +45,7 @@ import com.avitrisphare.whiteboard.data.remote.AiQuiz
 import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
 import com.avitrisphare.whiteboard.data.remote.AiStandard
 import com.avitrisphare.whiteboard.data.remote.AiSubject
+import com.avitrisphare.whiteboard.data.remote.AiSummarizerApi
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
 import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
@@ -52,6 +53,7 @@ import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PptGenerationResult
 import com.avitrisphare.whiteboard.data.remote.PptGeneratorApi
 import com.avitrisphare.whiteboard.data.remote.PptStyle
+import com.avitrisphare.whiteboard.data.remote.SummarizerResult
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportDestination
@@ -372,7 +374,8 @@ class CanvasViewModel @Inject constructor(
     private val aiTeacherApi: AiTeacherApi,
     private val aiCanvasApi: AiCanvasApi,
     private val formulaSolverApi: FormulaSolverApi,
-    private val pptGeneratorApi: PptGeneratorApi
+    private val pptGeneratorApi: PptGeneratorApi,
+    private val aiSummarizerApi: AiSummarizerApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -6136,6 +6139,47 @@ class CanvasViewModel @Inject constructor(
             setPageBackground(CanvasBackground.CUSTOM, path)
         }
         return localPaths.size
+    }
+
+    /**
+     * Captures a flat screenshot of the current whiteboard viewport for the AI Summarizer —
+     * reuses the same capture engine as the Crop/Snip tool ([executeUniversalSnip]), but
+     * returns just the file path rather than inserting a stroke onto the board.
+     */
+    fun captureWhiteboardScreenshot(viewport: Rect): String? {
+        val s = _state.value
+        val density = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density)
+        val docFrame = if (s.document != null) {
+            Triple(s.documentFrameX, s.documentFrameY, s.documentFrameScale)
+        } else null
+        val result = ImageSnipEngine.captureUniversalCanvas(
+            context = context,
+            cropRect = viewport,
+            freeformPoints = null,
+            mode = SnipMode.FULL_CANVAS,
+            strokes = s.strokes,
+            background = s.canvasBackground,
+            customBackgroundColor = s.customBackgroundColor,
+            customBackgroundBitmap = null,
+            documentBitmap = _pageBitmap.value,
+            documentFrame = docFrame,
+            showGrid = s.showGrid,
+            dark = s.isDarkCanvas,
+            density = density
+        ) ?: return null
+        return result.filePath
+    }
+
+    /**
+     * Reads a photo/screenshot of the taught whiteboard (or a teacher-selected region of it)
+     * and generates revision notes, flash cards, a formula sheet and exam notes.
+     */
+    suspend fun summarizeWhiteboard(
+        imageBytes: ByteArray,
+        imageMimeType: String = "image/png"
+    ): ApiCall<SummarizerResult> {
+        val className = currentClassroomLabel().takeIf { it.isNotBlank() }
+        return aiSummarizerApi.summarize(imageBytes, imageMimeType, className, aiTeacherBearerToken())
     }
 
     private fun aiTeacherBearerToken(): String =

@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.Curtains
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -352,6 +353,7 @@ fun AvitriSphareWhiteboardChrome(
     onOpenVirtualLabs: () -> Unit = {},
     onOpenFormulaSolver: () -> Unit = {},
     onOpenPptGenerator: () -> Unit = {},
+    onOpenSummarizer: () -> Unit = {},
     onYouTube: () -> Unit,
     shadeFromTop: Boolean,
     onToggleShadeSide: () -> Unit,
@@ -2707,6 +2709,9 @@ fun AvitriSphareWhiteboardChrome(
                                 },
                                 ToolTile(Icons.Default.Slideshow, "PPT Generator", Color(0xFFDC2626)) {
                                     panel = null; onOpenPptGenerator()
+                                },
+                                ToolTile(Icons.Default.Summarize, "Summarize", Color(0xFF0D9488)) {
+                                    panel = null; onOpenSummarizer()
                                 },
                                 ToolTile(Icons.Default.Curtains, stringResource(R.string.curtain_title), Color(0xFF8B5CF6), isCurtainVisible) {
                                     panel = null; onToggleCurtain()
