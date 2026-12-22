@@ -2172,6 +2172,8 @@ fun CanvasScreen(
                     if (stage != null && stage.shouldDeliverToMedia(event, toolNow)) {
                         stage.deliverToMedia(event)
                         true
+                    } else if (stage != null && stage.shouldBlockInkOverYouTube(event, toolNow)) {
+                        true
                     } else {
                         false
                     }
@@ -2402,7 +2404,9 @@ fun CanvasScreen(
                         val activeTracks = LinkedHashMap<Long, PointerInkTrack>()
                         val finishedMultiStrokes = ArrayList<Stroke>()
                         val preMathHit = hitTestPlacedTools(mathTools, down.position)
-                        var writingNow = activeTool in WRITING_TOOLS && preMathHit == null
+                        var writingNow = activeTool in WRITING_TOOLS &&
+                            preMathHit == null &&
+                            youtubeWindowAt(viewModel.state.value.strokes, downWorld) == null
                         fun inkTrackFor(change: androidx.compose.ui.input.pointer.PointerInputChange): PointerInkTrack {
                             val ptrStylus = change.isStylusPointer()
                             val ptrSecondary = resolveSecondaryPen(latestState.useSecondaryPenColor)
@@ -2520,6 +2524,7 @@ fun CanvasScreen(
                                 scale = canvasScale,
                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                             )
+                            if (youtubeWindowAt(viewModel.state.value.strokes, world) != null) return
                             val last = inkPoints.lastOrNull()
                             if (last != null) {
                                 val dx = world.x - last.x
@@ -2532,6 +2537,7 @@ fun CanvasScreen(
                             liveInk.extend(world)
                         }
                         fun eraseSample(world: Offset, screen: Offset, customRadius: Float? = null, publish: Boolean = true) {
+                            if (youtubeWindowAt(viewModel.state.value.strokes, world) != null) return
                             val latest = viewModel.state.value
                             if (!eraserSession.active) {
                                 eraserSession.active = true
@@ -2961,9 +2967,11 @@ fun CanvasScreen(
                                 }
                             }
                             WhiteboardTool.TEXT -> {
-                                pendingWorldPoint = downWorld
-                                textInputValue = ""
-                                showTextInputDialog = true
+                                if (youtubeWindowAt(viewModel.state.value.strokes, downWorld) == null) {
+                                    pendingWorldPoint = downWorld
+                                    textInputValue = ""
+                                    showTextInputDialog = true
+                                }
                             }
                             WhiteboardTool.ERASER -> eraseSample(downWorld, down.position)
                             WhiteboardTool.SPOTLIGHT -> spotlightCenter = down.position
@@ -2978,7 +2986,7 @@ fun CanvasScreen(
                             WhiteboardTool.PENCIL,
                             WhiteboardTool.MARKER,
                             WhiteboardTool.HIGHLIGHTER,
-                            WhiteboardTool.BRUSH -> publishInk()
+                            WhiteboardTool.BRUSH -> if (writingNow) publishInk()
                             WhiteboardTool.RECTANGLE,
                             WhiteboardTool.DIAMOND,
                             WhiteboardTool.CIRCLE,
@@ -2996,6 +3004,9 @@ fun CanvasScreen(
                             WhiteboardTool.CONE,
                             WhiteboardTool.PYRAMID,
                             WhiteboardTool.SHAPE -> {
+                                if (youtubeWindowAt(viewModel.state.value.strokes, downWorld) != null) {
+                                    // Shapes cannot be started on a YouTube window.
+                                } else {
                                 val sType = when (activeTool) {
                                     WhiteboardTool.RECTANGLE -> StrokeType.RECTANGLE
                                     WhiteboardTool.DIAMOND -> StrokeType.DIAMOND
@@ -3029,6 +3040,7 @@ fun CanvasScreen(
                                 )
                                 shapePoints = newStroke.points
                                 viewModel.startStroke(newStroke)
+                                }
                             }
                             else -> {}
                         }

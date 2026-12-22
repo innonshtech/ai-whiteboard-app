@@ -69,7 +69,12 @@ private val loginSteps = listOf(
 fun QrLoginScreen(
     panelApi: PanelApi,
     schoolName: String,
+    licenseKey: String,
+    panelId: String,
+    licensedSchoolId: String?,
+    licensedClassroomId: String?,
     onLoggedIn: (PanelTeacher) -> Unit,
+    onRejected: (String) -> Unit = {},
     onChangeLicense: () -> Unit
 ) {
     var nonce by remember { mutableStateOf<String?>(null) }
@@ -78,9 +83,9 @@ fun QrLoginScreen(
     var status by remember { mutableStateOf("Connecting to school server…") }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(licenseKey, panelId) {
         while (isActive) {
-            when (val created = panelApi.createQrSession()) {
+            when (val created = panelApi.createQrSession(licenseKey, panelId)) {
                 is ApiCall.Err -> {
                     status = created.message
                     delay(3000)
@@ -98,6 +103,17 @@ fun QrLoginScreen(
                             is ApiCall.Ok -> when (val state = poll.value) {
                                 QrPoll.Pending -> status = "Waiting for a teacher to scan"
                                 is QrPoll.Ready -> {
+                                    val denied = com.avitrisphare.whiteboard.data.remote.panelAccessDeniedMessage(
+                                        state.teacher.schoolId,
+                                        state.teacher.classroomIds,
+                                        licensedSchoolId,
+                                        licensedClassroomId
+                                    )
+                                    if (denied != null) {
+                                        status = denied
+                                        onRejected(denied)
+                                        break
+                                    }
                                     onLoggedIn(state.teacher)
                                     return@LaunchedEffect
                                 }
@@ -337,8 +353,18 @@ fun QrLoginScreen(
                 onDismiss = { showEmail = false },
                 onSubmit = { email, password, reportError, done ->
                     scope.launch {
-                        when (val result = panelApi.login(email, password)) {
+                        when (val result = panelApi.login(email, password, licenseKey)) {
                             is ApiCall.Ok -> {
+                                val denied = com.avitrisphare.whiteboard.data.remote.panelAccessDeniedMessage(
+                                    result.value.schoolId,
+                                    result.value.classroomIds,
+                                    licensedSchoolId,
+                                    licensedClassroomId
+                                )
+                                if (denied != null) {
+                                    reportError(denied)
+                                    return@launch
+                                }
                                 done()
                                 showEmail = false
                                 onLoggedIn(result.value)
