@@ -1,10 +1,12 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import android.content.Context
+import android.graphics.Region
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
@@ -98,6 +100,14 @@ fun DrawScope.drawVectorInk(
     )
     inPageSpace(offsetX, offsetY, scale) {
         val selectedStrokes = ArrayList<Stroke>()
+        val native = drawContext.canvas.nativeCanvas
+        native.save()
+        for (stroke in strokes) {
+            if (!stroke.isYouTubeWindow()) continue
+            val b = stroke.bounds
+            @Suppress("DEPRECATION")
+            native.clipRect(b.left, b.top, b.right, b.bottom, Region.Op.DIFFERENCE)
+        }
         for (stroke in strokes) {
             if (stroke.strokeType == StrokeType.IMAGE && stroke.bounds.overlaps(viewport)) {
                 renderStroke(context, stroke, scale, false, editingTextId)
@@ -110,11 +120,20 @@ fun DrawScope.drawVectorInk(
                 renderStroke(context, stroke, scale, false, editingTextId)
             }
         }
+        native.restore()
         if (selectedStrokes.isNotEmpty() && !hasLassoSelection) drawSelectionBox(selectedStrokes, scale)
+        native.save()
+        for (stroke in strokes) {
+            if (!stroke.isYouTubeWindow()) continue
+            val b = stroke.bounds
+            @Suppress("DEPRECATION")
+            native.clipRect(b.left, b.top, b.right, b.bottom, Region.Op.DIFFERENCE)
+        }
         for (stroke in selectedStrokes) {
-            if (stroke.strokeType == StrokeType.IMAGE) continue
+            if (stroke.strokeType == StrokeType.IMAGE || stroke.isYouTubeWindow()) continue
             renderStroke(context, stroke, scale, false, editingTextId)
         }
+        native.restore()
         for (stroke in strokes) {
             if (stroke.isPlacedMedia() && stroke.strokeType != StrokeType.IMAGE) {
                 renderStroke(context, stroke, scale, stroke.id in selectedIds, editingTextId)
