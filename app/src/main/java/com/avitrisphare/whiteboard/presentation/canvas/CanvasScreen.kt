@@ -1680,6 +1680,7 @@ fun CanvasScreen(
     var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
     var showFormulaSolver by remember { mutableStateOf(false) }
+    var formulaSolverPrefill by remember { mutableStateOf("") }
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -4764,7 +4765,10 @@ fun CanvasScreen(
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
             onOpen3DLibrary = { show3DLibrary = true },
             onOpenVirtualLabs = { showVirtualLabsLibrary = true },
-            onOpenFormulaSolver = { showFormulaSolver = true },
+            onOpenFormulaSolver = {
+                formulaSolverPrefill = ""
+                showFormulaSolver = true
+            },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -5074,7 +5078,11 @@ fun CanvasScreen(
         if (showFormulaSolver) {
             FormulaSolverDialog(
                 viewModel = viewModel,
-                onDismiss = { showFormulaSolver = false },
+                initialText = formulaSolverPrefill,
+                onDismiss = {
+                    showFormulaSolver = false
+                    formulaSolverPrefill = ""
+                },
                 onInsertToBoard = { result ->
                     val screenCenter = if (canvasSize.width > 0f && canvasSize.height > 0f) {
                         Offset(canvasSize.width / 2f, canvasSize.height / 2f)
@@ -6480,7 +6488,12 @@ fun CanvasScreen(
         state.formulaSolution?.let { solution ->
             FormulaCard(
                 solution = solution,
-                onSolve = { latex -> viewModel.solveEditedEquation(latex) },
+                onSolve = { latex ->
+                    viewModel.updateEquationDraft(latex)
+                    viewModel.dismissFormula()
+                    formulaSolverPrefill = latex
+                    showFormulaSolver = true
+                },
                 onDismiss = { viewModel.dismissFormula() },
                 onRetry = { viewModel.retryEquationConversion() },
                 onDraftChange = { latex -> viewModel.updateEquationDraft(latex) },

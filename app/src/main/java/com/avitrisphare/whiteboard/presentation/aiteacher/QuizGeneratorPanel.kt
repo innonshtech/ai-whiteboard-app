@@ -1,6 +1,7 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.avitrisphare.whiteboard.core.theme.BrandOrange
 import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.presentation.canvas.BoardModal
@@ -76,6 +75,7 @@ fun QuizGeneratorPanel(
     var questions by remember { mutableStateOf<List<AiQuizQuestion>>(emptyList()) }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAnswerKey by remember { mutableStateOf(true) }
     var placedCount by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -99,40 +99,61 @@ fun QuizGeneratorPanel(
         placedCount = index + 1
     }
 
-    AiPanelSurface(isDark = isDark, modifier = modifier) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            AiPanelHeader(
-                title = "Quiz Generator",
-                subtitle = when (phase) {
-                    QuizPhase.INPUT -> "Create a quiz"
-                    QuizPhase.REVIEW -> "Review & edit · ${questions.size} questions"
-                    QuizPhase.PLACING -> "Placing on board"
-                },
+    AiSplitWorkspace(
+        title = "Quiz",
+        subtitle = when (phase) {
+            QuizPhase.INPUT -> topic.topicName
+            QuizPhase.REVIEW -> "Review & edit · ${questions.size} questions"
+            QuizPhase.PLACING -> "Placing on board"
+        },
+        isDark = isDark,
+        onBack = onBack,
+        onClose = onDismiss,
+        previewTitle = if (isLoading) null else "Preview",
+        modifier = modifier,
+        leftPane = {
+            QuizInputForm(
+                topicName = topic.topicName,
+                questionType = questionType,
+                onQuestionTypeChange = { questionType = it },
+                count = count,
+                onCountChange = { count = it },
+                difficulty = difficulty,
+                onDifficultyChange = { difficulty = it },
+                showAnswerKey = showAnswerKey,
+                onShowAnswerKeyChange = { showAnswerKey = it },
                 isDark = isDark,
-                onBack = onBack,
-                onClose = onDismiss
+                isGenerating = isLoading,
+                onGenerate = { scope.launch { generate() } }
             )
-            Spacer(Modifier.height(14.dp))
+        },
+        rightPane = {
             when {
-                isLoading -> AiLoadingState(isDark, "Writing questions…")
-                errorMessage != null -> AiErrorState(errorMessage.orEmpty(), isDark) { errorMessage = null }
-                phase == QuizPhase.INPUT -> QuizInputForm(
+                isLoading -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AiLoadingState(
+                        isDark = isDark,
+                        label = "Writing questions…",
+                        subtitle = "Generating $count ${difficulty.lowercase()} questions on \"${topic.topicName}\"."
+                    )
+                }
+                errorMessage != null -> AiDashedPreviewBox(isDark = isDark) {
+                    AiErrorState(errorMessage.orEmpty(), isDark) { errorMessage = null }
+                }
+                phase == QuizPhase.REVIEW -> QuizReview(
                     topicName = topic.topicName,
                     questionType = questionType,
-                    onQuestionTypeChange = { questionType = it },
-                    count = count,
-                    onCountChange = { count = it },
                     difficulty = difficulty,
-                    onDifficultyChange = { difficulty = it },
-                    isDark = isDark,
-                    onGenerate = { scope.launch { generate() } }
-                )
-                phase == QuizPhase.REVIEW -> QuizReview(
                     questions = questions,
+                    showAnswerKey = showAnswerKey,
+                    onToggleAnswerKey = { showAnswerKey = !showAnswerKey },
                     isDark = isDark,
                     onEdit = { editingIndex = it },
                     onDelete = { idx -> questions = questions.filterIndexed { i, _ -> i != idx } },
                     onAdd = { showAddDialog = true },
+                    onRegenerate = { scope.launch { generate() } },
                     onPlace = {
                         if (questions.isNotEmpty()) {
                             placeOne(0)
@@ -150,9 +171,16 @@ fun QuizGeneratorPanel(
                     },
                     onDone = onDismiss
                 )
+                else -> AiDashedPreviewBox(isDark = isDark) {
+                    AiEmptyPreviewState(
+                        title = "Your quiz will appear here",
+                        subtitle = "Everything editable — tweak anything before you generate.",
+                        isDark = isDark
+                    )
+                }
             }
         }
-    }
+    )
 
     if (editingIndex != null) {
         val idx = editingIndex!!
@@ -188,7 +216,10 @@ private fun QuizInputForm(
     onCountChange: (Int) -> Unit,
     difficulty: String,
     onDifficultyChange: (String) -> Unit,
+    showAnswerKey: Boolean,
+    onShowAnswerKeyChange: (Boolean) -> Unit,
     isDark: Boolean,
+    isGenerating: Boolean = false,
     onGenerate: () -> Unit
 ) {
     Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
@@ -253,16 +284,28 @@ private fun QuizInputForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(aiCardBg(isDark))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clickable { onShowAnswerKeyChange(!showAnswerKey) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Answer key included automatically", fontSize = 12.sp, color = aiSubColor(isDark))
+            Text("Include answer key", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            AiGradientSwitch(checked = showAnswerKey, isDark = isDark)
         }
         Spacer(Modifier.height(16.dp))
-        AiPrimaryButton(text = "Generate quiz", icon = Icons.Default.AutoAwesome, modifier = Modifier.fillMaxWidth(), onClick = onGenerate)
+        AiPrimaryButton(
+            text = "Generate quiz",
+            useSparkleLogo = true,
+            enabled = !isGenerating,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onGenerate
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Everything editable — tweak anything before you generate.",
+            fontSize = 11.sp,
+            color = aiSubColor(isDark)
+        )
     }
 }
 
@@ -282,79 +325,154 @@ private fun StepperButton(label: String, enabled: Boolean, isDark: Boolean, onCl
 
 @Composable
 private fun QuizReview(
+    topicName: String,
+    questionType: String,
+    difficulty: String,
     questions: List<AiQuizQuestion>,
+    showAnswerKey: Boolean,
+    onToggleAnswerKey: () -> Unit,
     isDark: Boolean,
     onEdit: (Int) -> Unit,
     onDelete: (Int) -> Unit,
     onAdd: () -> Unit,
+    onRegenerate: () -> Unit,
     onPlace: () -> Unit
 ) {
     Column {
-        Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
-            questions.forEachIndexed { index, question ->
-                QuizQuestionCard(
-                    question = question,
-                    index = index,
-                    isDark = isDark,
-                    onEdit = { onEdit(index) },
-                    onDelete = { onDelete(index) }
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFFFF4EC))
-                    .clickable(onClick = onAdd)
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Add question", color = BrandOrange, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        AiGradientTopCard(isDark = isDark) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "$topicName — Quiz",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = aiTitleColor(isDark)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "${questions.size} questions · $questionType · ${difficulty.lowercase()} · ${if (showAnswerKey) "answer key on" else "answer key hidden"}",
+                            fontSize = 11.5.sp,
+                            color = aiSubColor(isDark)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isDark) AiAccent.copy(alpha = 0.16f) else AiAccentSoft)
+                            .clickable(onClick = onToggleAnswerKey)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            if (showAnswerKey) "Hide answers" else "Show answers",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AiAccent
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(modifier = Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState())) {
+                    questions.forEachIndexed { index, question ->
+                        QuizQuestionCard(
+                            question = question,
+                            index = index,
+                            globalShowAnswer = showAnswerKey,
+                            isDark = isDark,
+                            onEdit = { onEdit(index) },
+                            onDelete = { onDelete(index) }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isDark) AiAccent.copy(alpha = 0.14f) else AiAccentSoft)
+                            .clickable(onClick = onAdd)
+                            .padding(vertical = 11.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AiSparkleIcon(tint = AiAccent, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add question", color = AiAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AiSecondaryButton(text = "Export PDF", isDark = isDark, enabled = false, modifier = Modifier.weight(1f)) {}
-            AiPrimaryButton(text = "Place on board", icon = Icons.Default.Computer, modifier = Modifier.weight(1f), onClick = onPlace)
+            AiPrimaryButton(
+                text = "Place on board",
+                useSparkleLogo = true,
+                modifier = Modifier.weight(1.25f),
+                onClick = onPlace
+            )
+            AiSecondaryButton(
+                text = "Regenerate",
+                isDark = isDark,
+                modifier = Modifier.weight(0.9f),
+                onClick = onRegenerate
+            )
         }
     }
 }
 
 @Composable
-private fun QuizQuestionCard(question: AiQuizQuestion, index: Int, isDark: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun QuizQuestionCard(
+    question: AiQuizQuestion,
+    index: Int,
+    globalShowAnswer: Boolean,
+    isDark: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var localReveal by remember(question, globalShowAnswer) { mutableStateOf(globalShowAnswer) }
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(aiCardBg(isDark)).padding(14.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(aiCardBg(isDark))
+            .border(1.dp, aiBorderColor(isDark), RoundedCornerShape(14.dp))
+            .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFDCE3FF)).padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text("Q${index + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-            }
-            Spacer(Modifier.width(8.dp))
             Text(
-                if (question is AiQuizQuestion.Mcq) "MCQ" else "T/F",
+                "Q${index + 1} · ${if (question is AiQuizQuestion.Mcq) "Multiple choice" else "True / False"}",
                 fontSize = 11.sp,
-                color = aiSubColor(isDark),
-                fontWeight = FontWeight.Medium
+                color = AiGradientStart,
+                fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isDark) Color(0xFF334155) else Color(0xFFEEF0F6))
+                    .clickable { localReveal = !localReveal }
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    if (localReveal) "Hide answer" else "Show answer",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = aiTitleColor(isDark)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
             Icon(
                 Icons.Default.Edit,
                 contentDescription = "Edit",
                 tint = aiSubColor(isDark),
-                modifier = Modifier.size(18.dp).clip(CircleShape).clickable(onClick = onEdit)
+                modifier = Modifier.size(17.dp).clip(CircleShape).clickable(onClick = onEdit)
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Icon(
                 Icons.Default.Delete,
                 contentDescription = "Delete",
                 tint = Color(0xFFEF4444),
-                modifier = Modifier.size(18.dp).clip(CircleShape).clickable(onClick = onDelete)
+                modifier = Modifier.size(17.dp).clip(CircleShape).clickable(onClick = onDelete)
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -362,14 +480,19 @@ private fun QuizQuestionCard(question: AiQuizQuestion, index: Int, isDark: Boole
         Spacer(Modifier.height(8.dp))
         when (question) {
             is AiQuizQuestion.Mcq -> question.options.forEachIndexed { i, option ->
-                OptionRow(label = "${'A' + i}", text = option, correct = i == question.correctOptionIndex, isDark = isDark)
+                OptionRow(
+                    label = "${'A' + i}",
+                    text = option,
+                    correct = localReveal && i == question.correctOptionIndex,
+                    isDark = isDark
+                )
             }
             is AiQuizQuestion.TrueFalse -> {
-                OptionRow(label = "T", text = "True", correct = question.correctAnswer, isDark = isDark)
-                OptionRow(label = "F", text = "False", correct = !question.correctAnswer, isDark = isDark)
+                OptionRow(label = "T", text = "True", correct = localReveal && question.correctAnswer, isDark = isDark)
+                OptionRow(label = "F", text = "False", correct = localReveal && !question.correctAnswer, isDark = isDark)
             }
         }
-        if (!question.explanation.isNullOrBlank()) {
+        if (localReveal && !question.explanation.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(question.explanation.orEmpty(), fontSize = 11.sp, color = aiSubColor(isDark), lineHeight = 15.sp)
         }
@@ -410,15 +533,17 @@ private fun QuizPlacing(
     onDone: () -> Unit
 ) {
     Column {
+        AiAddedToBoardBadge(isDark = isDark)
+        Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Placed on board", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
-            Text("$placedCount of ${questions.size}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandOrange)
+            Text("$placedCount of ${questions.size}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AiAccent)
         }
         Spacer(Modifier.height(8.dp))
         val progressFraction = if (questions.isEmpty()) 0f else placedCount / questions.size.toFloat()
         LinearProgressIndicator(
             progress = progressFraction,
-            color = BrandOrange,
+            color = AiAccent,
             trackColor = aiCardBg(isDark),
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50))
         )
@@ -436,7 +561,7 @@ private fun QuizPlacing(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (status == "Next") Color(0xFFFFF4EC) else Color.Transparent)
+                        .background(if (status == "Next") (if (isDark) AiAccent.copy(alpha = 0.14f) else AiAccentSoft) else Color.Transparent)
                         .padding(horizontal = 8.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -444,7 +569,7 @@ private fun QuizPlacing(
                         modifier = Modifier.size(20.dp).clip(CircleShape).background(
                             when (status) {
                                 "On board" -> Color(0xFF16A34A)
-                                "Next" -> BrandOrange
+                                "Next" -> AiAccent
                                 else -> if (isDark) Color(0xFF334155) else Color(0xFFE5E7EB)
                             }
                         ),
@@ -476,7 +601,7 @@ private fun QuizPlacing(
                         fontWeight = FontWeight.SemiBold,
                         color = when (status) {
                             "On board" -> Color(0xFF16A34A)
-                            "Next" -> BrandOrange
+                            "Next" -> AiAccent
                             else -> aiSubColor(isDark)
                         }
                     )

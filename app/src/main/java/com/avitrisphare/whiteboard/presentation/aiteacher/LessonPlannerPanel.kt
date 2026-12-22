@@ -50,7 +50,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.avitrisphare.whiteboard.core.theme.BrandOrange
 import com.avitrisphare.whiteboard.data.remote.AiLessonPlan
 import com.avitrisphare.whiteboard.data.remote.AiTeachingStep
 import com.avitrisphare.whiteboard.data.remote.ApiCall
@@ -133,28 +132,96 @@ fun LessonPlannerPanel(
         }
     }
 
-    AiPanelSurface(isDark = isDark, modifier = modifier) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            AiPanelHeader(
-                title = "Lesson Planner",
-                subtitle = if (placed) "Added to board" else "Edit, regenerate & save",
-                isDark = isDark,
-                onBack = onBack,
-                onClose = onDismiss
-            )
-            Spacer(Modifier.height(10.dp))
-            DurationSelectorRow(
-                selectedMinutes = durationMinutes,
-                isDark = isDark,
-                enabled = !isLoading && regeneratingSection == null && !isSavingRepo,
-                onSelect = { durationMinutes = it }
-            )
-            Spacer(Modifier.height(12.dp))
-            val currentPlan = plan
+    val currentPlan = plan
+    AiSplitWorkspace(
+        title = "Lesson Planner",
+        subtitle = if (placed) "Added to board" else topic.topicName,
+        isDark = isDark,
+        onBack = onBack,
+        onClose = onDismiss,
+        previewTitle = if (isLoading) null else "Preview",
+        modifier = modifier,
+        leftPane = {
+            Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
+                Text("COMPOSE", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
+                Spacer(Modifier.height(10.dp))
+                Text("Topic", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(aiCardBg(isDark))
+                        .border(1.dp, aiBorderColor(isDark), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(topic.topicName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = aiTitleColor(isDark))
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Grade & subject", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(aiCardBg(isDark))
+                            .border(1.dp, aiBorderColor(isDark), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(topic.standardLabel, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(aiCardBg(isDark))
+                            .border(1.dp, aiBorderColor(isDark), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(topic.subjectLabel, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Length", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Spacer(Modifier.height(6.dp))
+                DurationSelectorRow(
+                    selectedMinutes = durationMinutes,
+                    isDark = isDark,
+                    enabled = !isLoading && regeneratingSection == null && !isSavingRepo,
+                    onSelect = { durationMinutes = it }
+                )
+                Spacer(Modifier.height(16.dp))
+                AiPrimaryButton(
+                    text = if (currentPlan == null) "Generate lesson" else "Regenerate lesson",
+                    useSparkleLogo = true,
+                    enabled = !isLoading && regeneratingSection == null && !isSavingRepo,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { retryNonce++ }
+                )
+            }
+        },
+        rightPane = {
             when {
-                isLoading -> AiLoadingState(isDark, "Writing the $durationMinutes-min lesson plan…")
-                errorMessage != null -> AiErrorState(errorMessage.orEmpty(), isDark) { retryNonce++ }
-                placed && currentPlan != null -> LessonPlanPlacedState(currentPlan, isDark, onDone = onDismiss)
+                isLoading -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AiLoadingState(
+                        isDark = isDark,
+                        label = "Creating your lesson...",
+                        subtitle = "Writing objectives, intro and key concepts on \"${topic.topicName}\"."
+                    )
+                }
+                errorMessage != null -> AiDashedPreviewBox(isDark = isDark) {
+                    AiErrorState(errorMessage.orEmpty(), isDark) { retryNonce++ }
+                }
+                placed && currentPlan != null -> LessonPlanPlacedState(
+                    topic = topic,
+                    plan = currentPlan,
+                    durationMinutes = durationMinutes,
+                    isDark = isDark,
+                    onAddAnother = { placed = false },
+                    onDone = onDismiss
+                )
                 currentPlan != null -> LessonPlanReview(
                     topic = topic,
                     plan = currentPlan,
@@ -184,9 +251,16 @@ fun LessonPlannerPanel(
                         placed = true
                     }
                 )
+                else -> AiDashedPreviewBox(isDark = isDark) {
+                    AiEmptyPreviewState(
+                        title = "Your lesson will appear here",
+                        subtitle = "Fill in the options on the left, then tap Generate.",
+                        isDark = isDark
+                    )
+                }
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -212,10 +286,10 @@ private fun DurationSelectorRow(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (selected) BrandOrange else aiCardBg(isDark))
+                    .then(if (selected) Modifier.background(aiGradientBrush()) else Modifier.background(aiCardBg(isDark)))
                     .border(
                         1.dp,
-                        if (selected) BrandOrange else aiBorderColor(isDark),
+                        if (selected) Color.Transparent else aiBorderColor(isDark),
                         RoundedCornerShape(50)
                     )
                     .clickable(enabled = enabled && !selected) { onSelect(mins) }
@@ -250,35 +324,46 @@ private fun LessonPlanReview(
     onPlace: () -> Unit
 ) {
     val flowTotal = plan.teachingFlow.sumOf { it.durationMinutes }
+    val tags = listOfNotNull(
+        topic.standardLabel.takeIf { it.isNotBlank() },
+        topic.subjectLabel.takeIf { it.isNotBlank() },
+        "${if (flowTotal > 0) flowTotal else durationMinutes} minutes"
+    ).joinToString(" · ")
     Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(aiCardBg(isDark))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = aiPanelBg(isDark),
+            border = BorderStroke(1.dp, aiBorderColor(isDark)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            val tags = listOfNotNull(
-                topic.standardLabel.takeIf { it.isNotBlank() },
-                topic.subjectLabel.takeIf { it.isNotBlank() },
-                "${if (flowTotal > 0) flowTotal else durationMinutes} min"
-            ).joinToString(" · ")
-            Text(
-                "${topic.topicName}  ·  $tags",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = aiSubColor(isDark),
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier
-                .heightIn(max = 390.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(aiGradientBrush())
+                )
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 390.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column {
+                        Text(
+                            topic.topicName,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = aiTitleColor(isDark)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            tags,
+                            fontSize = 12.sp,
+                            color = aiSubColor(isDark)
+                        )
+                    }
             EditableBulletSection(
                 heading = "Learning Objectives",
                 items = plan.learningObjectives,
@@ -350,6 +435,8 @@ private fun LessonPlanReview(
                 onSaveEdit = { onUpdatePlan(plan.copy(expectedLearningOutcomes = it)) },
                 onRegenerate = { onRegenerate("expectedLearningOutcomes") }
             )
+                }
+            }
         }
         if (savedRepoMessage != null) {
             Spacer(Modifier.height(8.dp))
@@ -371,9 +458,17 @@ private fun LessonPlanReview(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Box(modifier = Modifier.weight(1.35f)) {
+                AiPrimaryButton(
+                    text = "Insert on board",
+                    useSparkleLogo = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onPlace
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = aiCardBg(isDark),
+                color = aiPanelBg(isDark),
                 border = BorderStroke(1.dp, aiBorderColor(isDark)),
                 modifier = Modifier
                     .weight(1f)
@@ -386,7 +481,7 @@ private fun LessonPlanReview(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Default.BookmarkAdded, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.BookmarkAdded, contentDescription = null, tint = AiAccent, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         if (isSavingRepo) "Saving…" else "Save PDF",
@@ -395,14 +490,6 @@ private fun LessonPlanReview(
                         color = aiTitleColor(isDark)
                     )
                 }
-            }
-            Box(modifier = Modifier.weight(1.25f)) {
-                AiPrimaryButton(
-                    text = "Copy to board",
-                    icon = Icons.Default.Computer,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onPlace
-                )
             }
         }
     }
@@ -524,7 +611,7 @@ private fun EditableBulletSection(
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 items.forEach { item ->
                     Row(verticalAlignment = Alignment.Top) {
-                        Text("•", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BrandOrange, modifier = Modifier.padding(end = 6.dp))
+                        Text("•", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AiAccent, modifier = Modifier.padding(end = 6.dp))
                         Text(item, fontSize = 12.sp, lineHeight = 17.sp, color = aiTitleColor(isDark), modifier = Modifier.weight(1f))
                     }
                 }
@@ -637,14 +724,14 @@ private fun TeachingFlowSection(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(Color(0xFFFFF7ED))
+                                        .background(if (isDark) AiAccent.copy(alpha = 0.16f) else AiAccentSoft)
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         "${step.durationMinutes} min",
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = BrandOrange
+                                        color = AiAccent
                                     )
                                 }
                             }
@@ -683,7 +770,7 @@ private fun EditSaveCancelRow(isDark: Boolean, onCancel: () -> Unit, onSave: () 
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(BrandOrange)
+                .background(aiGradientBrush())
                 .clickable(onClick = onSave)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -696,7 +783,14 @@ private fun EditSaveCancelRow(isDark: Boolean, onCancel: () -> Unit, onSave: () 
 }
 
 @Composable
-private fun LessonPlanPlacedState(plan: AiLessonPlan, isDark: Boolean, onDone: () -> Unit) {
+private fun LessonPlanPlacedState(
+    topic: AiTopicSelection,
+    plan: AiLessonPlan,
+    durationMinutes: Int,
+    isDark: Boolean,
+    onAddAnother: () -> Unit,
+    onDone: () -> Unit
+) {
     val placedItems = remember(plan) {
         listOfNotNull(
             "Learning objectives".takeIf { plan.learningObjectives.isNotEmpty() }
@@ -707,42 +801,52 @@ private fun LessonPlanPlacedState(plan: AiLessonPlan, isDark: Boolean, onDone: (
             "Expected learning outcomes".takeIf { plan.expectedLearningOutcomes.isNotEmpty() }
         )
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFDCFCE7)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(30.dp))
-        }
+    val flowTotal = plan.teachingFlow.sumOf { it.durationMinutes }
+    val meta = listOfNotNull(
+        topic.standardLabel.takeIf { it.isNotBlank() },
+        topic.subjectLabel.takeIf { it.isNotBlank() },
+        "${if (flowTotal > 0) flowTotal else durationMinutes} minutes"
+    ).joinToString(" · ")
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AiAddedToBoardBadge(isDark = isDark)
         Spacer(Modifier.height(12.dp))
-        Text("Lesson plan added", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = aiTitleColor(isDark))
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "${placedItems.size} sections placed on the whiteboard. Drag, resize, or edit any part directly.",
-            fontSize = 12.sp,
-            color = aiSubColor(isDark),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
-        Spacer(Modifier.height(16.dp))
-        Column(modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-            placedItems.forEach { label ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.size(18.dp).clip(CircleShape).background(Color(0xFF16A34A)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+        AiGradientTopCard(isDark = isDark) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(topic.topicName, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = aiTitleColor(isDark))
+                Spacer(Modifier.height(2.dp))
+                Text(meta, fontSize = 12.sp, color = aiSubColor(isDark))
+                Spacer(Modifier.height(12.dp))
+                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    placedItems.forEach { label ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(6.dp).clip(CircleShape).background(AiAccent)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(label, fontSize = 13.sp, color = aiTitleColor(isDark))
+                        }
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Text(label, fontSize = 13.sp, color = aiTitleColor(isDark))
                 }
             }
         }
         Spacer(Modifier.height(16.dp))
-        AiPrimaryButton(text = "Done", modifier = Modifier.fillMaxWidth(), onClick = onDone)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AiPrimaryButton(
+                text = "Add another",
+                useSparkleLogo = true,
+                modifier = Modifier.weight(1.2f),
+                onClick = onAddAnother
+            )
+            AiSecondaryButton(
+                text = "Done",
+                isDark = isDark,
+                modifier = Modifier.weight(0.8f),
+                onClick = onDone
+            )
+        }
     }
 }

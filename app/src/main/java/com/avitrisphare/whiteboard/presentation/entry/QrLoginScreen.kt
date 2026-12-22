@@ -16,13 +16,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -40,14 +49,20 @@ import androidx.compose.ui.res.stringResource
 import com.avitrisphare.whiteboard.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
@@ -385,39 +400,97 @@ private fun WhiteEmailLoginDialog(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun submitForm() {
+        if (busy) return
+        val trimmedEmail = email.trim()
+        when {
+            trimmedEmail.isEmpty() || !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches() -> {
+                error = "Please enter a valid email address."
+            }
+            password.isBlank() -> {
+                error = "Please enter your password."
+            }
+            else -> {
+                keyboardController?.hide()
+                busy = true
+                error = null
+                onSubmit(
+                    trimmedEmail,
+                    password,
+                    { err -> error = err; busy = false },
+                    { busy = false }
+                )
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
-                .width(380.dp)
-                .shadow(16.dp, RoundedCornerShape(22.dp))
+                .width(400.dp)
+                .shadow(20.dp, RoundedCornerShape(22.dp))
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color.White)
-                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(22.dp))
+                .border(1.dp, EntryCardBorder, RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(26.dp)
         ) {
-            Text(
-                stringResource(R.string.login_teacher_title),
-                color = EntryText,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Uses your school account on the server.",
-                color = Color(0xFF64748B),
-                fontSize = 13.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BrandOrange.copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = BrandOrange,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        stringResource(R.string.login_teacher_title),
+                        color = EntryText,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Uses your school account on the server.",
+                        color = EntryMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            }
 
             Spacer(Modifier.height(20.dp))
 
+            val fieldShape = RoundedCornerShape(12.dp)
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = EntryText,
                 unfocusedTextColor = EntryText,
+                disabledTextColor = EntryMuted,
                 focusedBorderColor = BrandOrange,
                 unfocusedBorderColor = Color(0xFFCBD5E1),
+                focusedLabelColor = BrandOrange,
+                unfocusedLabelColor = EntryMuted,
+                focusedLeadingIconColor = BrandOrange,
+                unfocusedLeadingIconColor = EntryMuted,
+                focusedTrailingIconColor = EntryText,
+                unfocusedTrailingIconColor = EntryMuted,
                 cursorColor = BrandOrange
             )
 
@@ -425,27 +498,105 @@ private fun WhiteEmailLoginDialog(
                 value = email,
                 onValueChange = { email = it; error = null },
                 label = { Text(stringResource(R.string.label_email)) },
+                placeholder = { Text("teacher@school.edu", color = EntryPlaceholder) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Email,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                enabled = !busy,
+                shape = fieldShape,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; error = null },
                 label = { Text(stringResource(R.string.label_password)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { passwordVisible = !passwordVisible },
+                        enabled = !busy
+                    ) {
+                        Icon(
+                            imageVector = if (passwordVisible) {
+                                Icons.Outlined.VisibilityOff
+                            } else {
+                                Icons.Outlined.Visibility
+                            },
+                            contentDescription = if (passwordVisible) {
+                                "Hide password"
+                            } else {
+                                "Show password"
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                },
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                enabled = !busy,
+                shape = fieldShape,
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { submitForm() }
+                ),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
             if (error != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(error!!, color = Color(0xFFEF4444), fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFFEF2F2))
+                        .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = Color(0xFFDC2626),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = error!!,
+                        color = Color(0xFFDC2626),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
             Spacer(Modifier.height(22.dp))
@@ -457,12 +608,13 @@ private fun WhiteEmailLoginDialog(
             ) {
                 Text(
                     text = stringResource(R.string.cancel),
-                    color = Color(0xFF64748B),
+                    color = EntryMuted,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !busy, onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 )
 
                 Spacer(Modifier.width(8.dp))
@@ -471,21 +623,8 @@ private fun WhiteEmailLoginDialog(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(EntryGradient)
-                        .clickable(enabled = !busy) {
-                            if (!email.contains("@") || password.isBlank()) {
-                                error = "Enter a valid email and password."
-                            } else {
-                                busy = true
-                                error = null
-                                onSubmit(
-                                    email.trim(),
-                                    password,
-                                    { err -> error = err; busy = false },
-                                    { busy = false }
-                                )
-                            }
-                        }
-                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                        .clickable(enabled = !busy) { submitForm() }
+                        .padding(horizontal = 24.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (busy) {

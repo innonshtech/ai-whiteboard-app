@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Remove
@@ -75,6 +74,7 @@ fun WorksheetPanel(
     var selectedTypes by remember { mutableStateOf(setOf(AiWorksheetQuestionType.MCQ, AiWorksheetQuestionType.SHORT_ANSWER)) }
     var numberOfQuestions by remember { mutableStateOf(5) }
     var marksPerQuestion by remember { mutableStateOf(2f) }
+    var includeAnswerKey by remember { mutableStateOf(true) }
     var result by remember { mutableStateOf<AiWorksheetResult?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -122,20 +122,57 @@ fun WorksheetPanel(
         }
     }
 
-    AiPanelSurface(isDark = isDark, modifier = modifier) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            AiPanelHeader(
-                title = "Worksheet",
-                subtitle = if (result != null) "Review & export" else "Fill in the details",
+    val currentResult = result
+    AiSplitWorkspace(
+        title = "Worksheet",
+        subtitle = if (currentResult != null) "Review & export" else "Printable practice",
+        isDark = isDark,
+        onBack = onBack,
+        onClose = onDismiss,
+        previewTitle = if (isLoading) null else "Preview",
+        modifier = modifier,
+        leftPane = {
+            WorksheetInputForm(
+                topic = topic,
+                onTopicChange = { topic = it },
+                className = className,
+                onClassNameChange = { className = it },
+                board = board,
+                onBoardChange = { board = it },
+                selectedTypes = selectedTypes,
+                onToggleType = { type ->
+                    selectedTypes = if (type in selectedTypes) {
+                        selectedTypes - type
+                    } else {
+                        selectedTypes + type
+                    }
+                },
+                numberOfQuestions = numberOfQuestions,
+                onNumberOfQuestionsChange = { numberOfQuestions = it.coerceIn(1, 20) },
+                marksPerQuestion = marksPerQuestion,
+                onMarksPerQuestionChange = { marksPerQuestion = it.coerceIn(0.5f, 20f) },
+                includeAnswerKey = includeAnswerKey,
+                onIncludeAnswerKeyChange = { includeAnswerKey = it },
                 isDark = isDark,
-                onBack = onBack,
-                onClose = onDismiss
+                canGenerate = canGenerate(),
+                onGenerate = ::generate
             )
-            Spacer(Modifier.height(14.dp))
-            val currentResult = result
+        },
+        rightPane = {
             when {
-                isLoading -> AiLoadingState(isDark, "Writing the worksheet…")
-                errorMessage != null -> AiErrorState(errorMessage.orEmpty(), isDark, onRetry = ::generate)
+                isLoading -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AiLoadingState(
+                        isDark = isDark,
+                        label = "Building your worksheet...",
+                        subtitle = "Preparing $numberOfQuestions questions${if (includeAnswerKey) " with an answer key" else ""} on \"${topic.trim()}\"."
+                    )
+                }
+                errorMessage != null -> AiDashedPreviewBox(isDark = isDark) {
+                    AiErrorState(errorMessage.orEmpty(), isDark, onRetry = ::generate)
+                }
                 currentResult != null -> WorksheetPreview(
                     result = currentResult,
                     isDark = isDark,
@@ -145,32 +182,16 @@ fun WorksheetPanel(
                     onExportAnswerKey = { exportPdf(includeAnswers = true) },
                     onNewWorksheet = { result = null }
                 )
-                else -> WorksheetInputForm(
-                    topic = topic,
-                    onTopicChange = { topic = it },
-                    className = className,
-                    onClassNameChange = { className = it },
-                    board = board,
-                    onBoardChange = { board = it },
-                    selectedTypes = selectedTypes,
-                    onToggleType = { type ->
-                        selectedTypes = if (type in selectedTypes) {
-                            selectedTypes - type
-                        } else {
-                            selectedTypes + type
-                        }
-                    },
-                    numberOfQuestions = numberOfQuestions,
-                    onNumberOfQuestionsChange = { numberOfQuestions = it.coerceIn(1, 20) },
-                    marksPerQuestion = marksPerQuestion,
-                    onMarksPerQuestionChange = { marksPerQuestion = it.coerceIn(0.5f, 20f) },
-                    isDark = isDark,
-                    canGenerate = canGenerate(),
-                    onGenerate = ::generate
-                )
+                else -> AiDashedPreviewBox(isDark = isDark) {
+                    AiEmptyPreviewState(
+                        title = "Your worksheet will appear here",
+                        subtitle = "Fill in the details on the left, then tap Generate.",
+                        isDark = isDark
+                    )
+                }
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -187,11 +208,15 @@ private fun WorksheetInputForm(
     onNumberOfQuestionsChange: (Int) -> Unit,
     marksPerQuestion: Float,
     onMarksPerQuestionChange: (Float) -> Unit,
+    includeAnswerKey: Boolean,
+    onIncludeAnswerKeyChange: (Boolean) -> Unit,
     isDark: Boolean,
     canGenerate: Boolean,
     onGenerate: () -> Unit
 ) {
     Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
+        Text("COMPOSE", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
+        Spacer(Modifier.height(10.dp))
         FieldLabel("Topic", isDark)
         OutlinedTextField(
             value = topic,
@@ -272,10 +297,23 @@ private fun WorksheetInputForm(
                 )
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onIncludeAnswerKeyChange(!includeAnswerKey) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Include answer key", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            AiGradientSwitch(checked = includeAnswerKey, isDark = isDark)
+        }
+        Spacer(Modifier.height(16.dp))
         AiPrimaryButton(
-            text = "Generate",
-            icon = Icons.Default.AutoAwesome,
+            text = "Generate worksheet",
+            useSparkleLogo = true,
             enabled = canGenerate,
             modifier = Modifier.fillMaxWidth(),
             onClick = onGenerate
@@ -331,39 +369,88 @@ private fun WorksheetPreview(
     onNewWorksheet: () -> Unit
 ) {
     val totalMarks = result.questions.size * result.marksPerQuestion
+    val marksText = if (result.marksPerQuestion == result.marksPerQuestion.toInt().toFloat()) {
+        result.marksPerQuestion.toInt().toString()
+    } else {
+        result.marksPerQuestion.toString()
+    }
+    val totalMarksText = if (totalMarks == totalMarks.toInt().toFloat()) {
+        totalMarks.toInt().toString()
+    } else {
+        totalMarks.toString()
+    }
     Column {
-        Box(
-            modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFDCFCE7)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(30.dp))
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(result.title.ifBlank { result.topic }, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = aiTitleColor(isDark))
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "${result.className} · ${result.board} · ${result.questions.size} questions · $totalMarks marks",
-            fontSize = 12.sp,
-            color = aiSubColor(isDark)
-        )
-        Spacer(Modifier.height(12.dp))
-        Column(modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-            result.questions.forEachIndexed { index, question ->
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text("${index + 1}.", fontSize = 13.sp, color = aiSubColor(isDark))
-                    Spacer(Modifier.width(6.dp))
-                    Text(question.questionText, fontSize = 13.sp, color = aiTitleColor(isDark))
+        AiGradientTopCard(isDark = isDark) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    result.title.ifBlank { "${result.topic} — Worksheet" },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = aiTitleColor(isDark)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${result.className} · ${result.board} · ${result.questions.size} questions · $totalMarksText marks",
+                    fontSize = 12.sp,
+                    color = aiSubColor(isDark)
+                )
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    result.questions.forEachIndexed { index, question ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (isDark) Color(0xFF2D1E16) else Color(0xFFFFF7ED)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "${index + 1}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AiGradientStart
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                question.questionText,
+                                fontSize = 13.sp,
+                                color = aiTitleColor(isDark),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isDark) Color(0xFF334155) else Color(0xFFF1F3F7))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    "[$marksText]",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = aiSubColor(isDark)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AiSecondaryButton(
+            AiPrimaryButton(
                 text = if (exportingWorksheet) "Exporting…" else "Worksheet PDF",
-                isDark = isDark,
-                icon = Icons.Default.Download,
+                useSparkleLogo = true,
                 enabled = !exportingWorksheet,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1.1f),
                 onClick = onExportWorksheet
             )
             AiSecondaryButton(
@@ -371,11 +458,15 @@ private fun WorksheetPreview(
                 isDark = isDark,
                 icon = Icons.Default.Download,
                 enabled = !exportingAnswerKey,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1.1f),
                 onClick = onExportAnswerKey
             )
+            AiSecondaryButton(
+                text = "New",
+                isDark = isDark,
+                modifier = Modifier.weight(0.6f),
+                onClick = onNewWorksheet
+            )
         }
-        Spacer(Modifier.height(10.dp))
-        AiPrimaryButton(text = "New Worksheet", modifier = Modifier.fillMaxWidth(), onClick = onNewWorksheet)
     }
 }
