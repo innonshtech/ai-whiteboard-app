@@ -49,6 +49,9 @@ import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
 import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.PptGenerationResult
+import com.avitrisphare.whiteboard.data.remote.PptGeneratorApi
+import com.avitrisphare.whiteboard.data.remote.PptStyle
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportDestination
@@ -368,7 +371,8 @@ class CanvasViewModel @Inject constructor(
     private val panelApi: PanelApi,
     private val aiTeacherApi: AiTeacherApi,
     private val aiCanvasApi: AiCanvasApi,
-    private val formulaSolverApi: FormulaSolverApi
+    private val formulaSolverApi: FormulaSolverApi,
+    private val pptGeneratorApi: PptGeneratorApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -6073,6 +6077,65 @@ class CanvasViewModel @Inject constructor(
                 text = text
             )
         )
+    }
+
+    /** Topic -> title/content/summary slide deck, built server-side into .pptx + .pdf + previews. */
+    suspend fun generatePpt(
+        topic: String,
+        className: String,
+        slideCount: Int,
+        includeImages: Boolean,
+        style: PptStyle
+    ): ApiCall<PptGenerationResult> =
+        pptGeneratorApi.generate(topic, className, slideCount, includeImages, style, aiTeacherBearerToken())
+
+    /** Downloads a PPT Generator file (.pptx or .pdf) into Downloads/AvitriSphare. */
+    suspend fun downloadPptFile(url: String, filename: String, mimeType: String): ApiCall<Uri> {
+        return when (val bytes = pptGeneratorApi.downloadBytes(url)) {
+            is ApiCall.Err -> ApiCall.Err(bytes.message)
+            is ApiCall.Ok -> {
+                val uri = withContext(Dispatchers.IO) {
+                    savePptBytesToDownloads(bytes.value, filename, mimeType)
+                }
+                if (uri != null) ApiCall.Ok(uri) else ApiCall.Err("Could not save the file to Downloads")
+            }
+        }
+    }
+
+    private fun savePptBytesToDownloads(bytes: ByteArray, filename: String, mimeType: String): Uri? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AvitriSphare")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            return uri
+        }
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        val file = File(dir, filename)
+        file.writeBytes(bytes)
+        return Uri.fromFile(file)
+    }
+
+    /**
+     * Opens a generated PPT Generator deck directly on the whiteboard: one page per slide, each
+     * with that slide's rendered preview as its custom background, ready for annotation —
+     * reuses the same per-page custom-background mechanism as the Background panel's "Image"
+     * option (see [setPageBackground]/[addPage]). Returns the number of slides actually placed.
+     */
+    suspend fun openPptOnWhiteboard(slideImageUrls: List<String>): Int {
+        if (slideImageUrls.isEmpty()) return 0
+        val localPaths = withContext(Dispatchers.IO) {
+            slideImageUrls.mapNotNull { storeImage(it) }
+        }
+        localPaths.forEachIndexed { index, path ->
+            if (index > 0) addPage()
+            setPageBackground(CanvasBackground.CUSTOM, path)
+        }
+        return localPaths.size
     }
 
     private fun aiTeacherBearerToken(): String =

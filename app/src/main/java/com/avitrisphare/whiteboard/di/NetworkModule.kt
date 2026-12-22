@@ -9,6 +9,7 @@ import com.avitrisphare.whiteboard.data.remote.AiTeacherApi
 import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
 import com.avitrisphare.whiteboard.data.remote.LiveClassApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.PptGeneratorApi
 import com.avitrisphare.whiteboard.data.remote.ThreeDModelsApi
 import com.avitrisphare.whiteboard.data.remote.WhiteboardBackgroundsApi
 import dagger.Module
@@ -74,4 +75,9 @@ object NetworkModule {
     @Singleton
     fun provideFormulaSolverApi(client: OkHttpClient): FormulaSolverApi =
         FormulaSolverApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
+
+    @Provides
+    @Singleton
+    fun providePptGeneratorApi(client: OkHttpClient): PptGeneratorApi =
+        PptGeneratorApi(client, BuildConfig.API_BASE_URL.trimEnd('/'))
 }

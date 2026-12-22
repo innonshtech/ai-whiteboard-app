@@ -1681,6 +1681,7 @@ fun CanvasScreen(
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
     var showFormulaSolver by remember { mutableStateOf(false) }
     var formulaSolverPrefill by remember { mutableStateOf("") }
+    var showPptGenerator by remember { mutableStateOf(false) }
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -4769,6 +4770,7 @@ fun CanvasScreen(
                 formulaSolverPrefill = ""
                 showFormulaSolver = true
             },
+            onOpenPptGenerator = { showPptGenerator = true },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -5096,6 +5098,13 @@ fun CanvasScreen(
                     )
                     viewModel.placeFormulaSolutionOnBoard(result, center)
                 }
+            )
+        }
+
+        if (showPptGenerator) {
+            PptGeneratorDialog(
+                viewModel = viewModel,
+                onDismiss = { showPptGenerator = false }
             )
         }
 
