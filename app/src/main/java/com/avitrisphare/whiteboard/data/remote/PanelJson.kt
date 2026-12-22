@@ -990,3 +990,63 @@ private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
         teacherReply = teacherReply
     )
 }
+
+data class PanelHomeworkAttachment(
+    val url: String,
+    val name: String,
+    val mimeType: String,
+    val size: String
+)
+
+data class PanelHomeworkItem(
+    val id: String,
+    val classroomId: String,
+    val classroomName: String,
+    val subject: String,
+    val title: String,
+    val description: String,
+    val dueDate: String,
+    val status: String,
+    val totalStudents: Int,
+    val submittedCount: Int,
+    val pendingReviewCount: Int,
+    val attachments: List<PanelHomeworkAttachment>
+)
+
+fun parseHomeworkList(json: String): ApiCall<List<PanelHomeworkItem>> {
+    val rows = jsonObjects(json, "data", "items")
+    val list = rows.mapNotNull { o ->
+        val id = o.str("id") ?: return@mapNotNull null
+        val attachments = o.getAsJsonArray("attachments")
+            ?.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val a = el.asJsonObject
+                val url = a.str("url") ?: a.str("fileUrl") ?: return@mapNotNull null
+                val name = a.str("name")
+                    ?: a.str("fileName")
+                    ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "Attachment" }
+                PanelHomeworkAttachment(
+                    url = url,
+                    name = name,
+                    mimeType = a.str("mimeType") ?: a.str("contentType") ?: "",
+                    size = a.str("size") ?: a.str("fileSize") ?: ""
+                )
+            }
+            .orEmpty()
+        PanelHomeworkItem(
+            id = id,
+            classroomId = o.str("classroomId").orEmpty(),
+            classroomName = o.str("classroomName").orEmpty(),
+            subject = o.str("subject").orEmpty(),
+            title = o.str("title") ?: "Untitled Homework",
+            description = o.str("description").orEmpty(),
+            dueDate = o.str("dueDate").orEmpty(),
+            status = (o.str("status") ?: "ACTIVE").uppercase(java.util.Locale.ROOT),
+            totalStudents = o.int("totalStudents") ?: 0,
+            submittedCount = o.int("submittedCount") ?: 0,
+            pendingReviewCount = o.int("pendingReviewCount") ?: 0,
+            attachments = attachments
+        )
+    }
+    return ApiCall.Ok(list)
+}

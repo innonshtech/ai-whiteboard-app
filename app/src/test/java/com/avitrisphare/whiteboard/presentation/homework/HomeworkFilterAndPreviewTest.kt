@@ -1,0 +1,68 @@
+package com.avitrisphare.whiteboard.presentation.homework
+
+import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.PanelHomeworkAttachment
+import com.avitrisphare.whiteboard.data.remote.PanelHomeworkItem
+import com.avitrisphare.whiteboard.data.remote.parseHomeworkList
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomeworkFilterAndPreviewTest {
+
+    @Test
+    fun `parseHomeworkList parses attachments and counts from backend response`() {
+        val json = """
+            {
+              "data": [
+                {
+                  "id": "hw-1",
+                  "classroomId": "cls-10a",
+                  "classroomName": "10-A",
+                  "subject": "History",
+                  "title": "Mughal Architecture",
+                  "description": "Read chapter 4",
+                  "dueDate": "2026-12-25T12:00:00.000Z",
+                  "status": "ACTIVE",
+                  "totalStudents": 30,
+                  "submittedCount": 12,
+                  "pendingReviewCount": 5,
+                  "attachments": [
+                    { "url": "https://cdn.example/notes.pdf", "name": "notes.pdf", "mimeType": "application/pdf", "size": "120 KB" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = parseHomeworkList(json)
+        assertTrue(result is ApiCall.Ok)
+        val items = (result as ApiCall.Ok).value
+        assertEquals(1, items.size)
+        assertEquals("Mughal Architecture", items[0].title)
+        assertEquals(1, items[0].attachments.size)
+        assertEquals("notes.pdf", items[0].attachments[0].name)
+    }
+
+    @Test
+    fun `filterHomeworkForPanel keeps only matching classroom, subject, and non-draft homework`() {
+        val items = listOf(
+            PanelHomeworkItem("1", "cls-10a", "10-A", "History", "Match", "", "", "ACTIVE", 30, 5, 2, emptyList()),
+            PanelHomeworkItem("2", "cls-10a", "10-A", "Science", "Wrong Subject", "", "", "ACTIVE", 30, 5, 2, emptyList()),
+            PanelHomeworkItem("3", "cls-10b", "10-B", "History", "Wrong Class", "", "", "ACTIVE", 30, 5, 2, emptyList()),
+            PanelHomeworkItem("4", "cls-10a", "10-A", "History", "Draft Item", "", "", "DRAFT", 30, 0, 0, emptyList())
+        )
+
+        val filtered = filterHomeworkForPanel(items, "cls-10a", "10-A", "History")
+        assertEquals(listOf("1"), filtered.map { it.id })
+    }
+
+    @Test
+    fun `detectAttachmentKind classifies image, pdf, text, docx, and unsupported`() {
+        assertEquals(AttachmentKind.IMAGE, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.png", "a.png", "image/png", "")))
+        assertEquals(AttachmentKind.PDF, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.pdf", "a.pdf", "application/pdf", "")))
+        assertEquals(AttachmentKind.TEXT, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.txt", "a.txt", "text/plain", "")))
+        assertEquals(AttachmentKind.DOCX, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.docx", "a.docx", "", "")))
+        assertEquals(AttachmentKind.UNSUPPORTED, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.zip", "a.zip", "application/zip", "")))
+    }
+}

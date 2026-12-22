@@ -173,6 +173,51 @@ class PanelApi(
         }
     }
 
+    suspend fun getHomeworkList(
+        accessToken: String,
+        classroomId: String? = null
+    ): ApiCall<List<PanelHomeworkItem>> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        val path = classroomId?.takeIf { it.isNotBlank() }
+            ?.let { "/api/v1/homework?classroomId=$it" }
+            ?: "/api/v1/homework"
+        return when (val http = get(path, accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseHomeworkList(http.json)
+        }
+    }
+
+    suspend fun fetchBytes(url: String, accessToken: String): ApiCall<ByteArray> = withContext(Dispatchers.IO) {
+        val rawUrl = when {
+            url.startsWith("http://") || url.startsWith("https://") -> url
+            url.startsWith("/") -> baseUrl + url
+            else -> "$baseUrl/$url"
+        }
+        val targetUrl = rawUrl
+            .replace("http://localhost:", "http://127.0.0.1:")
+            .replace("http://10.0.2.2:", "http://127.0.0.1:")
+        val builder = Request.Builder().url(targetUrl).get()
+        if (accessToken.isNotBlank() && targetUrl.startsWith(baseUrl)) {
+            builder.header("Authorization", "Bearer $accessToken")
+        }
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    ApiCall.Err("Unable to load attachment (${response.code})")
+                } else {
+                    val bytes = response.body?.bytes()
+                    if (bytes == null || bytes.isEmpty()) {
+                        ApiCall.Err("Attachment is empty")
+                    } else {
+                        ApiCall.Ok(bytes)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            ApiCall.Err("Unable to reach server while loading attachment (${e.javaClass.simpleName}: ${e.message ?: "network error"})")
+        }
+    }
+
     suspend fun getAttendanceClasses(accessToken: String): ApiCall<List<PanelAttendanceClass>> {
         if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
         return when (val http = get("/api/v1/attendance/classes", accessToken)) {

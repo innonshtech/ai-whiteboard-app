@@ -910,8 +910,13 @@ class AvitriSphareActivity : ComponentActivity() {
                                     teacher = signedIn,
                                     schoolName = schoolName,
                                     classroomName = classroomName,
+                                    classroomId = classroomId,
                                     subject = signedIn.subject,
-                                    onBack = { navController.popBackStack() }
+                                    panelApi = panelApi,
+                                    onBack = {
+                                        briefingRefreshTick++
+                                        navController.popBackStack()
+                                    }
                                 )
                             }
                         }
