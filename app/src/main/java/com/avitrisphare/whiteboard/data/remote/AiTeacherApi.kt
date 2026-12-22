@@ -32,11 +32,71 @@ class AiTeacherApi(
     suspend fun getTopicTree(bookId: String): ApiCall<List<AiChapter>> =
         getList("/api/v1/books/$bookId/topic-tree", ::parseTopicTree)
 
-    suspend fun generateLessonPlan(topicId: String, bearer: String): ApiCall<AiLessonPlan> {
-        val body = gson.toJson(mapOf("topicId" to topicId))
+    suspend fun generateLessonPlan(
+        topicId: String,
+        durationMinutes: Int = 40,
+        bearer: String
+    ): ApiCall<AiLessonPlan> {
+        val body = gson.toJson(mapOf("topicId" to topicId, "durationMinutes" to durationMinutes))
         return when (val http = post("/api/v1/ai-teacher/lesson-plans", body, bearer)) {
             is HttpResult.Failed -> ApiCall.Err(http.message)
             is HttpResult.Body -> parseLessonPlan(http.json)
+        }
+    }
+
+    suspend fun regenerateLessonPlanSection(
+        topicId: String,
+        durationMinutes: Int,
+        section: String,
+        current: AiLessonPlan,
+        bearer: String
+    ): ApiCall<AiLessonPlan> {
+        val body = gson.toJson(
+            mapOf(
+                "topicId" to topicId,
+                "durationMinutes" to durationMinutes,
+                "section" to section
+            )
+        )
+        return when (val http = post("/api/v1/ai-teacher/lesson-plans/regenerate-section", body, bearer)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseRegeneratedLessonPlanSection(http.json, section, current)
+        }
+    }
+
+    suspend fun saveLessonPlan(
+        topicId: String,
+        title: String,
+        durationMinutes: Int,
+        plan: AiLessonPlan,
+        pdfBase64: String?,
+        bearer: String
+    ): ApiCall<AiSavedLessonPlan> {
+        val payload = linkedMapOf<String, Any>(
+            "topicId" to topicId,
+            "title" to title,
+            "durationMinutes" to durationMinutes,
+            "plan" to mapOf(
+                "learningObjectives" to plan.learningObjectives,
+                "teachingFlow" to plan.teachingFlow.map {
+                    mapOf(
+                        "stepTitle" to it.stepTitle,
+                        "durationMinutes" to it.durationMinutes,
+                        "description" to it.description
+                    )
+                },
+                "classroomActivities" to plan.classroomActivities,
+                "homework" to plan.homework,
+                "assignmentIdeas" to plan.assignmentIdeas,
+                "expectedLearningOutcomes" to plan.expectedLearningOutcomes
+            )
+        )
+        if (!pdfBase64.isNullOrBlank()) {
+            payload["pdfBase64"] = pdfBase64
+        }
+        return when (val http = post("/api/v1/ai-teacher/lesson-plans/save", gson.toJson(payload), bearer)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseSavedLessonPlan(http.json)
         }
     }
 

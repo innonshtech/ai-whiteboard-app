@@ -208,6 +208,10 @@
     <string name="new_board">नया बोर्ड</string>
     <string name="view_all">सभी देखें</string>
     <string name="log_out">लॉग आउट</string>
+    <string name="license_expiry_banner_days">लाइसेंस %d दिनों में समाप्त होगा</string>
+    <string name="license_expiry_banner_one_day">लाइसेंस 1 दिन में समाप्त होगा</string>
+    <string name="license_expiry_banner_today">लाइसेंस आज समाप्त होगा</string>
+    <string name="license_expiry_banner_body">रुकावट से बचने के लिए %s से पहले इस कक्षा का लाइसेंस नवीनीकृत करें। नवीनीकरण के लिए स्कूल एडमिन से कहें।</string>
     <string name="no_boards_yet">अभी कोई बोर्ड नहीं है। आज का पाठ शुरू करने के लिए व्हाइटबोर्ड खोलें।</string>
     <string name="search_notes">नोट्स खोजें...</string>
     <string name="new_note">नया नोट</string>

@@ -58,12 +58,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -82,10 +84,12 @@ import com.avitrisphare.whiteboard.data.remote.ClassBriefing
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.domain.model.Note
 import com.avitrisphare.whiteboard.presentation.common.LanguageSelectionDialog
+import com.avitrisphare.whiteboard.presentation.common.LicenseExpiryReminderBanner
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -128,6 +132,14 @@ fun ClassHomeScreen(
     var showStartLiveConfirm by remember { mutableStateOf(false) }
     var confirmMicOn by remember { mutableStateOf(true) }
     var confirmCamOn by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    var licenseExpiresAt by remember { mutableStateOf(PanelSessionStore(context).snapshot().expiresAt) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            licenseExpiresAt = PanelSessionStore(context).snapshot().expiresAt
+            delay(60_000L)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -277,6 +289,8 @@ fun ClassHomeScreen(
                     )
                 }
             }
+
+            LicenseExpiryReminderBanner(expiresAt = licenseExpiresAt)
 
             // ==========================================
             // 2. GREETING & OVERVIEW HERO

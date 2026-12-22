@@ -23,8 +23,16 @@ data class AiLessonPlan(
     val learningObjectives: List<String>,
     val teachingFlow: List<AiTeachingStep>,
     val classroomActivities: List<String>,
+    val homework: List<String>,
     val assignmentIdeas: List<String>,
+    val expectedLearningOutcomes: List<String>,
     val createdAt: String?
+)
+
+data class AiSavedLessonPlan(
+    val resourceId: String,
+    val fileUrl: String,
+    val title: String
 )
 
 // ── Quiz Generator: POST /api/v1/ai-teacher/quizzes ────────────────────────────
@@ -124,12 +132,62 @@ fun parseLessonPlan(json: String): ApiCall<AiLessonPlan> {
                 learningObjectives = root.strArray("learningObjectives"),
                 teachingFlow = teachingFlow,
                 classroomActivities = root.strArray("classroomActivities"),
+                homework = root.strArray("homework"),
                 assignmentIdeas = root.strArray("assignmentIdeas"),
+                expectedLearningOutcomes = root.strArray("expectedLearningOutcomes"),
                 createdAt = root.str("createdAt")
             )
         )
     } catch (_: Exception) {
         ApiCall.Err("Malformed lesson plan response")
+    }
+}
+
+fun parseRegeneratedLessonPlanSection(
+    json: String,
+    section: String,
+    current: AiLessonPlan
+): ApiCall<AiLessonPlan> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val updated = when (section) {
+            "learningObjectives" -> current.copy(learningObjectives = root.strArray("learningObjectives"))
+            "teachingFlow" -> {
+                val flow = root.getAsJsonArray("teachingFlow")?.mapNotNull { el ->
+                    if (!el.isJsonObject) return@mapNotNull null
+                    val step = el.asJsonObject
+                    AiTeachingStep(
+                        stepTitle = step.str("stepTitle") ?: return@mapNotNull null,
+                        durationMinutes = step.int("durationMinutes") ?: 0,
+                        description = step.str("description").orEmpty()
+                    )
+                }.orEmpty()
+                current.copy(teachingFlow = flow)
+            }
+            "classroomActivities" -> current.copy(classroomActivities = root.strArray("classroomActivities"))
+            "homework" -> current.copy(homework = root.strArray("homework"))
+            "assignmentIdeas" -> current.copy(assignmentIdeas = root.strArray("assignmentIdeas"))
+            "expectedLearningOutcomes" -> current.copy(expectedLearningOutcomes = root.strArray("expectedLearningOutcomes"))
+            else -> current
+        }
+        ApiCall.Ok(updated)
+    } catch (_: Exception) {
+        ApiCall.Err("Malformed section response")
+    }
+}
+
+fun parseSavedLessonPlan(json: String): ApiCall<AiSavedLessonPlan> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        ApiCall.Ok(
+            AiSavedLessonPlan(
+                resourceId = root.str("resourceId").orEmpty(),
+                fileUrl = root.str("fileUrl").orEmpty(),
+                title = root.str("title").orEmpty()
+            )
+        )
+    } catch (_: Exception) {
+        ApiCall.Err("Malformed save response")
     }
 }
 
