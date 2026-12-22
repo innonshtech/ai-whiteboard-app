@@ -153,13 +153,15 @@ object VirtualLabWebViewBridge {
                     // Strictly offline: block external network traffic from inside lab containers
                     return blockedResponse()
                 }
-                val relPath = url.path?.trimStart('/') ?: return notFoundResponse()
-                if (relPath.contains("..")) return blockedResponse()
+                val relPath = url.path?.trimStart('/')?.substringBefore('?')?.substringBefore('#')
+                    ?: return notFoundResponse()
+                if (relPath.isBlank() || relPath.contains("..")) return blockedResponse()
                 val assetFullPath = "virtuallabs/$relPath"
                 return runCatching {
                     val stream = context.assets.open(assetFullPath)
-                    WebResourceResponse(mimeTypeFor(relPath), "UTF-8", stream)
+                    assetResponse(relPath, stream)
                 }.getOrElse {
+                    android.util.Log.w("VirtualLabWeb", "Missing offline lab asset: $assetFullPath")
                     notFoundResponse()
                 }
             }
@@ -190,6 +192,21 @@ object VirtualLabWebViewBridge {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
                     onLoadFailed(error?.description?.toString() ?: "Unable to load simulation")
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame == true) {
+                    val status = errorResponse?.statusCode ?: 0
+                    onLoadFailed(
+                        if (status > 0) "Unable to load simulation (HTTP $status)"
+                        else "Unable to load simulation"
+                    )
                 }
             }
         }
@@ -234,6 +251,26 @@ object VirtualLabWebViewBridge {
             clean.endsWith(".jpg") || clean.endsWith(".jpeg") -> "image/jpeg"
             else -> "text/plain"
         }
+    }
+
+    private fun assetResponse(path: String, stream: java.io.InputStream): WebResourceResponse {
+        val mime = mimeTypeFor(path)
+        val encoding = if (mime.startsWith("text/") || mime == "application/javascript" || mime == "application/json") {
+            "UTF-8"
+        } else {
+            null
+        }
+        return WebResourceResponse(
+            mime,
+            encoding,
+            200,
+            "OK",
+            mapOf(
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to "*"
+            ),
+            stream
+        )
     }
 
     private fun notFoundResponse(): WebResourceResponse =

@@ -44,7 +44,9 @@ data class PanelTeacher(
     val email: String,
     val subject: String,
     val accessToken: String,
-    val refreshToken: String?
+    val refreshToken: String?,
+    val schoolId: String? = null,
+    val classroomIds: List<String> = emptyList()
 )
 
 data class TeacherSelfProfile(
@@ -237,8 +239,78 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         email = user?.str("email").orEmpty(),
         subject = subject,
         accessToken = accessToken,
-        refreshToken = root.str("refreshToken")
+        refreshToken = root.str("refreshToken"),
+        schoolId = user?.str("schoolId"),
+        classroomIds = user?.let { classroomIdsFrom(it) } ?: emptyList()
     )
+}
+
+fun parseUserSchoolId(json: String): String? {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val user = root.obj("user") ?: root
+        user.str("schoolId")?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun parseUserClassroomIds(json: String): List<String> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        classroomIdsFrom(root.obj("user") ?: root)
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun classroomIdsFrom(obj: JsonObject): List<String> {
+    val array = obj.getAsJsonArray("classrooms") ?: return emptyList()
+    return array.mapNotNull { el ->
+        when {
+            el.isJsonObject -> el.asJsonObject.str("id")?.takeIf { it.isNotBlank() }
+            else -> null
+        }
+    }
+}
+
+fun teacherMatchesLicensedSchool(teacherSchoolId: String?, licensedSchoolId: String?): Boolean {
+    val licensed = licensedSchoolId?.trim()?.takeIf { it.isNotBlank() && it != "school" } ?: return true
+    val teacher = teacherSchoolId?.trim()?.takeIf { it.isNotBlank() } ?: return false
+    return teacher == licensed
+}
+
+fun teacherMatchesLicensedClassroom(
+    teacherClassroomIds: List<String>,
+    licensedClassroomId: String?
+): Boolean {
+    val licensed = licensedClassroomId?.trim()?.takeIf { it.isNotBlank() } ?: return true
+    return teacherClassroomIds.any { it == licensed }
+}
+
+fun teacherMayAccessPanel(
+    teacherSchoolId: String?,
+    teacherClassroomIds: List<String>,
+    licensedSchoolId: String?,
+    licensedClassroomId: String?
+): Boolean {
+    return teacherMatchesLicensedSchool(teacherSchoolId, licensedSchoolId) &&
+        teacherMatchesLicensedClassroom(teacherClassroomIds, licensedClassroomId)
+}
+
+fun panelAccessDeniedMessage(
+    teacherSchoolId: String?,
+    teacherClassroomIds: List<String>,
+    licensedSchoolId: String?,
+    licensedClassroomId: String?
+): String? {
+    if (!teacherMatchesLicensedSchool(teacherSchoolId, licensedSchoolId)) {
+        return "This teacher belongs to another school."
+    }
+    if (!teacherMatchesLicensedClassroom(teacherClassroomIds, licensedClassroomId)) {
+        return "You are not assigned to this classroom. Contact your administrator."
+    }
+    return null
 }
 
 /**

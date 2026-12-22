@@ -2,6 +2,7 @@ package com.avitrisphare.whiteboard.presentation.canvas
 
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import com.avitrisphare.whiteboard.domain.model.CanvasBackground
 import com.avitrisphare.whiteboard.domain.model.Stroke
 import com.avitrisphare.whiteboard.domain.model.StrokeType
@@ -743,5 +744,27 @@ class CanvasViewModelTest {
         assertEquals(2.0f, stateNormal.scale, 0.0001f)
         assertEquals(500f, stateNormal.offsetX, 0.001f)
         assertEquals(600f, stateNormal.offsetY, 0.001f)
+    }
+
+    @Test
+    fun `resizing a YouTube window keeps 16 by 9 aspect`() {
+        val youtube = Stroke(
+            points = listOf(Offset(10f, 20f), Offset(650f, 380f)),
+            strokeType = StrokeType.VIDEO,
+            text = "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0"
+        )
+        viewModel.commitStroke(youtube)
+        val initial = youtube.bounds
+        viewModel.resizeStrokeWithInitialBounds(
+            youtube.id,
+            ShapeHandleHit(ShapeHandle.BOTTOM_RIGHT),
+            Offset(900f, 800f),
+            initial
+        )
+        val resized = viewModel.state.value.strokes.first { it.id == youtube.id }
+        val box = resized.bounds
+        assertEquals(YOUTUBE_ASPECT_RATIO, box.width / box.height, 0.02f)
+        assertEquals(initial.left, box.left, 0.5f)
+        assertEquals(initial.top, box.top, 0.5f)
     }
 }

@@ -28,6 +28,8 @@ class VirtualLabBridgeAndCatalogTest {
             assertTrue("Lab ${lab.id} must have observation columns", lab.observationColumns.isNotEmpty())
             assertTrue("Lab ${lab.id} must target bundled asset path", lab.assetPath.startsWith("labs/"))
             assertTrue("Lab ${lab.id} estimated load must be under 5000ms", lab.estimatedLoadMs < 5000)
+            val html = java.io.File("src/main/assets/virtuallabs/${lab.assetPath}")
+            assertTrue("Lab ${lab.id} is missing bundled HTML at ${html.path}", html.isFile)
         }
     }
 
@@ -66,11 +68,11 @@ class VirtualLabBridgeAndCatalogTest {
     @Test
     fun `asset origin builds offline https URLs with optional teacherMode`() {
         assertEquals(
-            "https://virtuallabs.local/labs/pendulum/index.html",
+            "https://appassets.androidplatform.net/labs/pendulum/index.html",
             VirtualLabAssetOrigin.buildLabUrl("labs/pendulum/index.html", teacherMode = false)
         )
         assertEquals(
-            "https://virtuallabs.local/labs/pendulum/index.html?teacherMode=1",
+            "https://appassets.androidplatform.net/labs/pendulum/index.html?teacherMode=1",
             VirtualLabAssetOrigin.buildLabUrl("/labs/pendulum/index.html", teacherMode = true)
         )
     }

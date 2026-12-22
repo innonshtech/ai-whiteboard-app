@@ -623,6 +623,10 @@ class AvitriSphareActivity : ComponentActivity() {
                             QrLoginScreen(
                                 panelApi = panelApi,
                                 schoolName = schoolName,
+                                licenseKey = session.snapshot().licenseKey.orEmpty(),
+                                panelId = session.panelId(),
+                                licensedSchoolId = session.schoolId(),
+                                licensedClassroomId = session.snapshot().classroomId,
                                 onLoggedIn = { signedIn ->
                                     scope.launch {
                                         if (session.snapshot().licenseKey == null) {
@@ -634,6 +638,15 @@ class AvitriSphareActivity : ComponentActivity() {
                                             return@launch
                                         }
                                         if (!verifyActiveLicenseOrLock()) {
+                                            return@launch
+                                        }
+                                        if (!com.avitrisphare.whiteboard.data.remote.teacherMayAccessPanel(
+                                                signedIn.schoolId,
+                                                signedIn.classroomIds,
+                                                session.schoolId(),
+                                                session.snapshot().classroomId
+                                            )
+                                        ) {
                                             return@launch
                                         }
                                         session.login(signedIn)

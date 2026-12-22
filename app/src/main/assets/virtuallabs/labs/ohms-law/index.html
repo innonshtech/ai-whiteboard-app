@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Ohm's Law Circuit</title>
+  <link rel="stylesheet" href="../../shared/lab-framework.css" />
+</head>
+<body>
+  <div class="lab-shell">
+    <section class="stage-card">
+      <header class="stage-header">
+        <div class="stage-title-wrap">
+          <span class="stage-badge">Physics</span>
+          <span class="stage-subtitle">I = V / R</span>
+        </div>
+        <div class="readout-strip">
+          <div class="readout-chip">
+            <span class="readout-label">Current I</span>
+            <span class="readout-value" id="readout-current">60.0 mA</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">Power P</span>
+            <span class="readout-value" id="readout-power">360 mW</span>
+          </div>
+        </div>
+      </header>
+      <div class="canvas-wrap">
+        <canvas id="ohms-canvas"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-card">
+      <div class="controls-scroll">
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Voltage V</span>
+            <span class="control-val" id="val-voltage">6.0 V</span>
+          </div>
+          <input id="slider-voltage" type="range" min="0" max="24" step="0.5" value="6" />
+          <div class="btn-row">
+            <button class="btn btn-chip" type="button" data-preset-v="2">2 V</button>
+            <button class="btn btn-chip" type="button" data-preset-v="6">6 V</button>
+            <button class="btn btn-chip" type="button" data-preset-v="12">12 V</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Resistance R</span>
+            <span class="control-val" id="val-resistance">100 Ω</span>
+          </div>
+          <input id="slider-resistance" type="range" min="10" max="1000" step="10" value="100" />
+          <div class="btn-row">
+            <button class="btn btn-chip" type="button" data-preset-r="50">50 Ω</button>
+            <button class="btn btn-chip" type="button" data-preset-r="100">100 Ω</button>
+            <button class="btn btn-chip" type="button" data-preset-r="470">470 Ω</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">I = V / R</span>
+            <span class="control-val" id="val-ratio">0.060 A</span>
+          </div>
+          <button class="btn" type="button" id="btn-clear-points">Clear plotted points</button>
+        </div>
+        <p class="student-hint">Record observations at several voltages to plot points on the V–I graph. The slope is 1/R.</p>
+      </div>
+      <div class="controls-footer">
+        <button class="btn btn-record" type="button" id="btn-record-observation">Record Observation</button>
+        <button class="btn" type="button" id="btn-reset-lab">Reset Lab</button>
+      </div>
+    </aside>
+  </div>
+  <script src="../../shared/lab-framework.js"></script>
+  <script src="ohms_law.js"></script>
+</body>
+</html>
