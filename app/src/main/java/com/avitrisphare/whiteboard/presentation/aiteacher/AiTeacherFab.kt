@@ -2,13 +2,13 @@ package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -35,7 +36,7 @@ private sealed class AiTeacherScreen {
     data class FreeTextTool(val tool: AiToolKind) : AiTeacherScreen()
 }
 
-private val FREE_TEXT_TOOLS = setOf(AiToolKind.MIND_MAP, AiToolKind.DIAGRAM, AiToolKind.WORKSHEET)
+private val FREE_TEXT_TOOLS = setOf(AiToolKind.MIND_MAP, AiToolKind.DIAGRAM, AiToolKind.WORKSHEET, AiToolKind.SUMMARIZER)
 
 /**
  * The AI Teacher entry point for the whiteboard: a bottom-right FAB that opens the tool
@@ -48,28 +49,49 @@ fun AiTeacherEntryPoint(
     viewModel: CanvasViewModel,
     isDark: Boolean,
     isNavbarVisible: Boolean,
-    worldViewportCenter: () -> Offset
+    worldViewportCenter: () -> Offset,
+    onOpenFormulaSolver: () -> Unit = {}
 ) {
     var screen by remember { mutableStateOf<AiTeacherScreen>(AiTeacherScreen.Closed) }
     val bottomClearance = if (isNavbarVisible) 76.dp else 16.dp
-    val panelBottomPadding = bottomClearance + 56.dp + 12.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
         val current = screen
         if (current != AiTeacherScreen.Closed) {
+            // Centered modal backdrop matching the AI Teacher overlay design
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = panelBottomPadding, end = 16.dp)
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { screen = AiTeacherScreen.Closed }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 32.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
                 when (current) {
                     is AiTeacherScreen.Menu -> AiTeacherMenu(
                         isDark = isDark,
                         onSelect = { kind ->
-                            screen = if (kind in FREE_TEXT_TOOLS) {
-                                AiTeacherScreen.FreeTextTool(kind)
+                            if (kind == AiToolKind.FORMULA_SOLVER) {
+                                screen = AiTeacherScreen.Closed
+                                onOpenFormulaSolver()
                             } else {
-                                AiTeacherScreen.Picker(kind)
+                                screen = if (kind in FREE_TEXT_TOOLS) {
+                                    AiTeacherScreen.FreeTextTool(kind)
+                                } else {
+                                    AiTeacherScreen.Picker(kind)
+                                }
                             }
                         },
                         onDismiss = { screen = AiTeacherScreen.Closed }
@@ -130,9 +152,15 @@ fun AiTeacherEntryPoint(
                             onBack = { screen = AiTeacherScreen.Menu },
                             onDismiss = { screen = AiTeacherScreen.Closed }
                         )
+                        AiToolKind.SUMMARIZER -> SummarizerPanel(
+                            isDark = isDark,
+                            onBack = { screen = AiTeacherScreen.Menu },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
                         else -> Unit
                     }
                     AiTeacherScreen.Closed -> Unit
+                }
                 }
             }
         }
@@ -153,18 +181,45 @@ fun AiTeacherEntryPoint(
 private fun AiTeacherFabButton(isOpen: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            AiGlowColor.copy(alpha = 0.42f),
+                            AiGradientStart.copy(alpha = 0.18f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = size.maxDimension * 0.85f
+                    ),
+                    radius = size.maxDimension * 0.85f
+                )
+            }
             .size(56.dp)
-            .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
+            .shadow(
+                elevation = 12.dp,
+                shape = CircleShape,
+                clip = false,
+                ambientColor = AiGlowColor,
+                spotColor = AiGlowColor
+            )
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(AiGradientStart, AiGradientEnd)))
+            .background(aiGradientBrush())
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (isOpen) Icons.Default.Close else Icons.Default.AutoAwesome,
-            contentDescription = "AI Teacher",
-            tint = Color.White,
-            modifier = Modifier.size(24.dp)
-        )
+        if (isOpen) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close AI Teacher",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        } else {
+            AiSparkleIcon(
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
     }
 }

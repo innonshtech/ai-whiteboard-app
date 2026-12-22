@@ -182,9 +182,10 @@ fun resizeShape(stroke: Stroke, hit: ShapeHandleHit, point: Offset): Stroke {
         else -> {
             if (stroke.points.size < 2) return stroke
             val box = normalizedBox(stroke.points.first(), stroke.points.last())
-            val minW = if (stroke.strokeType == StrokeType.WEB_EMBED || stroke.strokeType == StrokeType.VIDEO) 200f else 12f
-            val minH = if (stroke.strokeType == StrokeType.WEB_EMBED || stroke.strokeType == StrokeType.VIDEO) 120f else 12f
-            val locked = resizeBox(box, hit.kind, point, stroke.strokeType in lockedAspect, minW, minH)
+            val minW = if (stroke.strokeType == StrokeType.WEB_EMBED || stroke.strokeType == StrokeType.VIDEO) 240f else 12f
+            val minH = if (stroke.isYouTubeWindow()) minW / YOUTUBE_ASPECT_RATIO else if (stroke.strokeType == StrokeType.WEB_EMBED || stroke.strokeType == StrokeType.VIDEO) 135f else 12f
+            val aspect = if (stroke.isYouTubeWindow()) YOUTUBE_ASPECT_RATIO else null
+            val locked = resizeBox(box, hit.kind, point, stroke.strokeType in lockedAspect, minW, minH, aspect)
             listOf(Offset(locked.left, locked.top), Offset(locked.right, locked.bottom))
         }
     }
@@ -203,7 +204,8 @@ private fun resizeBox(
     point: Offset,
     lockAspect: Boolean,
     minWidth: Float = 12f,
-    minHeight: Float = 12f
+    minHeight: Float = 12f,
+    aspect: Float? = null
 ): Box {
     val anchor = when (handle) {
         ShapeHandle.TOP_LEFT -> Offset(box.right, box.bottom)
@@ -212,11 +214,23 @@ private fun resizeBox(
         ShapeHandle.BOTTOM_RIGHT -> Offset(box.left, box.top)
         else -> return box
     }
-    val dragged = if (lockAspect) lockToSquare(anchor, point) else point
+    val dragged = when {
+        lockAspect -> lockToSquare(anchor, point)
+        aspect != null -> lockToAspectRatio(anchor, point, aspect)
+        else -> point
+    }
     var left = min(anchor.x, dragged.x)
     var top = min(anchor.y, dragged.y)
     var right = max(anchor.x, dragged.x)
     var bottom = max(anchor.y, dragged.y)
+    if (aspect != null) {
+        val width = max(right - left, minWidth)
+        val height = max(width / aspect, minHeight)
+        val fittedWidth = height * aspect
+        if (dragged.x >= anchor.x) right = left + fittedWidth else left = right - fittedWidth
+        if (dragged.y >= anchor.y) bottom = top + height else top = bottom - height
+        return Box(left, top, right, bottom)
+    }
     if (right - left < minWidth) {
         if (dragged.x >= anchor.x) right = left + minWidth else left = right - minWidth
     }
@@ -224,6 +238,28 @@ private fun resizeBox(
         if (dragged.y >= anchor.y) bottom = top + minHeight else top = bottom - minHeight
     }
     return Box(left, top, right, bottom)
+}
+
+fun lockToAspectRatio(anchor: Offset, point: Offset, aspect: Float): Offset {
+    val ratio = aspect.coerceAtLeast(0.001f)
+    val dx = point.x - anchor.x
+    val dy = point.y - anchor.y
+    val signX = if (dx < 0f) -1f else 1f
+    val signY = if (dy < 0f) -1f else 1f
+    val absDx = abs(dx)
+    val absDy = abs(dy)
+    val heightFromWidth = absDx / ratio
+    val widthFromHeight = absDy * ratio
+    val width: Float
+    val height: Float
+    if (absDx >= widthFromHeight) {
+        width = absDx
+        height = heightFromWidth
+    } else {
+        width = widthFromHeight
+        height = absDy
+    }
+    return Offset(anchor.x + signX * width, anchor.y + signY * height)
 }
 
 fun lockToSquare(anchor: Offset, point: Offset): Offset {

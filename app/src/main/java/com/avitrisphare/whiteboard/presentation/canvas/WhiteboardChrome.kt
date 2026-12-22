@@ -601,7 +601,8 @@ fun AvitriSphareWhiteboardChrome(
             viewModel = viewModel,
             isDark = state.isDarkTheme,
             isNavbarVisible = isNavbarVisible,
-            worldViewportCenter = worldViewportCenter
+            worldViewportCenter = worldViewportCenter,
+            onOpenFormulaSolver = onOpenFormulaSolver
         )
 
         // Floating Selection Toolbar Layer (Anchored above dock, never pushes dock down!)

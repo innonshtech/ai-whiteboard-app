@@ -84,7 +84,6 @@ import androidx.compose.ui.res.stringResource
 import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.presentation.common.LanguageSelectionDialog
-import com.avitrisphare.whiteboard.presentation.common.LicenseExpiryReminderBanner
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -1681,6 +1680,7 @@ fun CanvasScreen(
     var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
     var showFormulaSolver by remember { mutableStateOf(false) }
+    var formulaSolverPrefill by remember { mutableStateOf("") }
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -2173,6 +2173,8 @@ fun CanvasScreen(
                     if (stage != null && stage.shouldDeliverToMedia(event, toolNow)) {
                         stage.deliverToMedia(event)
                         true
+                    } else if (stage != null && stage.shouldBlockInkOverYouTube(event, toolNow)) {
+                        true
                     } else {
                         false
                     }
@@ -2403,7 +2405,9 @@ fun CanvasScreen(
                         val activeTracks = LinkedHashMap<Long, PointerInkTrack>()
                         val finishedMultiStrokes = ArrayList<Stroke>()
                         val preMathHit = hitTestPlacedTools(mathTools, down.position)
-                        var writingNow = activeTool in WRITING_TOOLS && preMathHit == null
+                        var writingNow = activeTool in WRITING_TOOLS &&
+                            preMathHit == null &&
+                            youtubeWindowAt(viewModel.state.value.strokes, downWorld) == null
                         fun inkTrackFor(change: androidx.compose.ui.input.pointer.PointerInputChange): PointerInkTrack {
                             val ptrStylus = change.isStylusPointer()
                             val ptrSecondary = resolveSecondaryPen(latestState.useSecondaryPenColor)
@@ -2521,6 +2525,7 @@ fun CanvasScreen(
                                 scale = canvasScale,
                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                             )
+                            if (youtubeWindowAt(viewModel.state.value.strokes, world) != null) return
                             val last = inkPoints.lastOrNull()
                             if (last != null) {
                                 val dx = world.x - last.x
@@ -2533,6 +2538,7 @@ fun CanvasScreen(
                             liveInk.extend(world)
                         }
                         fun eraseSample(world: Offset, screen: Offset, customRadius: Float? = null, publish: Boolean = true) {
+                            if (youtubeWindowAt(viewModel.state.value.strokes, world) != null) return
                             val latest = viewModel.state.value
                             if (!eraserSession.active) {
                                 eraserSession.active = true
@@ -2962,9 +2968,11 @@ fun CanvasScreen(
                                 }
                             }
                             WhiteboardTool.TEXT -> {
-                                pendingWorldPoint = downWorld
-                                textInputValue = ""
-                                showTextInputDialog = true
+                                if (youtubeWindowAt(viewModel.state.value.strokes, downWorld) == null) {
+                                    pendingWorldPoint = downWorld
+                                    textInputValue = ""
+                                    showTextInputDialog = true
+                                }
                             }
                             WhiteboardTool.ERASER -> eraseSample(downWorld, down.position)
                             WhiteboardTool.SPOTLIGHT -> spotlightCenter = down.position
@@ -2979,7 +2987,7 @@ fun CanvasScreen(
                             WhiteboardTool.PENCIL,
                             WhiteboardTool.MARKER,
                             WhiteboardTool.HIGHLIGHTER,
-                            WhiteboardTool.BRUSH -> publishInk()
+                            WhiteboardTool.BRUSH -> if (writingNow) publishInk()
                             WhiteboardTool.RECTANGLE,
                             WhiteboardTool.DIAMOND,
                             WhiteboardTool.CIRCLE,
@@ -2997,6 +3005,9 @@ fun CanvasScreen(
                             WhiteboardTool.CONE,
                             WhiteboardTool.PYRAMID,
                             WhiteboardTool.SHAPE -> {
+                                if (youtubeWindowAt(viewModel.state.value.strokes, downWorld) != null) {
+                                    // Shapes cannot be started on a YouTube window.
+                                } else {
                                 val sType = when (activeTool) {
                                     WhiteboardTool.RECTANGLE -> StrokeType.RECTANGLE
                                     WhiteboardTool.DIAMOND -> StrokeType.DIAMOND
@@ -3030,6 +3041,7 @@ fun CanvasScreen(
                                 )
                                 shapePoints = newStroke.points
                                 viewModel.startStroke(newStroke)
+                                }
                             }
                             else -> {}
                         }
@@ -4753,7 +4765,10 @@ fun CanvasScreen(
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
             onOpen3DLibrary = { show3DLibrary = true },
             onOpenVirtualLabs = { showVirtualLabsLibrary = true },
-            onOpenFormulaSolver = { showFormulaSolver = true },
+            onOpenFormulaSolver = {
+                formulaSolverPrefill = ""
+                showFormulaSolver = true
+            },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -5063,7 +5078,11 @@ fun CanvasScreen(
         if (showFormulaSolver) {
             FormulaSolverDialog(
                 viewModel = viewModel,
-                onDismiss = { showFormulaSolver = false },
+                initialText = formulaSolverPrefill,
+                onDismiss = {
+                    showFormulaSolver = false
+                    formulaSolverPrefill = ""
+                },
                 onInsertToBoard = { result ->
                     val screenCenter = if (canvasSize.width > 0f && canvasSize.height > 0f) {
                         Offset(canvasSize.width / 2f, canvasSize.height / 2f)
@@ -6469,7 +6488,12 @@ fun CanvasScreen(
         state.formulaSolution?.let { solution ->
             FormulaCard(
                 solution = solution,
-                onSolve = { latex -> viewModel.solveEditedEquation(latex) },
+                onSolve = { latex ->
+                    viewModel.updateEquationDraft(latex)
+                    viewModel.dismissFormula()
+                    formulaSolverPrefill = latex
+                    showFormulaSolver = true
+                },
                 onDismiss = { viewModel.dismissFormula() },
                 onRetry = { viewModel.retryEquationConversion() },
                 onDraftChange = { latex -> viewModel.updateEquationDraft(latex) },
@@ -6866,22 +6890,6 @@ fun CanvasScreen(
                 color = LocalAvitriSphareColors.current.brand
             )
         }
-
-        var canvasLicenseExpiresAt by remember { mutableStateOf(panelSession?.snapshot()?.expiresAt) }
-        LaunchedEffect(panelSession) {
-            while (true) {
-                canvasLicenseExpiresAt = panelSession?.snapshot()?.expiresAt
-                delay(60_000L)
-            }
-        }
-        LicenseExpiryReminderBanner(
-            expiresAt = canvasLicenseExpiresAt,
-            compact = true,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(start = 16.dp, end = 16.dp, top = 64.dp)
-                .widthIn(max = 720.dp)
-        )
     }
 
     if (showLiveClass) {

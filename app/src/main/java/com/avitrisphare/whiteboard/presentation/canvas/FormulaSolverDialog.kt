@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas as PlatformCanvas
 import android.graphics.Color as PlatformColor
 import android.graphics.Paint as PlatformPaint
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -17,26 +19,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Functions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -46,13 +47,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -61,27 +66,55 @@ import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.FormulaGraphSeries
 import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
 import com.avitrisphare.whiteboard.data.remote.FormulaSolverStatus
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiAddedToBoardBadge
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiChoiceChip
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiDashedPreviewBox
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiEmptyPreviewState
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiErrorState
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiGradientEnd
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiGradientStart
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiGradientSwitch
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiGradientTopCard
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiLoadingState
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiPanelMaxHeight
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiPrimaryButton
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiSecondaryButton
+import com.avitrisphare.whiteboard.presentation.aiteacher.AiSplitWorkspace
+import com.avitrisphare.whiteboard.presentation.aiteacher.aiBorderColor
+import com.avitrisphare.whiteboard.presentation.aiteacher.aiCardBg
+import com.avitrisphare.whiteboard.presentation.aiteacher.aiGradientBrush
+import com.avitrisphare.whiteboard.presentation.aiteacher.aiPanelBg
+import com.avitrisphare.whiteboard.presentation.aiteacher.aiSubColor
+import com.avitrisphare.whiteboard.presentation.aiteacher.aiTitleColor
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.launch
 
-private enum class FormulaSolverMode { DRAWING, LOADING, RESULT }
+private enum class FormulaSolverMode { DRAWING, LOADING, RESULT, PLACED }
+private enum class FormulaInputMethod { WRITE, TYPE }
 
 /**
- * A separate "Formula Solver" tool: draw a math or chemistry problem on a blank sheet, submit it,
- * and see a full worked solution with numbered steps — backed by POST /api/v1/formula-solver/solve.
- * Self-contained: the drawing here is local to this dialog, not placed on the whiteboard unless
- * the user taps "Insert to Board".
+ * A separate "Formula Solver" tool: write or type a math/chemistry equation, submit it,
+ * and see a full worked solution with numbered steps & optional graph — backed by
+ * POST /api/v1/formula-solver/solve.
  */
 @Composable
 fun FormulaSolverDialog(
     viewModel: CanvasViewModel,
     onDismiss: () -> Unit,
-    onInsertToBoard: (FormulaSolveResult) -> Unit
+    onInsertToBoard: (FormulaSolveResult) -> Unit,
+    initialText: String = "",
+    isDark: Boolean = false
 ) {
     var mode by remember { mutableStateOf(FormulaSolverMode.DRAWING) }
+    var inputMethod by remember {
+        mutableStateOf(if (initialText.isNotBlank()) FormulaInputMethod.TYPE else FormulaInputMethod.WRITE)
+    }
+    var showSteps by remember { mutableStateOf(true) }
+    var includeGraph by remember { mutableStateOf(true) }
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var canvasSize by remember { mutableStateOf(Offset(1f, 1f)) }
+    var typedText by remember { mutableStateOf(initialText) }
     var result by remember { mutableStateOf<FormulaSolveResult?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -94,13 +127,30 @@ fun FormulaSolverDialog(
         mode = FormulaSolverMode.DRAWING
     }
 
+    fun canSubmit(): Boolean = when (inputMethod) {
+        FormulaInputMethod.WRITE -> strokes.isNotEmpty() || typedText.isNotBlank()
+        FormulaInputMethod.TYPE -> typedText.isNotBlank()
+    }
+
     fun submit() {
-        if (strokes.isEmpty()) return
+        val text = typedText.trim()
+        if (!canSubmit()) return
         mode = FormulaSolverMode.LOADING
         errorMessage = null
         scope.launch {
-            val bytes = renderStrokesToPng(strokes, canvasSize.x.toInt().coerceAtLeast(1), canvasSize.y.toInt().coerceAtLeast(1))
-            when (val response = viewModel.solveFormula(text = null, imageBytes = bytes)) {
+            val useText = inputMethod == FormulaInputMethod.TYPE && text.isNotEmpty() ||
+                (strokes.isEmpty() && text.isNotEmpty())
+            val response = if (useText) {
+                viewModel.solveFormula(text = text, imageBytes = null)
+            } else {
+                val bytes = renderStrokesToPng(
+                    strokes,
+                    canvasSize.x.toInt().coerceAtLeast(1),
+                    canvasSize.y.toInt().coerceAtLeast(1)
+                )
+                viewModel.solveFormula(text = null, imageBytes = bytes)
+            }
+            when (response) {
                 is ApiCall.Ok -> {
                     result = response.value
                     mode = FormulaSolverMode.RESULT
@@ -114,74 +164,325 @@ fun FormulaSolverDialog(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF0F172A),
-            shadowElevation = 16.dp
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.28f))
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Functions, contentDescription = null, tint = Color(0xFF818CF8))
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Formula Solver", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(
-                            "Draw an equation or formula, then submit for a full solution",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF94A3B8))
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                when (mode) {
-                    FormulaSolverMode.DRAWING -> DrawingPane(
-                        strokes = strokes,
-                        currentStroke = currentStroke,
-                        onCanvasSize = { canvasSize = it },
-                        onStrokeStart = { currentStroke = listOf(it) },
-                        onStrokeDrag = { currentStroke = currentStroke + it },
-                        onStrokeEnd = {
-                            if (currentStroke.size > 1) strokes.add(currentStroke)
-                            currentStroke = emptyList()
+            AiSplitWorkspace(
+                title = "Formula Solver",
+                subtitle = if (mode == FormulaSolverMode.PLACED) "Added to the board" else "Write or type an equation",
+                isDark = isDark,
+                onBack = null,
+                onClose = onDismiss,
+                previewTitle = when (mode) {
+                    FormulaSolverMode.LOADING -> null
+                    FormulaSolverMode.DRAWING -> if (inputMethod == FormulaInputMethod.WRITE) "Handwriting" else "Preview"
+                    FormulaSolverMode.RESULT, FormulaSolverMode.PLACED -> "Preview"
+                },
+                leftPane = {
+                    FormulaComposePane(
+                        inputMethod = inputMethod,
+                        onInputMethodChange = {
+                            inputMethod = it
+                            if (mode != FormulaSolverMode.DRAWING) mode = FormulaSolverMode.DRAWING
                         },
-                        onClear = { strokes.clear(); currentStroke = emptyList() },
-                        onSubmit = { submit() }
+                        typedText = typedText,
+                        onTypedTextChange = { typedText = it },
+                        recognizedText = result?.recognizedInput,
+                        showSteps = showSteps,
+                        onShowStepsChange = { showSteps = it },
+                        includeGraph = includeGraph,
+                        onIncludeGraphChange = { includeGraph = it },
+                        canSubmit = canSubmit() && mode != FormulaSolverMode.LOADING,
+                        isDark = isDark,
+                        onSolve = { submit() }
                     )
-                    FormulaSolverMode.LOADING -> LoadingPane()
-                    FormulaSolverMode.RESULT -> ResultPane(
-                        result = result,
-                        errorMessage = errorMessage,
-                        onTryAgain = { reset() },
-                        onInsertToBoard = { r -> onInsertToBoard(r); onDismiss() }
-                    )
+                },
+                rightPane = {
+                    when (mode) {
+                        FormulaSolverMode.DRAWING -> {
+                            if (inputMethod == FormulaInputMethod.WRITE) {
+                                HandwritingPadPane(
+                                    strokes = strokes,
+                                    currentStroke = currentStroke,
+                                    isDark = isDark,
+                                    onCanvasSize = { canvasSize = it },
+                                    onStrokeStart = { currentStroke = listOf(it) },
+                                    onStrokeDrag = { currentStroke = currentStroke + it },
+                                    onStrokeEnd = {
+                                        if (currentStroke.size > 1) strokes.add(currentStroke)
+                                        currentStroke = emptyList()
+                                    },
+                                    onUndo = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
+                                    onClear = {
+                                        strokes.clear()
+                                        currentStroke = emptyList()
+                                    }
+                                )
+                            } else {
+                                AiDashedPreviewBox(isDark = isDark) {
+                                    AiEmptyPreviewState(
+                                        title = "Your solution will appear here",
+                                        subtitle = "Type an equation on the left, then tap Solve.",
+                                        isDark = isDark
+                                    )
+                                }
+                            }
+                        }
+                        FormulaSolverMode.LOADING -> Box(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AiLoadingState(
+                                isDark = isDark,
+                                label = "Reading & solving...",
+                                subtitle = if (inputMethod == FormulaInputMethod.WRITE) {
+                                    "Recognising your handwriting, then solving step by step."
+                                } else {
+                                    "Solving \"${typedText.trim()}\" step by step."
+                                }
+                            )
+                        }
+                        FormulaSolverMode.RESULT -> FormulaResultPane(
+                            result = result,
+                            errorMessage = errorMessage,
+                            showSteps = showSteps,
+                            includeGraph = includeGraph,
+                            isDark = isDark,
+                            onTryAgain = { reset() },
+                            onInsertToBoard = { solved ->
+                                onInsertToBoard(solved)
+                                mode = FormulaSolverMode.PLACED
+                            }
+                        )
+                        FormulaSolverMode.PLACED -> {
+                            val solved = result
+                            if (solved != null) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    AiAddedToBoardBadge(isDark = isDark)
+                                    Spacer(Modifier.height(12.dp))
+                                    SolvedResultCard(
+                                        result = solved,
+                                        showSteps = showSteps,
+                                        includeGraph = includeGraph,
+                                        isDark = isDark
+                                    )
+                                    Spacer(Modifier.height(16.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        AiPrimaryButton(
+                                            text = "Add another",
+                                            useSparkleLogo = true,
+                                            modifier = Modifier.weight(1.2f),
+                                            onClick = { reset() }
+                                        )
+                                        AiSecondaryButton(
+                                            text = "Done",
+                                            isDark = isDark,
+                                            modifier = Modifier.weight(0.8f),
+                                            onClick = onDismiss
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
+            )
         }
     }
 }
 
 @Composable
-private fun DrawingPane(
+private fun FormulaComposePane(
+    inputMethod: FormulaInputMethod,
+    onInputMethodChange: (FormulaInputMethod) -> Unit,
+    typedText: String,
+    onTypedTextChange: (String) -> Unit,
+    recognizedText: String?,
+    showSteps: Boolean,
+    onShowStepsChange: (Boolean) -> Unit,
+    includeGraph: Boolean,
+    onIncludeGraphChange: (Boolean) -> Unit,
+    canSubmit: Boolean,
+    isDark: Boolean,
+    onSolve: () -> Unit
+) {
+    Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
+        Text(
+            "COMPOSE",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = aiSubColor(isDark)
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Input method", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isDark) Color(0xFF0F172A) else Color(0xFFF3F4F8))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            InputMethodTab(
+                label = "Write",
+                icon = Icons.Default.Edit,
+                selected = inputMethod == FormulaInputMethod.WRITE,
+                isDark = isDark,
+                modifier = Modifier.weight(1f),
+                onClick = { onInputMethodChange(FormulaInputMethod.WRITE) }
+            )
+            InputMethodTab(
+                label = "Type",
+                icon = Icons.Default.Keyboard,
+                selected = inputMethod == FormulaInputMethod.TYPE,
+                isDark = isDark,
+                modifier = Modifier.weight(1f),
+                onClick = { onInputMethodChange(FormulaInputMethod.TYPE) }
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        if (inputMethod == FormulaInputMethod.TYPE) {
+            Text("Equation", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = typedText,
+                onValueChange = onTypedTextChange,
+                placeholder = { Text("e.g. 2x^2 - 8 = 0") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                colors = boardFieldColors(isDark),
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else if (!recognizedText.isNullOrBlank()) {
+            Text("Recognised equation", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(aiCardBg(isDark))
+                    .border(1.dp, aiBorderColor(isDark), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    recognizedText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = aiTitleColor(isDark),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFFDCFCE7))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        "from handwriting",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF16A34A)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Show", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AiChoiceChip("Steps", showSteps, isDark) { onShowStepsChange(true) }
+            AiChoiceChip("Answer only", !showSteps, isDark) { onShowStepsChange(false) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onIncludeGraphChange(!includeGraph) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Include graph", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            AiGradientSwitch(checked = includeGraph, isDark = isDark)
+        }
+        Spacer(Modifier.height(16.dp))
+        AiPrimaryButton(
+            text = "Solve",
+            useSparkleLogo = true,
+            enabled = canSubmit,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onSolve
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (inputMethod == FormulaInputMethod.WRITE) {
+                "Write the equation on the pad — the AI reads it, then solves step by step."
+            } else {
+                "Type any math or chemistry equation to solve step by step."
+            },
+            fontSize = 11.sp,
+            color = aiSubColor(isDark),
+            lineHeight = 15.sp
+        )
+    }
+}
+
+@Composable
+private fun InputMethodTab(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bgModifier = if (selected) Modifier.background(aiGradientBrush()) else Modifier
+    val fg = if (selected) Color.White else aiTitleColor(isDark)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .then(bgModifier)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = fg)
+    }
+}
+
+@Composable
+private fun HandwritingPadPane(
     strokes: List<List<Offset>>,
     currentStroke: List<Offset>,
+    isDark: Boolean,
     onCanvasSize: (Offset) -> Unit,
     onStrokeStart: (Offset) -> Unit,
     onStrokeDrag: (Offset) -> Unit,
     onStrokeEnd: () -> Unit,
-    onClear: () -> Unit,
-    onSubmit: () -> Unit
+    onUndo: () -> Unit,
+    onClear: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White
-        ) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, aiBorderColor(isDark)),
+        modifier = Modifier.fillMaxWidth().height(320.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -196,6 +497,17 @@ private fun DrawingPane(
                     }
             ) {
                 onCanvasSize(Offset(size.width, size.height))
+                // Subtle notebook-ruled lines & vertical margin line
+                val ruleColor = Color(0xFFF1F5F9)
+                val step = 36.dp.toPx()
+                var y = step
+                while (y < size.height) {
+                    drawLine(ruleColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    y += step
+                }
+                val marginX = 40.dp.toPx()
+                drawLine(Color(0xFFFEE2E2), Offset(marginX, 0f), Offset(marginX, size.height), strokeWidth = 1.2f)
+
                 (strokes + listOf(currentStroke)).forEach { points ->
                     if (points.size < 2) return@forEach
                     val path = Path().apply {
@@ -205,204 +517,283 @@ private fun DrawingPane(
                     drawPath(
                         path,
                         color = Color(0xFF0F172A),
-                        style = DrawStroke(width = 7f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+                        style = DrawStroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onClear, modifier = Modifier.weight(1f)) {
-                Text("Clear")
-            }
-            Button(
-                onClick = onSubmit,
-                enabled = strokes.isNotEmpty(),
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
+            // Floating pen / undo / clear toolbar at bottom-left
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = aiPanelBg(isDark),
+                border = BorderStroke(1.dp, aiBorderColor(isDark)),
+                shadowElevation = 4.dp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.height(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Submit")
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(aiGradientBrush()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Pen", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = strokes.isNotEmpty(), onClick = onUndo),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Undo,
+                            contentDescription = "Undo",
+                            tint = if (strokes.isNotEmpty()) aiTitleColor(isDark) else aiSubColor(isDark).copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = strokes.isNotEmpty(), onClick = onClear),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Clear",
+                            tint = if (strokes.isNotEmpty()) Color(0xFFEF4444) else aiSubColor(isDark).copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+            // Status pill at bottom-right
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (strokes.isNotEmpty()) Color(0xFFDCFCE7) else Color(0xFFF1F5F9))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    if (strokes.isNotEmpty()) "• Ready to solve" else "• Draw your equation",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (strokes.isNotEmpty()) Color(0xFF16A34A) else Color(0xFF64748B)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun LoadingPane() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = Color(0xFF818CF8))
-            Spacer(Modifier.height(16.dp))
-            Text("Reading and solving…", color = Color(0xFFCBD5E1), fontSize = 14.sp)
-        }
-    }
-}
-
-@Composable
-private fun ResultPane(
+private fun FormulaResultPane(
     result: FormulaSolveResult?,
     errorMessage: String?,
+    showSteps: Boolean,
+    includeGraph: Boolean,
+    isDark: Boolean,
     onTryAgain: () -> Unit,
     onInsertToBoard: (FormulaSolveResult) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (errorMessage != null || result == null) {
-                StatusBanner(
-                    title = "Couldn't solve this",
-                    message = errorMessage ?: "No response from the server.",
-                    color = Color(0xFFEF4444)
-                )
-            } else when (result.status) {
-                FormulaSolverStatus.NEEDS_CLARIFICATION -> StatusBanner(
-                    title = "Couldn't read this clearly",
-                    message = result.message ?: "Try a clearer or larger drawing.",
-                    color = Color(0xFFF59E0B)
-                )
-                FormulaSolverStatus.UNSUPPORTED -> StatusBanner(
-                    title = "Not supported",
-                    message = result.message ?: "This problem type isn't supported yet.",
-                    color = Color(0xFFF59E0B)
-                )
-                FormulaSolverStatus.SOLVED -> SolvedResultBody(result)
+    Column {
+        when {
+            errorMessage != null || result == null -> AiDashedPreviewBox(isDark = isDark) {
+                AiErrorState(errorMessage ?: "No response from the server.", isDark, onRetry = onTryAgain)
             }
+            result.status == FormulaSolverStatus.NEEDS_CLARIFICATION -> AiDashedPreviewBox(isDark = isDark) {
+                AiErrorState(result.message ?: "Couldn't read this clearly. Try a clearer drawing.", isDark, onRetry = onTryAgain)
+            }
+            result.status == FormulaSolverStatus.UNSUPPORTED -> AiDashedPreviewBox(isDark = isDark) {
+                AiErrorState(result.message ?: "This problem type isn't supported yet.", isDark, onRetry = onTryAgain)
+            }
+            else -> SolvedResultCard(
+                result = result,
+                showSteps = showSteps,
+                includeGraph = includeGraph,
+                isDark = isDark
+            )
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onTryAgain, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.height(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Try Again")
-            }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (result?.status == FormulaSolverStatus.SOLVED) {
-                Button(
-                    onClick = { onInsertToBoard(result) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.height(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Insert to Board")
-                }
+                AiPrimaryButton(
+                    text = "Insert on board",
+                    useSparkleLogo = true,
+                    modifier = Modifier.weight(1.25f),
+                    onClick = { onInsertToBoard(result) }
+                )
             }
+            AiSecondaryButton(
+                text = "Try Again",
+                isDark = isDark,
+                icon = Icons.Default.ArrowBack,
+                modifier = Modifier.weight(0.95f),
+                onClick = onTryAgain
+            )
         }
     }
 }
 
 @Composable
-private fun StatusBanner(title: String, message: String, color: Color) {
-    Surface(shape = RoundedCornerShape(12.dp), color = color.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(title, color = color, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(message, color = Color(0xFFE2E8F0), fontSize = 13.sp)
-        }
-    }
-}
-
-@Composable
-private fun SolvedResultBody(result: FormulaSolveResult) {
-    Text("Recognized", color = Color(0xFF94A3B8), fontSize = 11.sp)
-    Text(result.recognizedInput, color = Color.White, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 15.sp)
-    Spacer(Modifier.height(12.dp))
-
+private fun SolvedResultCard(
+    result: FormulaSolveResult,
+    showSteps: Boolean,
+    includeGraph: Boolean,
+    isDark: Boolean
+) {
     val math = result.math
     val chemistry = result.chemistry
     val finalAnswer = math?.finalAnswer ?: chemistry?.finalAnswer
     val problemType = math?.problemType ?: chemistry?.problemType
-    if (finalAnswer != null) {
-        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF1E293B), modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (problemType != null) {
-                        Text(problemType, color = Color(0xFF818CF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (math?.solvedBy == "LLM") {
-                        Spacer(Modifier.width(8.dp))
-                        Text("· AI-solved, double-check", color = Color(0xFFF59E0B), fontSize = 10.sp)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("Answer", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                Text(finalAnswer, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-    }
-
-    if (result.steps.isNotEmpty()) {
-        Text("Steps", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        Spacer(Modifier.height(6.dp))
-        result.steps.forEach { step -> ExpandableStepRow(order = step.order, expression = step.expression, explanation = step.explanation) }
-        Spacer(Modifier.height(10.dp))
-    }
-
-    val formulas = math?.formulas.orEmpty()
-    if (formulas.isNotEmpty()) {
-        Text("Formulas used", color = Color(0xFF94A3B8), fontSize = 11.sp)
-        formulas.forEach { f -> Text("• $f", color = Color(0xFFCBD5E1), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp)) }
-        Spacer(Modifier.height(10.dp))
-    }
-
-    val notes = math?.notes ?: chemistry?.notes
-    if (!notes.isNullOrBlank()) {
-        Text("Notes", color = Color(0xFF94A3B8), fontSize = 11.sp)
-        Text(notes, color = Color(0xFFCBD5E1), fontSize = 13.sp)
-        Spacer(Modifier.height(10.dp))
-    }
-
     val graphSeries = math?.graph?.series.orEmpty()
-    if (math?.graph?.isGraphable == true && graphSeries.isNotEmpty()) {
-        Text("Graph", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        Spacer(Modifier.height(6.dp))
-        GraphPreview(graphSeries)
-    }
-}
+    val hasGraph = includeGraph && math?.graph?.isGraphable == true && graphSeries.isNotEmpty()
 
-@Composable
-private fun ExpandableStepRow(order: Int, expression: String?, explanation: String) {
-    var expanded by remember { mutableStateOf(true) }
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF1E293B),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { expanded = !expanded }
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(50), color = Color(0xFF4F46E5)) {
-                    Text(
-                        "$order",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+    AiGradientTopCard(isDark = isDark) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 310.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column {
+                Text(
+                    "Solve  ${result.recognizedInput}",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = aiTitleColor(isDark)
+                )
+                Spacer(Modifier.height(2.dp))
+                val sub = buildString {
+                    if (!problemType.isNullOrBlank()) append("$problemType · ")
+                    append(if (showSteps) "step by step" else "answer only")
+                    if (math?.solvedBy == "LLM") append(" · AI-solved")
                 }
-                if (!expression.isNullOrBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        expression,
-                        color = Color(0xFFA5B4FC),
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = 13.sp
-                    )
+                Text(sub, fontSize = 11.5.sp, color = aiSubColor(isDark))
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (showSteps && result.steps.isNotEmpty()) {
+                        result.steps.forEach { step ->
+                            StepRowCard(
+                                order = step.order,
+                                expression = step.expression,
+                                explanation = step.explanation,
+                                isDark = isDark
+                            )
+                        }
+                    }
+                    if (finalAnswer != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isDark) Color(0xFF14532D).copy(alpha = 0.4f) else Color(0xFFECFDF5))
+                                .border(1.dp, Color(0xFF16A34A).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text("Answer", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF16A34A))
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                finalAnswer,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
+                            )
+                        }
+                    }
+                }
+                if (hasGraph) {
+                    Column(modifier = Modifier.weight(0.75f)) {
+                        GraphPreview(graphSeries, isDark)
+                    }
                 }
             }
-            if (expanded) {
-                Spacer(Modifier.height(6.dp))
-                Text(explanation, color = Color(0xFFE2E8F0), fontSize = 13.sp)
+
+            val formulas = math?.formulas.orEmpty()
+            if (formulas.isNotEmpty()) {
+                Column {
+                    Text("Formulas used", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                    formulas.forEach { f -> Text("• $f", fontSize = 12.sp, color = aiTitleColor(isDark)) }
+                }
+            }
+            chemistry?.balancedEquation?.takeIf { it.isNotBlank() }?.let { balanced ->
+                Column {
+                    Text("Balanced equation", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                    Text(balanced, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = aiTitleColor(isDark))
+                }
+            }
+            chemistry?.molarMass?.let { mass ->
+                Text("Molar mass: ${"%.2f".format(mass)} g/mol", fontSize = 12.5.sp, color = aiTitleColor(isDark))
+            }
+            val notes = math?.notes ?: chemistry?.notes
+            if (!notes.isNullOrBlank()) {
+                Text(notes, fontSize = 12.sp, color = aiSubColor(isDark))
             }
         }
     }
 }
 
 @Composable
-private fun GraphPreview(series: List<FormulaGraphSeries>) {
-    val palette = listOf(Color(0xFF4F46E5), Color(0xFFF59E0B), Color(0xFF10B981))
-    Surface(shape = RoundedCornerShape(12.dp), color = Color.White, modifier = Modifier.fillMaxWidth().aspectRatio(1.4f)) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+private fun StepRowCard(
+    order: Int,
+    expression: String?,
+    explanation: String,
+    isDark: Boolean
+) {
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(aiGradientBrush()),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$order", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            if (!expression.isNullOrBlank()) {
+                Text(
+                    expression,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = aiTitleColor(isDark)
+                )
+            }
+            Text(
+                explanation,
+                fontSize = 11.5.sp,
+                color = aiSubColor(isDark),
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun GraphPreview(series: List<FormulaGraphSeries>, isDark: Boolean) {
+    val palette = listOf(AiGradientStart, AiGradientEnd, Color(0xFF10B981))
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = aiCardBg(isDark),
+        border = BorderStroke(1.dp, aiBorderColor(isDark)),
+        modifier = Modifier.fillMaxWidth().aspectRatio(1.15f)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
             val domainMin = series.minOf { it.domainMin }
             val domainMax = series.maxOf { it.domainMax }
             val rangeMin = series.minOf { it.rangeMin }
@@ -416,7 +807,6 @@ private fun GraphPreview(series: List<FormulaGraphSeries>) {
                 return Offset(px, py)
             }
 
-            // Axes (x = 0, y = 0) when they fall inside the plotted range.
             if (domainMin <= 0f && domainMax >= 0f) {
                 val x0 = toCanvas(0f, rangeMin).x
                 drawLine(Color(0xFFCBD5E1), Offset(x0, 0f), Offset(x0, size.height), strokeWidth = 1.5f)
@@ -453,8 +843,8 @@ private fun GraphPreview(series: List<FormulaGraphSeries>) {
             Text(
                 curve.label,
                 color = palette[index % palette.size],
-                fontSize = 11.sp,
-                modifier = Modifier.padding(end = 12.dp)
+                fontSize = 10.5.sp,
+                modifier = Modifier.padding(end = 8.dp)
             )
         }
     }

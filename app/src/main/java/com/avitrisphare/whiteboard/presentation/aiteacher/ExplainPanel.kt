@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +63,8 @@ fun ExplainPanel(
 ) {
     var phase by remember { mutableStateOf(ExplainPhase.INPUT) }
     var level by remember { mutableStateOf("STANDARD") }
+    var includeAnalogy by remember { mutableStateOf(true) }
+    var placed by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var explanation by remember { mutableStateOf<AiExplanation?>(null) }
@@ -68,6 +73,7 @@ fun ExplainPanel(
     LaunchedEffect(requestNonce) {
         if (requestNonce == 0) return@LaunchedEffect
         isLoading = true
+        placed = false
         errorMessage = null
         when (val result = viewModel.generateExplanation(topic.topicId, level)) {
             is ApiCall.Ok -> {
@@ -79,46 +85,83 @@ fun ExplainPanel(
         isLoading = false
     }
 
-    AiPanelSurface(isDark = isDark, modifier = modifier) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            AiPanelHeader(
-                title = "Explain",
-                subtitle = if (phase == ExplainPhase.RESULT) "Tailored to level · copy to board" else "Explain a concept",
+    AiSplitWorkspace(
+        title = "Explain",
+        subtitle = if (placed) "Added to the board" else topic.topicName,
+        isDark = isDark,
+        onBack = onBack,
+        onClose = onDismiss,
+        previewTitle = if (isLoading) null else "Preview",
+        modifier = modifier,
+        leftPane = {
+            ExplainInputForm(
+                topicName = topic.topicName,
+                level = level,
+                onLevelChange = { level = it },
+                includeAnalogy = includeAnalogy,
+                onIncludeAnalogyChange = { includeAnalogy = it },
                 isDark = isDark,
-                onBack = onBack,
-                onClose = onDismiss
+                isGenerating = isLoading,
+                onExplain = { requestNonce++ }
             )
-            Spacer(Modifier.height(14.dp))
+        },
+        rightPane = {
+            val currentExplanation = explanation
             when {
-                isLoading -> AiLoadingState(isDark, "Preparing the explanation…")
-                errorMessage != null -> AiErrorState(errorMessage.orEmpty(), isDark) { requestNonce++ }
-                phase == ExplainPhase.INPUT -> ExplainInputForm(
-                    topicName = topic.topicName,
-                    level = level,
-                    onLevelChange = { level = it },
-                    isDark = isDark,
-                    onExplain = { requestNonce++ }
-                )
-                else -> explanation?.let { result ->
-                    ExplainResult(
-                        topic = topic,
-                        explanation = result,
-                        level = level,
-                        onLevelChange = { newLevel ->
-                            level = newLevel
-                            requestNonce++
-                        },
+                isLoading -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AiLoadingState(
                         isDark = isDark,
-                        onRegenerate = { requestNonce++ },
-                        onPlace = {
-                            viewModel.placeExplanationOnBoard(result, topic.topicName, worldPoint())
-                            onDismiss()
-                        }
+                        label = "Writing your explanation...",
+                        subtitle = "Explaining \"${topic.topicName}\" in ${explainLevelLabel(level).lowercase()}, classroom-friendly terms."
+                    )
+                }
+                errorMessage != null -> AiDashedPreviewBox(isDark = isDark) {
+                    AiErrorState(errorMessage.orEmpty(), isDark) { requestNonce++ }
+                }
+                placed && currentExplanation != null -> ExplainPlacedState(
+                    topic = topic,
+                    explanation = currentExplanation,
+                    level = level,
+                    includeAnalogy = includeAnalogy,
+                    isDark = isDark,
+                    onAddAnother = {
+                        placed = false
+                        explanation = null
+                        phase = ExplainPhase.INPUT
+                    },
+                    onDone = onDismiss
+                )
+                phase == ExplainPhase.RESULT && currentExplanation != null -> ExplainResult(
+                    topic = topic,
+                    explanation = currentExplanation,
+                    level = level,
+                    includeAnalogy = includeAnalogy,
+                    isDark = isDark,
+                    onRegenerate = { requestNonce++ },
+                    onPlace = {
+                        viewModel.placeExplanationOnBoard(currentExplanation, topic.topicName, worldPoint())
+                        placed = true
+                    }
+                )
+                else -> AiDashedPreviewBox(isDark = isDark) {
+                    AiEmptyPreviewState(
+                        title = "Your explanation will appear here",
+                        subtitle = "Fill in the options on the left, then tap Explain.",
+                        isDark = isDark
                     )
                 }
             }
         }
-    }
+    )
+}
+
+private fun explainLevelLabel(level: String): String = when (level) {
+    "BEGINNER" -> "Simple"
+    "EXPERT" -> "In-depth"
+    else -> "Standard"
 }
 
 @Composable
@@ -126,11 +169,16 @@ private fun ExplainInputForm(
     topicName: String,
     level: String,
     onLevelChange: (String) -> Unit,
+    includeAnalogy: Boolean,
+    onIncludeAnalogyChange: (Boolean) -> Unit,
     isDark: Boolean,
+    isGenerating: Boolean = false,
     onExplain: () -> Unit
 ) {
     Column {
-        Text("CONCEPT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
+        Text("COMPOSE", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
+        Spacer(Modifier.height(10.dp))
+        Text("Concept", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = topicName,
@@ -141,7 +189,7 @@ private fun ExplainInputForm(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(14.dp))
-        Text("LEVEL", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
+        Text("Level", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
         Spacer(Modifier.height(8.dp))
         LevelChips(level, isDark, onLevelChange)
         Spacer(Modifier.height(14.dp))
@@ -149,32 +197,122 @@ private fun ExplainInputForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(aiCardBg(isDark))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clickable { onIncludeAnalogyChange(!includeAnalogy) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(Icons.Default.Check, contentDescription = null, tint = androidx.compose.ui.graphics.Color(0xFF16A34A), modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Examples & analogy included automatically", fontSize = 12.sp, color = aiSubColor(isDark))
+            Text("Add a real-world analogy", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            AiGradientSwitch(checked = includeAnalogy, isDark = isDark)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "AI explains at the chosen level with examples you can copy to the board.",
-            fontSize = 11.sp,
-            color = aiSubColor(isDark),
-            lineHeight = 15.sp
-        )
         Spacer(Modifier.height(16.dp))
-        AiPrimaryButton(text = "Explain", icon = Icons.Default.AutoAwesome, modifier = Modifier.fillMaxWidth(), onClick = onExplain)
+        AiPrimaryButton(
+            text = "Explain",
+            useSparkleLogo = true,
+            enabled = !isGenerating,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onExplain
+        )
     }
 }
 
 @Composable
 private fun LevelChips(level: String, isDark: Boolean, onLevelChange: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AiChoiceChip("Beginner", level == "BEGINNER", isDark) { onLevelChange("BEGINNER") }
+        AiChoiceChip("Simple", level == "BEGINNER", isDark) { onLevelChange("BEGINNER") }
         AiChoiceChip("Standard", level == "STANDARD", isDark) { onLevelChange("STANDARD") }
-        AiChoiceChip("Advanced", level == "EXPERT", isDark) { onLevelChange("EXPERT") }
+        AiChoiceChip("In-depth", level == "EXPERT", isDark) { onLevelChange("EXPERT") }
+    }
+}
+
+@Composable
+private fun ExplainCardBody(
+    topic: AiTopicSelection,
+    explanation: AiExplanation,
+    level: String,
+    includeAnalogy: Boolean,
+    isDark: Boolean,
+    showCopyButtons: Boolean
+) {
+    val context = LocalContext.current
+    val hasAnalogy = includeAnalogy && explanation.examples.isNotEmpty()
+    val subtitle = buildString {
+        append("${explainLevelLabel(level)} level")
+        if (hasAnalogy) append(" · with analogy")
+    }
+    Column(
+        modifier = Modifier
+            .heightIn(max = 350.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column {
+            Text(
+                explanation.title.ifBlank { topic.topicName },
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = aiTitleColor(isDark)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, fontSize = 12.sp, color = aiSubColor(isDark))
+        }
+        explanation.sections.forEach { section ->
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        section.heading,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AiGradientStart,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showCopyButtons) {
+                        CopyIconButton { copyToClipboard(context, section.body) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    section.body,
+                    fontSize = 13.sp,
+                    color = aiTitleColor(isDark),
+                    lineHeight = 19.sp
+                )
+            }
+        }
+        if (hasAnalogy) {
+            val examplesText = explanation.examples.joinToString("\n")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isDark) Color(0xFF2D1E16) else Color(0xFFFFF7ED))
+                    .border(1.dp, AiGradientStart.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    AiSparkleIcon(tint = AiGradientStart, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Think of it like...",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AiGradientStart,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showCopyButtons) {
+                        CopyIconButton { copyToClipboard(context, examplesText) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    examplesText,
+                    fontSize = 12.5.sp,
+                    color = aiTitleColor(isDark),
+                    lineHeight = 18.sp
+                )
+            }
+        }
     }
 }
 
@@ -183,54 +321,78 @@ private fun ExplainResult(
     topic: AiTopicSelection,
     explanation: AiExplanation,
     level: String,
-    onLevelChange: (String) -> Unit,
+    includeAnalogy: Boolean,
     isDark: Boolean,
     onRegenerate: () -> Unit,
     onPlace: () -> Unit
 ) {
-    val context = LocalContext.current
     Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(aiCardBg(isDark))
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-        ) {
-            Text(
-                explanation.title.ifBlank { topic.topicName },
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = aiTitleColor(isDark)
+        AiGradientTopCard(isDark = isDark) {
+            ExplainCardBody(
+                topic = topic,
+                explanation = explanation,
+                level = level,
+                includeAnalogy = includeAnalogy,
+                isDark = isDark,
+                showCopyButtons = true
             )
-        }
-        Spacer(Modifier.height(10.dp))
-        LevelChips(level, isDark, onLevelChange)
-        Spacer(Modifier.height(12.dp))
-        Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
-            explanation.sections.forEach { section ->
-                AiSectionCard(
-                    heading = section.heading,
-                    body = section.body,
-                    isDark = isDark,
-                    trailing = { CopyIconButton { copyToClipboard(context, section.body) } }
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            if (explanation.examples.isNotEmpty()) {
-                val examplesText = explanation.examples.joinToString("\n")
-                AiSectionCard(
-                    heading = "Examples",
-                    body = examplesText,
-                    isDark = isDark,
-                    trailing = { CopyIconButton { copyToClipboard(context, examplesText) } }
-                )
-            }
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AiSecondaryButton(text = "Regenerate", isDark = isDark, icon = Icons.Default.Refresh, modifier = Modifier.weight(1f), onClick = onRegenerate)
-            AiPrimaryButton(text = "Copy all to board", icon = Icons.Default.AutoAwesome, modifier = Modifier.weight(1f), onClick = onPlace)
+            AiPrimaryButton(
+                text = "Insert on board",
+                useSparkleLogo = true,
+                modifier = Modifier.weight(1.25f),
+                onClick = onPlace
+            )
+            AiSecondaryButton(
+                text = "Regenerate",
+                isDark = isDark,
+                icon = Icons.Default.Refresh,
+                modifier = Modifier.weight(0.95f),
+                onClick = onRegenerate
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExplainPlacedState(
+    topic: AiTopicSelection,
+    explanation: AiExplanation,
+    level: String,
+    includeAnalogy: Boolean,
+    isDark: Boolean,
+    onAddAnother: () -> Unit,
+    onDone: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AiAddedToBoardBadge(isDark = isDark)
+        Spacer(Modifier.height(12.dp))
+        AiGradientTopCard(isDark = isDark) {
+            ExplainCardBody(
+                topic = topic,
+                explanation = explanation,
+                level = level,
+                includeAnalogy = includeAnalogy,
+                isDark = isDark,
+                showCopyButtons = false
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AiPrimaryButton(
+                text = "Add another",
+                useSparkleLogo = true,
+                modifier = Modifier.weight(1.2f),
+                onClick = onAddAnother
+            )
+            AiSecondaryButton(
+                text = "Done",
+                isDark = isDark,
+                modifier = Modifier.weight(0.8f),
+                onClick = onDone
+            )
         }
     }
 }
@@ -241,7 +403,7 @@ private fun CopyIconButton(onClick: () -> Unit) {
         Icon(
             Icons.Default.ContentCopy,
             contentDescription = "Copy",
-            tint = com.avitrisphare.whiteboard.core.theme.BrandOrange,
+            tint = AiAccent,
             modifier = Modifier.size(15.dp)
         )
     }

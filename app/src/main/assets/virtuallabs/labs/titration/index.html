@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Acid-Base Titration</title>
+  <link rel="stylesheet" href="../../shared/lab-framework.css" />
+</head>
+<body>
+  <div class="lab-shell">
+    <section class="stage-card">
+      <header class="stage-header">
+        <div class="stage-title-wrap">
+          <span class="stage-badge">Chemistry</span>
+          <span class="stage-subtitle">25.0 mL HCl analyte</span>
+        </div>
+        <div class="readout-strip">
+          <div class="readout-chip">
+            <span class="readout-label">NaOH added</span>
+            <span class="readout-value" id="readout-vol">0.0 mL</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">pH</span>
+            <span class="readout-value" id="readout-ph">1.00</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">State</span>
+            <span class="readout-value" id="readout-state">Acidic</span>
+          </div>
+        </div>
+      </header>
+      <div class="canvas-wrap">
+        <canvas id="titration-canvas"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-card">
+      <div class="controls-scroll">
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">NaOH added</span>
+            <span class="control-val" id="val-vol">0.0 mL</span>
+          </div>
+          <input id="slider-vol" type="range" min="0" max="50" step="0.1" value="0" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">HCl concentration</span>
+            <span class="control-val" id="val-acid">0.10 M</span>
+          </div>
+          <input id="slider-acid" type="range" min="0.05" max="0.30" step="0.01" value="0.10" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">NaOH concentration</span>
+            <span class="control-val" id="val-base">0.10 M</span>
+          </div>
+          <input id="slider-base" type="range" min="0.05" max="0.30" step="0.01" value="0.10" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Indicator</span>
+          </div>
+          <div class="btn-row" id="indicator-btns">
+            <button class="btn btn-chip" type="button" data-ind="Phenolphthalein">Phenolphthalein</button>
+            <button class="btn btn-chip" type="button" data-ind="Methyl Orange">Methyl Orange</button>
+            <button class="btn btn-chip" type="button" data-ind="Bromothymol Blue">Bromothymol Blue</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" type="button" id="btn-drop">+0.1 mL Drop</button>
+          <button class="btn" type="button" id="btn-step1">+1.0 mL</button>
+          <button class="btn btn-primary" type="button" id="btn-drip">Auto-Drip</button>
+        </div>
+        <p class="student-hint">Add NaOH slowly near 25 mL. Watch the indicator and the live pH curve for the equivalence point.</p>
+      </div>
+      <div class="controls-footer">
+        <button class="btn btn-record" type="button" id="btn-record-observation">Record Observation</button>
+        <button class="btn" type="button" id="btn-reset-lab">Reset Lab</button>
+      </div>
+    </aside>
+  </div>
+  <script src="../../shared/lab-framework.js"></script>
+  <script src="titration.js"></script>
+</body>
+</html>

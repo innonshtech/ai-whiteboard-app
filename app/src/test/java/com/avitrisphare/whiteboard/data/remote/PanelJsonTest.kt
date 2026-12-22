@@ -121,6 +121,73 @@ class PanelJsonTest {
         assertEquals("Science", teacher.subject)
         assertEquals("abc", teacher.accessToken)
         assertEquals("ref", teacher.refreshToken)
+        assertEquals(null, teacher.schoolId)
+    }
+
+    @Test
+    fun authenticatedQrCarriesTeacherSchoolId() {
+        val poll = parseQrStatus(
+            """
+            {
+              "status": "AUTHENTICATED",
+              "token": { "accessToken": "abc", "tokenType": "Bearer", "expiresIn": 3600 },
+              "user": { "id": "u1", "name": "Priya", "email": "priya@dps.edu", "schoolId": "school-1", "role": "TEACHER" }
+            }
+            """.trimIndent()
+        )
+        val teacher = (poll as QrPoll.Ready).teacher
+        assertEquals("school-1", teacher.schoolId)
+        assertTrue(teacherMatchesLicensedSchool("school-1", "school-1"))
+        assertFalse(teacherMatchesLicensedSchool("school-2", "school-1"))
+        assertFalse(teacherMatchesLicensedSchool(null, "school-1"))
+        assertTrue(teacherMatchesLicensedSchool("school-2", "school"))
+        assertTrue(teacherMayAccessPanel("school-1", listOf("cls-1"), "school-1", "cls-1"))
+        assertFalse(teacherMayAccessPanel("school-1", listOf("cls-2"), "school-1", "cls-1"))
+        assertFalse(teacherMayAccessPanel("school-1", emptyList(), "school-1", "cls-1"))
+        assertEquals(
+            "You are not assigned to this classroom. Contact your administrator.",
+            panelAccessDeniedMessage("school-1", listOf("cls-2"), "school-1", "cls-1")
+        )
+    }
+
+    @Test
+    fun panelEmailLoginParsesSchoolId() {
+        val result = parseUserLogin(
+            """
+            {
+              "accessToken": "tok",
+              "tokenType": "Bearer",
+              "expiresIn": 3600,
+              "refreshToken": "ref",
+              "user": {
+                "id": "u2",
+                "name": "Ananya",
+                "email": "ananya@dps.edu",
+                "role": "TEACHER",
+                "schoolId": "school-1",
+                "classrooms": [{"id": "cls-1", "name": "X-A"}]
+              }
+            }
+            """.trimIndent()
+        )
+        val teacher = (result as ApiCall.Ok).value
+        assertEquals("school-1", teacher.schoolId)
+        assertEquals("tok", teacher.accessToken)
+        assertEquals(listOf("cls-1"), teacher.classroomIds)
+        assertFalse(teacherMatchesLicensedSchool(teacher.schoolId, "school-2"))
+        assertTrue(teacherMatchesLicensedSchool(teacher.schoolId, "school-1"))
+        assertTrue(teacherMayAccessPanel(teacher.schoolId, teacher.classroomIds, "school-1", "cls-1"))
+        assertFalse(teacherMayAccessPanel(teacher.schoolId, teacher.classroomIds, "school-1", "cls-2"))
+    }
+
+    @Test
+    fun userMeJsonExposesSchoolId() {
+        assertEquals("school-1", parseUserSchoolId("""{"id":"u1","schoolId":"school-1","role":"TEACHER"}"""))
+        assertEquals("school-1", parseUserSchoolId("""{"user":{"schoolId":"school-1"}}"""))
+        assertEquals(
+            listOf("cls-1"),
+            parseUserClassroomIds("""{"id":"u1","classrooms":[{"id":"cls-1","name":"X-A"}]}""")
+        )
     }
 
     @Test

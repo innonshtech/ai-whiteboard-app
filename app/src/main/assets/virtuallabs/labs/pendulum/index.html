@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Simple Pendulum</title>
+  <link rel="stylesheet" href="../../shared/lab-framework.css" />
+</head>
+<body>
+  <div class="lab-shell">
+    <section class="stage-card">
+      <header class="stage-header">
+        <div class="stage-title-wrap">
+          <span class="stage-badge">Physics</span>
+          <span class="stage-subtitle">Simple harmonic motion</span>
+        </div>
+        <div class="readout-strip">
+          <div class="readout-chip">
+            <span class="readout-label">Period T</span>
+            <span class="readout-value" id="readout-period">2.01 s</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">Measured</span>
+            <span class="readout-value" id="readout-measured">2.01 s</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">Angle θ</span>
+            <span class="readout-value" id="readout-angle">20.0°</span>
+          </div>
+        </div>
+      </header>
+      <div class="canvas-wrap">
+        <canvas id="pendulum-canvas"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-card">
+      <div class="controls-scroll">
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Length L</span>
+            <span class="control-val" id="val-length">1.00 m</span>
+          </div>
+          <input id="slider-length" type="range" min="0.2" max="2.5" step="0.05" value="1.0" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Mass m</span>
+            <span class="control-val" id="val-mass">1.0 kg</span>
+          </div>
+          <input id="slider-mass" type="range" min="0.2" max="5.0" step="0.2" value="1.0" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Release angle</span>
+            <span class="control-val" id="val-angle">20°</span>
+          </div>
+          <input id="slider-angle" type="range" min="5" max="45" step="1" value="20" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Gravity g</span>
+            <span class="control-val" id="val-gravity">9.81 m/s²</span>
+          </div>
+          <input id="slider-gravity" type="range" min="1.6" max="25.0" step="0.1" value="9.81" />
+          <div class="btn-row">
+            <button class="btn btn-chip" type="button" data-g="9.81">Earth</button>
+            <button class="btn btn-chip" type="button" data-g="1.62">Moon</button>
+            <button class="btn btn-chip" type="button" data-g="3.71">Mars</button>
+            <button class="btn btn-chip" type="button" data-g="24.79">Jupiter</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" type="button" id="btn-play-pause">Pause</button>
+          <button class="btn btn-primary" type="button" id="btn-release">Release</button>
+        </div>
+        <p class="student-hint">Drag the bob to set the release angle, then tap Release. Period T = 2π√(L/g).</p>
+      </div>
+      <div class="controls-footer">
+        <button class="btn btn-record" type="button" id="btn-record-observation">Record Observation</button>
+        <button class="btn" type="button" id="btn-reset-lab">Reset Lab</button>
+      </div>
+    </aside>
+  </div>
+  <script src="../../shared/lab-framework.js"></script>
+  <script src="pendulum.js"></script>
+</body>
+</html>

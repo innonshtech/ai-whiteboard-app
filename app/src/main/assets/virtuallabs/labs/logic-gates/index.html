@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Digital Logic Gates</title>
+  <link rel="stylesheet" href="../../shared/lab-framework.css" />
+</head>
+<body>
+  <div class="lab-shell">
+    <section class="stage-card">
+      <header class="stage-header">
+        <div class="stage-title-wrap">
+          <span class="stage-badge">Computer Science</span>
+          <span class="stage-subtitle" id="gate-subtitle">AND Gate</span>
+        </div>
+        <div class="readout-strip">
+          <div class="readout-chip">
+            <span class="readout-label">Boolean</span>
+            <span class="readout-value" id="readout-expr">Y = A · B</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">Output Y</span>
+            <span class="readout-value" id="readout-output">0 (LOW)</span>
+          </div>
+        </div>
+      </header>
+      <div class="canvas-wrap">
+        <canvas id="gates-canvas"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-card">
+      <div class="controls-scroll">
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Gate</span>
+          </div>
+          <div class="btn-row" id="gate-buttons">
+            <button class="btn btn-chip" type="button" data-gate="AND">AND</button>
+            <button class="btn btn-chip" type="button" data-gate="OR">OR</button>
+            <button class="btn btn-chip" type="button" data-gate="NOT">NOT</button>
+            <button class="btn btn-chip" type="button" data-gate="NAND">NAND</button>
+            <button class="btn btn-chip" type="button" data-gate="NOR">NOR</button>
+            <button class="btn btn-chip" type="button" data-gate="XOR">XOR</button>
+            <button class="btn btn-chip" type="button" data-gate="XNOR">XNOR</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Input A</span>
+            <span class="toggle-pill low" id="pill-a">0 (LOW)</span>
+          </div>
+          <button class="btn" type="button" id="btn-input-a">Toggle A</button>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Input B</span>
+            <span class="toggle-pill high" id="pill-b">1 (HIGH)</span>
+          </div>
+          <button class="btn" type="button" id="btn-input-b">Toggle B</button>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Truth table</span>
+          </div>
+          <table class="truth-table" id="truth-table"></table>
+        </div>
+        <p class="student-hint">Tap the input pins on the circuit or use Toggle A / Toggle B. Tap a truth-table row to jump to that combination.</p>
+      </div>
+      <div class="controls-footer">
+        <button class="btn btn-record" type="button" id="btn-record-observation">Record Observation</button>
+        <button class="btn" type="button" id="btn-reset-lab">Reset Lab</button>
+      </div>
+    </aside>
+  </div>
+  <script src="../../shared/lab-framework.js"></script>
+  <script src="logic_gates.js"></script>
+</body>
+</html>

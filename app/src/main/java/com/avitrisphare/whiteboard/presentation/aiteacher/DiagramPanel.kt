@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,12 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,20 +88,38 @@ fun DiagramPanel(
         }
     }
 
-    AiPanelSurface(isDark = isDark, modifier = modifier) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            AiPanelHeader(
-                title = "Diagram",
-                subtitle = if (placed) "Added to board" else "Type a topic to generate",
+    val currentResult = result
+    AiSplitWorkspace(
+        title = "Diagram",
+        subtitle = if (placed) "Added to board" else "Labelled visuals",
+        isDark = isDark,
+        onBack = onBack,
+        onClose = onDismiss,
+        previewTitle = if (isLoading) null else "Preview",
+        modifier = modifier,
+        leftPane = {
+            DiagramInputForm(
+                topic = topic,
+                onTopicChange = { topic = it },
                 isDark = isDark,
-                onBack = onBack,
-                onClose = onDismiss
+                onGenerate = ::generate
             )
-            Spacer(Modifier.height(14.dp))
-            val currentResult = result
+        },
+        rightPane = {
             when {
-                isLoading -> AiLoadingState(isDark, "Drawing the diagram…")
-                errorMessage != null -> AiErrorState(errorMessage.orEmpty(), isDark, onRetry = ::generate)
+                isLoading -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AiLoadingState(
+                        isDark = isDark,
+                        label = "Drawing your diagram...",
+                        subtitle = "Creating a diagram for \"${topic.trim()}\"."
+                    )
+                }
+                errorMessage != null -> AiDashedPreviewBox(isDark = isDark) {
+                    AiErrorState(errorMessage.orEmpty(), isDark, onRetry = ::generate)
+                }
                 placed && currentResult != null -> DiagramPlacedState(
                     result = currentResult,
                     isDark = isDark,
@@ -119,6 +135,10 @@ fun DiagramPanel(
                             }
                             isExporting = false
                         }
+                    },
+                    onAddAnother = {
+                        placed = false
+                        result = null
                     },
                     onDone = onDismiss
                 )
@@ -136,15 +156,16 @@ fun DiagramPanel(
                         }
                     }
                 )
-                else -> DiagramInputForm(
-                    topic = topic,
-                    onTopicChange = { topic = it },
-                    isDark = isDark,
-                    onGenerate = ::generate
-                )
+                else -> AiDashedPreviewBox(isDark = isDark) {
+                    AiEmptyPreviewState(
+                        title = "Your diagram will appear here",
+                        subtitle = "Describe what to illustrate on the left, then tap Generate.",
+                        isDark = isDark
+                    )
+                }
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -156,8 +177,16 @@ private fun DiagramInputForm(
 ) {
     Column {
         Text(
-            "Topic or concept",
-            fontSize = 12.sp,
+            "COMPOSE",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = aiSubColor(isDark)
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Topic",
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = aiSubColor(isDark)
         )
@@ -165,23 +194,23 @@ private fun DiagramInputForm(
         OutlinedTextField(
             value = topic,
             onValueChange = onTopicChange,
-            placeholder = { Text("e.g. Digestive System, Water Cycle…") },
+            placeholder = { Text("e.g. Plant cell, Water cycle…") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             colors = boardFieldColors(isDark),
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            "Generates a real illustration of the topic using AI image generation.",
+            "Generates an illustration of the topic using AI image generation.",
             fontSize = 11.sp,
             color = aiSubColor(isDark)
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
         AiPrimaryButton(
-            text = "Generate",
-            icon = Icons.Default.AutoAwesome,
+            text = "Generate diagram",
+            useSparkleLogo = true,
             enabled = topic.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
             onClick = onGenerate
@@ -198,28 +227,33 @@ private fun DiagramPreview(
     onPlace: () -> Unit
 ) {
     Column {
-        AiSectionCard(
-            heading = result.title.ifBlank { "Untitled" },
-            body = "AI-generated image",
-            isDark = isDark
-        )
-        Spacer(Modifier.height(12.dp))
-        DiagramImage(imageUrl = result.imageUrl, contentDescription = result.title)
+        AiGradientTopCard(isDark = isDark) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    "Diagram · ${result.title.ifBlank { "Untitled" }}",
+                    fontSize = 11.5.sp,
+                    color = aiSubColor(isDark)
+                )
+                Spacer(Modifier.height(12.dp))
+                DiagramImage(imageUrl = result.imageUrl, contentDescription = result.title)
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AiPrimaryButton(
+                text = if (isPlacing) "Adding…" else "Insert on board",
+                useSparkleLogo = true,
+                enabled = !isPlacing,
+                modifier = Modifier.weight(1.25f),
+                onClick = onPlace
+            )
             AiSecondaryButton(
                 text = "Regenerate",
                 isDark = isDark,
+                icon = Icons.Default.Refresh,
                 enabled = !isPlacing,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.95f),
                 onClick = onRegenerate
-            )
-            AiPrimaryButton(
-                text = if (isPlacing) "Adding…" else "Add to board",
-                icon = Icons.Default.Computer,
-                enabled = !isPlacing,
-                modifier = Modifier.weight(1f),
-                onClick = onPlace
             )
         }
     }
@@ -263,41 +297,51 @@ private fun DiagramPlacedState(
     isDark: Boolean,
     isExporting: Boolean,
     onExportPng: () -> Unit,
+    onAddAnother: () -> Unit,
     onDone: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFDCFCE7)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(30.dp))
-        }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AiAddedToBoardBadge(isDark = isDark)
         Spacer(Modifier.height(12.dp))
-        Text(
-            "\"${result.title.ifBlank { "Image" }}\" added",
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            color = aiTitleColor(isDark)
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Placed on the whiteboard. Drag, resize, or delete it like any other image.",
-            fontSize = 12.sp,
-            color = aiSubColor(isDark),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
+        AiGradientTopCard(isDark = isDark) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    result.title.ifBlank { "Diagram" },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = aiTitleColor(isDark)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Placed on the whiteboard. Drag, resize, or delete it like any other image.",
+                    fontSize = 12.5.sp,
+                    color = aiSubColor(isDark),
+                    lineHeight = 18.sp
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AiPrimaryButton(
+                text = "Add another",
+                useSparkleLogo = true,
+                modifier = Modifier.weight(1.1f),
+                onClick = onAddAnother
+            )
             AiSecondaryButton(
-                text = if (isExporting) "Exporting…" else "Export as PNG",
+                text = if (isExporting) "Exporting…" else "Export PNG",
                 isDark = isDark,
                 icon = Icons.Default.Download,
                 enabled = !isExporting,
                 modifier = Modifier.weight(1f),
                 onClick = onExportPng
             )
-            AiPrimaryButton(text = "Done", modifier = Modifier.weight(1f), onClick = onDone)
+            AiSecondaryButton(
+                text = "Done",
+                isDark = isDark,
+                modifier = Modifier.weight(0.75f),
+                onClick = onDone
+            )
         }
     }
 }
