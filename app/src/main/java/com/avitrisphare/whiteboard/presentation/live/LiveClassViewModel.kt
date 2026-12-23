@@ -20,6 +20,8 @@ class LiveClassViewModel @Inject constructor(
 
     fun checkActiveSession() = coordinator.checkActiveSession()
 
+    fun refreshUsageWallet() = coordinator.refreshUsageWallet()
+
     fun syncLobbyPreview() = coordinator.syncLobbyPreview()
 
     fun stopLobbyPreviewIfInactive() = coordinator.stopLobbyPreviewIfInactive()

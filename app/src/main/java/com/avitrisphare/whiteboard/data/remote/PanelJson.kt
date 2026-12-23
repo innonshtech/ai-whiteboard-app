@@ -45,6 +45,8 @@ data class PanelTeacher(
     val subject: String,
     val accessToken: String,
     val refreshToken: String?,
+    val schoolBoard: String? = null,
+    val assignedStandards: List<String> = emptyList(),
     val schoolId: String? = null,
     val classroomIds: List<String> = emptyList()
 )
@@ -55,8 +57,10 @@ data class TeacherSelfProfile(
     val email: String,
     val phone: String?,
     val schoolName: String?,
+    val schoolBoard: String? = null,
     val subjects: List<String>,
     val classrooms: List<String>,
+    val assignedStandards: List<String> = emptyList(),
     val qualifications: String?,
     val experienceYears: Int?,
     val department: String?
@@ -81,7 +85,12 @@ data class ClassBriefing(
 
 sealed class ApiCall<out T> {
     data class Ok<T>(val value: T) : ApiCall<T>()
-    data class Err(val message: String, val licenseRejected: Boolean = false, val licenseExpired: Boolean = false) : ApiCall<Nothing>()
+    data class Err(
+        val message: String,
+        val licenseRejected: Boolean = false,
+        val licenseExpired: Boolean = false,
+        val errorCode: String? = null,
+    ) : ApiCall<Nothing>()
 }
 
 sealed class QrPoll {
@@ -189,6 +198,10 @@ fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
         val classrooms = root.getAsJsonArray("classrooms")
             ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("name")?.takeIf { it.isNotBlank() } }
             ?: emptyList()
+        val assignedStandards = root.getAsJsonArray("classrooms")
+            ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("standard")?.takeIf { it.isNotBlank() } }
+            ?.distinct()
+            ?: emptyList()
         ApiCall.Ok(
             TeacherSelfProfile(
                 id = root.str("id").orEmpty(),
@@ -196,8 +209,10 @@ fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
                 email = root.str("email").orEmpty(),
                 phone = root.str("phone"),
                 schoolName = root.str("schoolName"),
+                schoolBoard = root.str("schoolBoard"),
                 subjects = subjects,
                 classrooms = classrooms,
+                assignedStandards = assignedStandards,
                 qualifications = root.str("qualifications"),
                 experienceYears = root.int("experienceYears"),
                 department = root.str("department")
@@ -208,16 +223,7 @@ fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
     }
 }
 
-fun parseErrorMessage(json: String, fallback: String): String {
-    return try {
-        JsonParser.parseString(json).asJsonObject
-            .obj("error")
-            ?.str("message")
-            ?: fallback
-    } catch (_: Exception) {
-        fallback
-    }
-}
+fun parseErrorMessage(json: String, fallback: String): String = parseApiError(json, fallback).message
 
 private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
     val user = root.obj("user")
@@ -233,6 +239,10 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         ?.asString
         ?.takeIf { it.isNotBlank() }
         ?: "Class"
+    val assignedStandards = user?.getAsJsonArray("classrooms")
+        ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("standard")?.takeIf { it.isNotBlank() } }
+        ?.distinct()
+        ?: emptyList()
     return PanelTeacher(
         id = user?.str("id"),
         name = user?.str("name") ?: "Teacher",
@@ -240,6 +250,8 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         subject = subject,
         accessToken = accessToken,
         refreshToken = root.str("refreshToken"),
+        schoolBoard = user?.str("schoolBoard"),
+        assignedStandards = assignedStandards,
         schoolId = user?.str("schoolId"),
         classroomIds = user?.let { classroomIdsFrom(it) } ?: emptyList()
     )
@@ -917,6 +929,15 @@ data class RemoteAssessmentDetail(
     val students: List<RemoteStudentMark>
 )
 
+data class RemoteDoubtMessage(
+    val id: String,
+    val senderRole: String,
+    val senderName: String,
+    val text: String,
+    val imageUrls: List<String> = emptyList(),
+    val createdAt: String = ""
+)
+
 data class RemoteDoubtThread(
     val id: String,
     val studentName: String,
@@ -929,7 +950,8 @@ data class RemoteDoubtThread(
     val timeAgo: String,
     val isResolved: Boolean,
     val isOverdue: Boolean,
-    val teacherReply: String?
+    val teacherReply: String?,
+    val messages: List<RemoteDoubtMessage> = emptyList()
 )
 
 fun parseAttendanceRoster(json: String): ApiCall<RemoteAttendanceRoster> {
@@ -1091,9 +1113,36 @@ fun parseDoubtMutation(json: String): ApiCall<RemoteDoubtThread> {
 private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
     val id = o.str("id") ?: return null
     val messages = o.getAsJsonArray("messages")
-    val teacherReply = messages
+    val messageObjects = messages
         ?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
-        ?.lastOrNull { m ->
+        ?: emptyList()
+    val parsedMessages = messageObjects.mapIndexed { idx, m ->
+        val rawAtt = m.get("attachments")
+        val urls = when {
+            rawAtt != null && rawAtt.isJsonArray -> rawAtt.asJsonArray.mapNotNull { el ->
+                when {
+                    el.isJsonPrimitive -> el.asString.trim().takeIf { it.isNotEmpty() }
+                    el.isJsonObject -> el.asJsonObject.str("url")?.trim()?.takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+            }
+            rawAtt != null && rawAtt.isJsonObject -> listOfNotNull(
+                rawAtt.asJsonObject.str("imageUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: rawAtt.asJsonObject.str("url")?.trim()?.takeIf { it.isNotEmpty() }
+            )
+            else -> emptyList()
+        }
+        RemoteDoubtMessage(
+            id = m.str("id") ?: "$id-msg-$idx",
+            senderRole = m.str("senderRole").orEmpty(),
+            senderName = m.str("senderName") ?: "User",
+            text = m.str("text").orEmpty(),
+            imageUrls = urls,
+            createdAt = m.str("createdAt").orEmpty()
+        )
+    }
+    val teacherReply = messageObjects
+        .lastOrNull { m ->
             m.str("senderRole").equals("teacher", ignoreCase = true) ||
                 m.str("senderRole").equals("TEACHER", ignoreCase = true)
         }
@@ -1103,7 +1152,7 @@ private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
         ?.firstOrNull()
         ?.takeIf { it.isJsonObject }
         ?.asJsonObject
-        ?.let { it.str("name") ?: it.str("url") }
+        ?.let { it.str("url") ?: it.str("name") }
     val status = o.str("status") ?: "OPEN"
     return RemoteDoubtThread(
         id = id,
@@ -1117,7 +1166,8 @@ private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
         timeAgo = o.str("timeAgo") ?: o.str("createdAt").orEmpty(),
         isResolved = status.equals("RESOLVED", ignoreCase = true),
         isOverdue = o.bool("isOverdue") ?: false,
-        teacherReply = teacherReply
+        teacherReply = teacherReply,
+        messages = parsedMessages
     )
 }
 

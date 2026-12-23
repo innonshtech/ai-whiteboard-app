@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.avitrisphare.whiteboard.data.remote.UsageQuotaKind
+import com.avitrisphare.whiteboard.presentation.common.UsageQuotaBlockedPanel
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.track.VideoTrack
 
@@ -50,6 +53,11 @@ fun LiveClassPanel(
     val state by viewModel.state.collectAsState()
     val cameraTrack by viewModel.cameraTrack.collectAsState()
     val context = LocalContext.current
+    val isDark = true
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshUsageWallet()
+    }
     var pollQuestion by remember { mutableStateOf("Ready to move on?") }
     var chatText by remember { mutableStateOf("") }
     var chatBlock by remember { mutableStateOf<String?>(null) }
@@ -97,6 +105,15 @@ fun LiveClassPanel(
                     )
                     TextButton(onClick = onClose) { Text("Close") }
                 }
+                if (state.usageWallet?.webrtcBlocked == true && !state.active) {
+                    UsageQuotaBlockedPanel(
+                        kind = UsageQuotaKind.WEBRTC,
+                        wallet = state.usageWallet,
+                        isDark = isDark,
+                        onRefresh = { viewModel.refreshUsageWallet() },
+                        onDismiss = onClose,
+                    )
+                } else {
                 state.notice?.let { Text(it, color = Color(0xFF86EFAC), fontSize = 13.sp) }
                 state.error?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 13.sp) }
                 chatBlock?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 13.sp) }
@@ -116,7 +133,7 @@ fun LiveClassPanel(
                             if (Build.VERSION.SDK_INT >= 33) needed.add(Manifest.permission.POST_NOTIFICATIONS)
                             permissionLauncher.launch(needed.toTypedArray())
                         },
-                        enabled = !state.busy,
+                        enabled = !state.busy && state.usageWallet?.webrtcBlocked != true,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (state.busy) "Starting" else "Start live class") }
                 } else {
@@ -229,6 +246,7 @@ fun LiveClassPanel(
                         modifier = Modifier.fillMaxWidth(),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C))
                     ) { Text("End live class") }
+                }
                 }
             }
         }

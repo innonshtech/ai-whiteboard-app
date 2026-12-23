@@ -20,7 +20,7 @@ class PanelApi(
     suspend fun checkLicense(licenseKey: String, panelId: String): LicenseCheckResult {
         val body = gson.toJson(mapOf("licenseKey" to licenseKey, "panelId" to panelId))
         return when (val http = post("/api/v1/licenses/verify", body)) {
-            is HttpResult.Failed -> LicenseCheckResult.NetworkError(http.message)
+            is HttpResult.Failed -> LicenseCheckResult.NetworkError(http.err.message)
             is HttpResult.Body -> parseVerifyLicenseResult(http.json)
         }
     }
@@ -40,14 +40,14 @@ class PanelApi(
         val panel = java.net.URLEncoder.encode(panelId.trim(), "UTF-8")
         val path = "/api/v1/auth/qr-session?licenseKey=$key&panelId=$panel"
         return when (val http = get(path)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseQrSession(http.json)
         }
     }
 
     suspend fun pollQr(nonce: String): ApiCall<QrPoll> {
         return when (val http = get("/api/v1/auth/qr-status/$nonce")) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> {
                 when (val poll = parseQrStatus(http.json)) {
                     is QrPoll.Ready -> ApiCall.Ok(QrPoll.Ready(enrichTeacherFromMe(poll.teacher)))
@@ -72,7 +72,7 @@ class PanelApi(
         val http = when (val panelLogin = post("/api/v1/auth/panel-login", body)) {
             is HttpResult.Body -> panelLogin
             is HttpResult.Failed -> {
-                if (panelLogin.code == 404) {
+                if (panelLogin.httpStatus == 404) {
                     post("/api/v1/users/login", body)
                 } else {
                     panelLogin
@@ -80,7 +80,7 @@ class PanelApi(
             }
         }
         val parsed = when (http) {
-            is HttpResult.Failed -> return ApiCall.Err(http.message)
+            is HttpResult.Failed -> return http.err
             is HttpResult.Body -> parseUserLogin(http.json)
         }
         val teacher = (parsed as? ApiCall.Ok)?.value ?: return parsed
@@ -114,7 +114,7 @@ class PanelApi(
         return when (val http = get("/api/v1/users/me", accessToken)) {
             is HttpResult.Body -> SessionCheckResult.Valid
             is HttpResult.Failed -> {
-                if (http.code == 401 || http.code == 403) {
+                if (http.httpStatus == 401 || http.httpStatus == 403) {
                     SessionCheckResult.Unauthorized
                 } else {
                     SessionCheckResult.NetworkError
@@ -126,8 +126,17 @@ class PanelApi(
     suspend fun getTeacherProfile(accessToken: String): ApiCall<TeacherSelfProfile> {
         if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
         return when (val http = get("/api/v1/teachers/me/profile", accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseTeacherSelfProfile(http.json)
+        }
+    }
+
+    /** School prepaid AI tokens and live-class WebRTC minutes (shared pool). */
+    suspend fun getUsageWallet(accessToken: String): ApiCall<SchoolUsageWallet> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        return when (val http = get("/api/v1/me/usage-wallet", accessToken)) {
+            is HttpResult.Failed -> http.err
+            is HttpResult.Body -> parseUsageWallet(http.json)
         }
     }
 
@@ -143,7 +152,7 @@ class PanelApi(
         if (imageBase64.isBlank()) return ApiCall.Err("No image to recognize")
         val body = gson.toJson(mapOf("image" to imageBase64))
         return when (val http = post("/api/v1/math/recognize-equation", body, accessToken, callTimeoutMs = 2_000L)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseMathRecognitionResponse(http.json)
         }
     }
@@ -177,7 +186,10 @@ class PanelApi(
                 val roster = async { rosterPath?.let { authedJson(it, accessToken, licenseHeaders) } }
                 val homework = async { authedJson(homeworkPath, accessToken) }
                 val timetable = async { authedJson("/api/v1/timetable/teacher", accessToken) }
-                val doubts = async { authedJson("/api/v1/doubts", accessToken) }
+                val doubtsPath = validClassroomId
+                    ?.let { "/api/v1/doubts?classroomId=$it" }
+                    ?: "/api/v1/doubts"
+                val doubts = async { authedJson(doubtsPath, accessToken) }
                 val assessmentsPath = classroomId
                     ?.takeIf { it.isNotBlank() }
                     ?.let { "/api/v1/assessments?classroomId=$it" }
@@ -223,7 +235,7 @@ class PanelApi(
             ?.let { "/api/v1/homework?classroomId=$it" }
             ?: "/api/v1/homework"
         return when (val http = get(path, accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseHomeworkList(http.json)
         }
     }
@@ -262,7 +274,7 @@ class PanelApi(
     suspend fun getAttendanceClasses(accessToken: String): ApiCall<List<PanelAttendanceClass>> {
         if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
         return when (val http = get("/api/v1/attendance/classes", accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseAttendanceClasses(http.json)
         }
     }
@@ -280,7 +292,7 @@ class PanelApi(
             ?.let { mapOf("X-Panel-License" to it) }
             ?: emptyMap()
         return when (val http = get("/api/v1/attendance/classes/$classroomId/students$query", accessToken, extra)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseClassRoster(http.json)
         }
     }
@@ -314,7 +326,7 @@ class PanelApi(
             ?.let { mapOf("X-Panel-License" to it) }
             ?: emptyMap()
         return when (val http = post("/api/v1/attendance/mark", body, accessToken, extraHeaders = extra)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseMarkAttendanceResult(http.json)
         }
     }
@@ -333,7 +345,7 @@ class PanelApi(
             )
         )
         return when (val http = post("/api/v1/attendance/correction-request", body, accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> ApiCall.Ok(
                 try {
                     com.google.gson.JsonParser.parseString(http.json).asJsonObject
@@ -347,14 +359,14 @@ class PanelApi(
 
     suspend fun loadTeacherTimetable(accessToken: String): ApiCall<List<RemoteTimetablePeriod>> {
         return when (val http = get("/api/v1/timetable/teacher", accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> ApiCall.Ok(parseTimetablePeriods(http.json))
         }
     }
 
     suspend fun loadCalendarEvents(accessToken: String): ApiCall<List<RemoteCalendarEvent>> {
         return when (val http = get("/api/v1/calendar/events", accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> ApiCall.Ok(parseCalendarEvents(http.json))
         }
     }
@@ -371,7 +383,7 @@ class PanelApi(
             "/api/v1/assessments"
         }
         return when (val http = get(path, accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> ApiCall.Ok(parseAssessmentsList(http.json))
         }
     }
@@ -381,7 +393,7 @@ class PanelApi(
         assessmentId: String
     ): ApiCall<RemoteAssessmentDetail> {
         return when (val http = get("/api/v1/assessments/$assessmentId", accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseAssessmentDetail(http.json)
         }
     }
@@ -390,16 +402,18 @@ class PanelApi(
         accessToken: String,
         status: String = "ALL",
         subject: String = "ALL",
-        search: String = ""
+        search: String = "",
+        classroomId: String? = null
     ): ApiCall<List<RemoteDoubtThread>> {
         val params = buildList {
             if (status != "ALL") add("status=${java.net.URLEncoder.encode(status, "UTF-8")}")
             if (subject != "ALL") add("subject=${java.net.URLEncoder.encode(subject, "UTF-8")}")
             if (search.isNotBlank()) add("search=${java.net.URLEncoder.encode(search, "UTF-8")}")
+            if (!classroomId.isNullOrBlank()) add("classroomId=${java.net.URLEncoder.encode(classroomId, "UTF-8")}")
         }
         val path = if (params.isEmpty()) "/api/v1/doubts" else "/api/v1/doubts?${params.joinToString("&")}"
         return when (val http = get(path, accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> ApiCall.Ok(parseDoubtsList(http.json))
         }
     }
@@ -411,7 +425,7 @@ class PanelApi(
     ): ApiCall<RemoteDoubtThread> {
         val body = gson.toJson(mapOf("text" to text))
         return when (val http = post("/api/v1/doubts/$doubtId/reply", body, accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseDoubtMutation(http.json)
         }
     }
@@ -421,7 +435,7 @@ class PanelApi(
         doubtId: String
     ): ApiCall<RemoteDoubtThread> {
         return when (val http = post("/api/v1/doubts/$doubtId/resolve", "{}", accessToken)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseDoubtMutation(http.json)
         }
     }
@@ -477,21 +491,23 @@ class PanelApi(
             httpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"), response.code)
+                    HttpResult.Failed(apiErrFromHttp(text, response.code), response.code)
                 } else {
                     HttpResult.Body(text)
                 }
             }
         } catch (_: IOException) {
             HttpResult.Failed(
-                "Can't reach the school server at $baseUrl. Start avitrisphare.webapi and check this panel can see it."
+                ApiCall.Err(
+                    "Can't reach the school server at $baseUrl. Start avitrisphare.webapi and check this panel can see it.",
+                ),
             )
         }
     }
 
     private sealed class HttpResult {
         data class Body(val json: String) : HttpResult()
-        data class Failed(val message: String, val code: Int? = null) : HttpResult()
+        data class Failed(val err: ApiCall.Err, val httpStatus: Int? = null) : HttpResult()
     }
 
     private companion object {

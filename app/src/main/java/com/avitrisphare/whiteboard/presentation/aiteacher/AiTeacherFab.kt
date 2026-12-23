@@ -12,10 +12,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.avitrisphare.whiteboard.data.remote.UsageQuotaKind
+import com.avitrisphare.whiteboard.presentation.common.UsageQuotaBlockedPanel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +40,13 @@ private sealed class AiTeacherScreen {
     data class FreeTextTool(val tool: AiToolKind) : AiTeacherScreen()
 }
 
-private val FREE_TEXT_TOOLS = setOf(AiToolKind.MIND_MAP, AiToolKind.DIAGRAM, AiToolKind.WORKSHEET, AiToolKind.SUMMARIZER)
+private val FREE_TEXT_TOOLS = setOf(
+    AiToolKind.MIND_MAP,
+    AiToolKind.DIAGRAM,
+    AiToolKind.WORKSHEET,
+    AiToolKind.SUMMARIZER,
+    AiToolKind.PPT_GENERATOR
+)
 
 /**
  * The AI Teacher entry point for the whiteboard: a bottom-right FAB that opens the tool
@@ -53,10 +63,14 @@ fun AiTeacherEntryPoint(
     onOpenFormulaSolver: () -> Unit = {}
 ) {
     var screen by remember { mutableStateOf<AiTeacherScreen>(AiTeacherScreen.Closed) }
+    val usageWallet by viewModel.usageWallet.collectAsState()
     val bottomClearance = if (isNavbarVisible) 76.dp else 16.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
         val current = screen
+        if (current != AiTeacherScreen.Closed) {
+            LaunchedEffect(current) { viewModel.refreshUsageWallet() }
+        }
         if (current != AiTeacherScreen.Closed) {
             // Centered modal backdrop matching the AI Teacher overlay design
             Box(
@@ -79,7 +93,15 @@ fun AiTeacherEntryPoint(
                             onClick = {}
                         )
                 ) {
-                when (current) {
+                if (usageWallet?.aiBlocked == true) {
+                    UsageQuotaBlockedPanel(
+                        kind = UsageQuotaKind.AI,
+                        wallet = usageWallet,
+                        isDark = isDark,
+                        onRefresh = { viewModel.refreshUsageWallet() },
+                        onDismiss = { screen = AiTeacherScreen.Closed },
+                    )
+                } else when (current) {
                     is AiTeacherScreen.Menu -> AiTeacherMenu(
                         isDark = isDark,
                         onSelect = { kind ->
@@ -153,7 +175,16 @@ fun AiTeacherEntryPoint(
                             onDismiss = { screen = AiTeacherScreen.Closed }
                         )
                         AiToolKind.SUMMARIZER -> SummarizerPanel(
+                            viewModel = viewModel,
                             isDark = isDark,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Menu },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        AiToolKind.PPT_GENERATOR -> PptGeneratorPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            worldPoint = worldViewportCenter,
                             onBack = { screen = AiTeacherScreen.Menu },
                             onDismiss = { screen = AiTeacherScreen.Closed }
                         )
@@ -171,7 +202,12 @@ fun AiTeacherEntryPoint(
                 .align(Alignment.BottomEnd)
                 .padding(bottom = bottomClearance, end = 16.dp),
             onClick = {
-                screen = if (current == AiTeacherScreen.Closed) AiTeacherScreen.Menu else AiTeacherScreen.Closed
+                if (current == AiTeacherScreen.Closed) {
+                    viewModel.refreshUsageWallet()
+                    screen = AiTeacherScreen.Menu
+                } else {
+                    screen = AiTeacherScreen.Closed
+                }
             }
         )
     }

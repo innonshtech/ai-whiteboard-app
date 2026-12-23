@@ -851,4 +851,15 @@
     <string name="ai_ppt_generate">উপস্থাপনা প্ৰস্তুত কৰক</string>
     <string name="ai_ppt_download_pptx">.pptx ডাউনল’ড কৰক</string>
     <string name="ai_ppt_open_board">হোৱাইটব’ৰ্ডত খোলক</string>
+    <string name="usage_quota_ai_title">AI features are paused</string>
+    <string name="usage_quota_webrtc_title">Live class is unavailable</string>
+    <string name="usage_quota_ai_body">Your school\'s prepaid AI token pool is used up. AI Teacher tools cannot run until your administrator tops up or upgrades the plan.</string>
+    <string name="usage_quota_webrtc_body">Your school\'s prepaid live-class minutes are used up. Students cannot join new WebRTC sessions until your administrator adds minutes.</string>
+    <string name="usage_quota_contact_admin">Ask your school administrator to review Usage plans in the admin portal, or request a top-up.</string>
+    <string name="usage_quota_plan_label">Plan: %1$s</string>
+    <string name="usage_quota_plan_unknown">Assigned plan</string>
+    <string name="usage_quota_ai_tokens_remaining">AI tokens remaining</string>
+    <string name="usage_quota_webrtc_minutes_remaining">Live minutes remaining</string>
+    <string name="usage_quota_refresh">Check again</string>
+    <string name="usage_quota_close">Close</string>
 </resources>

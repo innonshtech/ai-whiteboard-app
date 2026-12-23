@@ -1,5 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.doubts
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,16 +12,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Attachment
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -49,6 +56,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.URL
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +70,7 @@ import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
+import com.avitrisphare.whiteboard.data.remote.RemoteDoubtMessage
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
 import kotlinx.coroutines.launch
@@ -78,7 +91,8 @@ data class StudentDoubt(
     val timeAgo: String,
     val isResolved: Boolean = false,
     val isOverdue: Boolean = false,
-    val teacherReply: String? = null
+    val teacherReply: String? = null,
+    val messages: List<RemoteDoubtMessage> = emptyList()
 )
 
 @Composable
@@ -86,10 +100,11 @@ fun DoubtsScreen(
     teacher: PanelTeacher,
     schoolName: String,
     classroomName: String,
+    classroomId: String? = null,
     subject: String,
     panelApi: PanelApi? = null,
     onBack: () -> Unit,
-    onSolveOnWhiteboard: (title: String, question: String) -> Unit
+    onSolveOnWhiteboard: (title: String, question: String, attachmentUrl: String?) -> Unit
 ) {
     val todayDate = remember {
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
@@ -114,7 +129,7 @@ fun DoubtsScreen(
         }
         isLoading = true
         loadError = null
-        when (val res = panelApi.loadDoubts(teacher.accessToken)) {
+        when (val res = panelApi.loadDoubts(teacher.accessToken, classroomId = classroomId)) {
             is ApiCall.Ok -> {
                 doubts.clear()
                 doubts.addAll(
@@ -131,7 +146,8 @@ fun DoubtsScreen(
                             timeAgo = d.timeAgo.take(10),
                             isResolved = d.isResolved,
                             isOverdue = d.isOverdue,
-                            teacherReply = d.teacherReply
+                            teacherReply = d.teacherReply,
+                            messages = d.messages
                         )
                     }
                 )
@@ -348,12 +364,18 @@ fun DoubtsScreen(
 
                 // RIGHT PANE: DETAIL & INTERACTION
                 if (currentDoubt != null) {
+                    val detailScrollState = rememberScrollState()
+                    LaunchedEffect(currentDoubt.id) {
+                        detailScrollState.scrollTo(0)
+                    }
                     Column(
                         modifier = Modifier
                             .weight(0.64f)
+                            .fillMaxHeight()
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
                             .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(16.dp))
+                            .verticalScroll(detailScrollState)
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -434,34 +456,10 @@ fun DoubtsScreen(
                                 )
 
                                 if (currentDoubt.hasAttachment) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.White)
-                                            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Attachment,
-                                            contentDescription = null,
-                                            tint = Color(0xFF2563EB),
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = currentDoubt.attachmentName ?: "student_notebook_photo.jpg",
-                                            color = Color(0xFF2563EB),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "(Attached photo)",
-                                            color = Color(0xFF94A3B8),
-                                            fontSize = 11.sp
-                                        )
-                                    }
+                                    DoubtAttachmentPreview(
+                                        rawAttachment = currentDoubt.attachmentName
+                                            ?: "student_notebook_photo.jpg"
+                                    )
                                 }
                             }
                         }
@@ -506,7 +504,16 @@ fun DoubtsScreen(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(EntryGradient)
                                     .clickable {
-                                        onSolveOnWhiteboard(currentDoubt.chapterTag, currentDoubt.question)
+                                        val fallbackImage = currentDoubt.attachmentName
+                                            ?: currentDoubt.messages
+                                                .lastOrNull { it.imageUrls.isNotEmpty() }
+                                                ?.imageUrls
+                                                ?.lastOrNull()
+                                        onSolveOnWhiteboard(
+                                            currentDoubt.chapterTag,
+                                            currentDoubt.question,
+                                            fallbackImage
+                                        )
                                     }
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -517,6 +524,79 @@ fun DoubtsScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )
+                            }
+                        }
+
+                        val followUpMessages = remember(currentDoubt.id, currentDoubt.messages) {
+                            currentDoubt.messages.drop(1).filter {
+                                it.text.isNotBlank() || it.imageUrls.isNotEmpty()
+                            }
+                        }
+                        if (followUpMessages.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Follow-up Thread (${followUpMessages.size})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF475569)
+                                )
+                                followUpMessages.forEach { msg ->
+                                    val isTeacherMsg = msg.senderRole.equals("TEACHER", ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isTeacherMsg) Color(0xFFF0FDF4) else Color(0xFFF8FAFC))
+                                            .border(
+                                                1.dp,
+                                                if (isTeacherMsg) Color(0xFFBBF7D0) else Color(0xFFE2E8F0),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .padding(12.dp)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "${msg.senderName} • ${if (isTeacherMsg) "Teacher" else "Student"}",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                color = if (isTeacherMsg) Color(0xFF15803D) else Color(0xFF334155)
+                                            )
+                                            if (msg.text.isNotBlank()) {
+                                                Text(
+                                                    text = msg.text,
+                                                    fontSize = 13.sp,
+                                                    color = Color(0xFF1E293B)
+                                                )
+                                            }
+                                            msg.imageUrls.forEach { imgUrl ->
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    DoubtAttachmentPreview(rawAttachment = imgUrl)
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(EntryGradient)
+                                                            .clickable {
+                                                                onSolveOnWhiteboard(
+                                                                    currentDoubt.chapterTag,
+                                                                    msg.text.ifBlank { currentDoubt.question },
+                                                                    imgUrl
+                                                                )
+                                                            }
+                                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "Send Image to Board",
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -645,6 +725,96 @@ private fun FilterChip(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+@Composable
+private fun DoubtAttachmentPreview(rawAttachment: String) {
+    val isRemoteUrl = rawAttachment.startsWith("http://", ignoreCase = true) ||
+        rawAttachment.startsWith("https://", ignoreCase = true)
+    val cleanPath = rawAttachment.substringBefore('?')
+    val fileName = cleanPath.substringAfterLast('/').ifBlank { "attachment" }
+    val isImage = isRemoteUrl && listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+        .any { cleanPath.lowercase().endsWith(it) }
+
+    var bitmap by remember(rawAttachment) { mutableStateOf<Bitmap?>(null) }
+    var loading by remember(rawAttachment) { mutableStateOf(isImage) }
+    var failed by remember(rawAttachment) { mutableStateOf(false) }
+
+    LaunchedEffect(rawAttachment) {
+        if (!isImage) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        failed = false
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                URL(rawAttachment).openStream().use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            }.getOrNull()
+        }
+        bitmap = loaded
+        failed = loaded == null
+        loading = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        when {
+            loading -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF2563EB)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Loading attached photo…",
+                        color = Color(0xFF475569),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+            bitmap != null -> {
+                Image(
+                    bitmap = bitmap!!.asImageBitmap(),
+                    contentDescription = fileName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 300.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFF8FAFC))
+                )
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Attachment,
+                        contentDescription = null,
+                        tint = Color(0xFF2563EB),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (failed) "$fileName (preview unavailable)" else fileName,
+                        color = Color(0xFF2563EB),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }

@@ -95,7 +95,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
+import com.avitrisphare.whiteboard.data.remote.UsageQuotaKind
 import com.avitrisphare.whiteboard.presentation.common.LanguageSelectionDialog
+import com.avitrisphare.whiteboard.presentation.common.UsageQuotaBlockedPanel
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.track.VideoTrack
 
@@ -136,6 +138,7 @@ fun LiveClassScreen(
     LaunchedEffect(classroomName) {
         viewModel.refreshPermissions()
         viewModel.checkActiveSession()
+        viewModel.refreshUsageWallet()
         viewModel.syncLobbyPreview()
     }
 
@@ -173,7 +176,7 @@ fun LiveClassScreen(
     }
 
     LaunchedEffect(autoStart) {
-        if (autoStart && !didTriggerAutoStart && !state.active && !state.busy) {
+        if (autoStart && !didTriggerAutoStart && !state.active && !state.busy && state.usageWallet?.webrtcBlocked != true) {
             didTriggerAutoStart = true
             viewModel.setPreviewMic(initialMicOn)
             viewModel.setPreviewCamera(initialCamOn)
@@ -226,6 +229,10 @@ fun LiveClassScreen(
     }
 
     fun launchWithPermissionsCheck(action: PendingStartAction) {
+        if (viewModel.state.value.usageWallet?.webrtcBlocked == true) {
+            viewModel.refreshUsageWallet()
+            return
+        }
         viewModel.refreshPermissions()
         val cur = viewModel.state.value
         if (cur.cameraGranted && cur.micGranted) {
@@ -397,6 +404,8 @@ fun LiveClassScreen(
                                     val manager = context.getSystemService(MediaProjectionManager::class.java)
                                     projectionLauncher.launch(manager.createScreenCaptureIntent())
                                 },
+                                onRefreshWallet = viewModel::refreshUsageWallet,
+                                onDismissQuota = onBack,
                                 modifier = Modifier.weight(0.4f)
                             )
                         }
@@ -443,6 +452,8 @@ fun LiveClassScreen(
                                     val manager = context.getSystemService(MediaProjectionManager::class.java)
                                     projectionLauncher.launch(manager.createScreenCaptureIntent())
                                 },
+                                onRefreshWallet = viewModel::refreshUsageWallet,
+                                onDismissQuota = onBack,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -993,6 +1004,8 @@ private fun StartOrJoinSessionCard(
     onStartAndOpenBoard: () -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestProjection: () -> Unit,
+    onRefreshWallet: () -> Unit,
+    onDismissQuota: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeSession = state.activeServerSession
@@ -1058,7 +1071,15 @@ private fun StartOrJoinSessionCard(
             }
         }
 
-        if (state.checkingActiveSession) {
+        if (state.usageWallet?.webrtcBlocked == true) {
+            UsageQuotaBlockedPanel(
+                kind = UsageQuotaKind.WEBRTC,
+                wallet = state.usageWallet,
+                isDark = false,
+                onRefresh = onRefreshWallet,
+                onDismiss = onDismissQuota,
+            )
+        } else if (state.checkingActiveSession) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1145,6 +1166,7 @@ private fun StartOrJoinSessionCard(
             }
         }
 
+        if (state.usageWallet?.webrtcBlocked != true) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onCreateNew,
@@ -1193,6 +1215,7 @@ private fun StartOrJoinSessionCard(
                     fontSize = 14.sp
                 )
             }
+        }
         }
 
         // Hardware Readiness Checklist

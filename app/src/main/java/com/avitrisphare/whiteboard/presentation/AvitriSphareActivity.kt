@@ -984,14 +984,20 @@ class AvitriSphareActivity : ComponentActivity() {
                                     teacher = signedIn,
                                     schoolName = schoolName,
                                     classroomName = classroomName,
+                                    classroomId = classroomId,
                                     subject = signedIn.subject,
                                     panelApi = panelApi,
                                     onBack = {
                                         briefingRefreshTick++
                                         navController.popBackStack()
                                     },
-                                    onSolveOnWhiteboard = { chapter, _ ->
+                                    onSolveOnWhiteboard = { chapter, question, attachmentUrl ->
                                         val boardName = "$classroomName Doubt: $chapter"
+                                        com.avitrisphare.whiteboard.presentation.canvas.PendingDoubtBoardPayload.set(
+                                            chapter = chapter,
+                                            question = question,
+                                            attachmentUrl = attachmentUrl
+                                        )
                                         CoroutineScope(Dispatchers.Main).launch {
                                             val note = Note(
                                                 id = UUID.randomUUID().toString(),

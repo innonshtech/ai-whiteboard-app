@@ -38,7 +38,7 @@ class LiveClassApi(
 
     suspend fun openPanelSession(accessToken: String): PanelCredentials {
         return when (val http = post("/api/v1/auth/board-sessions", "{}", accessToken)) {
-            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code)
+            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code, http.errorCode)
             is HttpJson.Ok -> {
                 val root = JsonParser.parseString(http.json).asJsonObject
                 val token = root.getAsJsonObject("token")?.get("accessToken")?.asString?.takeIf { it.isNotBlank() }
@@ -79,10 +79,10 @@ class LiveClassApi(
         return when (val http = post("/api/v1/live-class/$provisional/session/start", body, accessToken)) {
             is HttpJson.Ok -> sessionIdFrom(http.json) ?: provisional
             is HttpJson.Failed -> {
-                if (http.code != 409) throw LiveClassCallException(http.message, http.code)
+                if (http.code != 409) throw LiveClassCallException(http.message, http.code, http.errorCode)
                 when (val active = get("/api/v1/live-class/active-session?classId=$classId", accessToken)) {
                     is HttpJson.Ok -> sessionIdFrom(active.json) ?: provisional
-                    is HttpJson.Failed -> throw LiveClassCallException(active.message, active.code)
+                    is HttpJson.Failed -> throw LiveClassCallException(active.message, active.code, active.errorCode)
                 }
             }
         }
@@ -95,7 +95,7 @@ class LiveClassApi(
     suspend fun liveKitToken(accessToken: String, sessionId: String): LiveKitCredentials {
         val body = gson.toJson(mapOf("clientType" to "whiteboard"))
         return when (val http = post("/api/v1/live-class/${encode(sessionId)}/token", body, accessToken)) {
-            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code)
+            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code, http.errorCode)
             is HttpJson.Ok -> {
                 val root = JsonParser.parseString(http.json).asJsonObject
                 val token = root.get("token")?.asString
@@ -148,7 +148,7 @@ class LiveClassApi(
     suspend fun postJson(accessToken: String, path: String, body: Map<String, Any?>): String {
         return when (val http = post(path, gson.toJson(body), accessToken)) {
             is HttpJson.Ok -> http.json
-            is HttpJson.Failed -> throw LiveClassCallException(http.message)
+            is HttpJson.Failed -> throw LiveClassCallException(http.message, http.code, http.errorCode)
         }
     }
 
@@ -177,7 +177,8 @@ class LiveClassApi(
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    HttpJson.Failed(errorMessage(text, "Request failed (${response.code})"), response.code)
+                    val err = parseApiError(text, "Request failed (${response.code})")
+                    HttpJson.Failed(err.message, response.code, err.errorCode)
                 } else {
                     HttpJson.Ok(text, response.code)
                 }
@@ -187,23 +188,11 @@ class LiveClassApi(
         }
     }
 
-    private fun errorMessage(json: String, fallback: String): String {
-        return try {
-            JsonParser.parseString(json).asJsonObject
-                .getAsJsonObject("error")
-                ?.get("message")
-                ?.asString
-                ?: fallback
-        } catch (_: Exception) {
-            fallback
-        }
-    }
-
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
     private sealed class HttpJson {
         data class Ok(val json: String, val code: Int) : HttpJson()
-        data class Failed(val message: String, val code: Int? = null) : HttpJson()
+        data class Failed(val message: String, val code: Int? = null, val errorCode: String? = null) : HttpJson()
     }
 
     private companion object {
@@ -211,4 +200,8 @@ class LiveClassApi(
     }
 }
 
-class LiveClassCallException(message: String, val httpCode: Int? = null) : Exception(message)
+class LiveClassCallException(
+    message: String,
+    val httpCode: Int? = null,
+    val errorCode: String? = null,
+) : Exception(message)
