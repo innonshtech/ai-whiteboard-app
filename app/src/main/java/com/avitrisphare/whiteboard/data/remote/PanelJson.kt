@@ -45,6 +45,8 @@ data class PanelTeacher(
     val subject: String,
     val accessToken: String,
     val refreshToken: String?,
+    val schoolBoard: String? = null,
+    val assignedStandards: List<String> = emptyList(),
     val schoolId: String? = null,
     val classroomIds: List<String> = emptyList()
 )
@@ -55,8 +57,10 @@ data class TeacherSelfProfile(
     val email: String,
     val phone: String?,
     val schoolName: String?,
+    val schoolBoard: String? = null,
     val subjects: List<String>,
     val classrooms: List<String>,
+    val assignedStandards: List<String> = emptyList(),
     val qualifications: String?,
     val experienceYears: Int?,
     val department: String?
@@ -189,6 +193,10 @@ fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
         val classrooms = root.getAsJsonArray("classrooms")
             ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("name")?.takeIf { it.isNotBlank() } }
             ?: emptyList()
+        val assignedStandards = root.getAsJsonArray("classrooms")
+            ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("standard")?.takeIf { it.isNotBlank() } }
+            ?.distinct()
+            ?: emptyList()
         ApiCall.Ok(
             TeacherSelfProfile(
                 id = root.str("id").orEmpty(),
@@ -196,8 +204,10 @@ fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
                 email = root.str("email").orEmpty(),
                 phone = root.str("phone"),
                 schoolName = root.str("schoolName"),
+                schoolBoard = root.str("schoolBoard"),
                 subjects = subjects,
                 classrooms = classrooms,
+                assignedStandards = assignedStandards,
                 qualifications = root.str("qualifications"),
                 experienceYears = root.int("experienceYears"),
                 department = root.str("department")
@@ -233,6 +243,10 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         ?.asString
         ?.takeIf { it.isNotBlank() }
         ?: "Class"
+    val assignedStandards = user?.getAsJsonArray("classrooms")
+        ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("standard")?.takeIf { it.isNotBlank() } }
+        ?.distinct()
+        ?: emptyList()
     return PanelTeacher(
         id = user?.str("id"),
         name = user?.str("name") ?: "Teacher",
@@ -240,6 +254,8 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         subject = subject,
         accessToken = accessToken,
         refreshToken = root.str("refreshToken"),
+        schoolBoard = user?.str("schoolBoard"),
+        assignedStandards = assignedStandards,
         schoolId = user?.str("schoolId"),
         classroomIds = user?.let { classroomIdsFrom(it) } ?: emptyList()
     )
