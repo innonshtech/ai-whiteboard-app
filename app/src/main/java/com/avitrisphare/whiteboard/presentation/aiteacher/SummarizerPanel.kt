@@ -1,8 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,31 +26,38 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.SummarizerResult
+import com.avitrisphare.whiteboard.data.remote.SummarizerStatus
+import com.avitrisphare.whiteboard.presentation.canvas.CanvasViewModel
+import kotlinx.coroutines.launch
 
 private enum class SummarizerPhase { INPUT, LOADING, PREVIEW, PLACED }
 
 private val SOURCE_OPTIONS = listOf("Whole board", "Current page", "Selected area")
 private val OUTPUT_OPTIONS = listOf("Revision notes", "Flash cards", "Formula sheet", "Exam notes")
-private val LENGTH_OPTIONS = listOf("Short", "Medium", "Detailed")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SummarizerPanel(
+    viewModel: CanvasViewModel,
     isDark: Boolean,
+    worldPoint: () -> Offset,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -58,15 +65,45 @@ fun SummarizerPanel(
     var source by remember { mutableStateOf(SOURCE_OPTIONS.first()) }
     var sourceExpanded by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf(OUTPUT_OPTIONS.first()) }
-    var length by remember { mutableStateOf("Medium") }
+    var className by remember { mutableStateOf(viewModel.currentClassroomLabel()) }
     var phase by remember { mutableStateOf(SummarizerPhase.INPUT) }
-    var requestNonce by remember { mutableStateOf(0) }
+    var result by remember { mutableStateOf<SummarizerResult?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(requestNonce) {
-        if (requestNonce == 0) return@LaunchedEffect
-        phase = SummarizerPhase.LOADING
-        delay(900)
-        phase = SummarizerPhase.PREVIEW
+    fun runSummarize() {
+        scope.launch {
+            phase = SummarizerPhase.LOADING
+            errorMessage = null
+            result = null
+            val useSnip = source.contains("Selected", ignoreCase = true)
+            when (val capture = viewModel.captureSummarizerImage(useSnip)) {
+                is ApiCall.Err -> {
+                    errorMessage = capture.message
+                    phase = SummarizerPhase.PREVIEW
+                    return@launch
+                }
+                is ApiCall.Ok -> {
+                    val (bytes, mime) = capture.value
+                    when (val response = viewModel.summarizeWhiteboard(bytes, mime, className.trim().ifBlank { null })) {
+                        is ApiCall.Err -> {
+                            errorMessage = response.message
+                            phase = SummarizerPhase.PREVIEW
+                        }
+                        is ApiCall.Ok -> {
+                            val value = response.value
+                            if (value.status == SummarizerStatus.NEEDS_CLARIFICATION) {
+                                errorMessage = value.message ?: "Could not read the whiteboard clearly."
+                                phase = SummarizerPhase.PREVIEW
+                            } else {
+                                result = value
+                                phase = SummarizerPhase.PREVIEW
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     AiSplitWorkspace(
@@ -95,8 +132,11 @@ fun SummarizerPanel(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(aiCardBg(isDark))
-                            .border(1.dp, aiBorderColor(isDark), RoundedCornerShape(12.dp))
-                            .clickable { sourceExpanded = true }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { sourceExpanded = true }
+                            )
                             .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -117,22 +157,19 @@ fun SummarizerPanel(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("Output", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                OutlinedTextField(
+                    value = className,
+                    onValueChange = { className = it },
+                    label = { Text("Class (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(Modifier.height(14.dp))
+                Text("Insert as", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
                 Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OUTPUT_OPTIONS.forEach { option ->
                         AiChoiceChip(option, output == option, isDark) { output = option }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Text("Length", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LENGTH_OPTIONS.forEach { option ->
-                        AiChoiceChip(option, length == option, isDark) { length = option }
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -141,7 +178,7 @@ fun SummarizerPanel(
                     useSparkleLogo = true,
                     enabled = phase != SummarizerPhase.LOADING,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { requestNonce++ }
+                    onClick = { runSummarize() }
                 )
             }
         },
@@ -150,7 +187,7 @@ fun SummarizerPanel(
                 SummarizerPhase.INPUT -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
                         title = "Your notes will appear here",
-                        subtitle = "Fill in the options on the left, then tap Generate.",
+                        subtitle = "Choose a source, then tap Summarize.",
                         isDark = isDark
                     )
                 }
@@ -161,46 +198,56 @@ fun SummarizerPanel(
                     AiLoadingState(
                         isDark = isDark,
                         label = "Summarizing the board...",
-                        subtitle = "Turning ${source.lowercase()} into ${output.lowercase()}."
+                        subtitle = "Turning ${source.lowercase()} into revision materials."
                     )
                 }
-                SummarizerPhase.PREVIEW -> Column {
-                    SummarizerPreviewCard(source = source, output = output, length = length, isDark = isDark)
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AiPrimaryButton(
-                            text = "Insert on board",
-                            useSparkleLogo = true,
-                            modifier = Modifier.weight(1.25f),
-                            onClick = { phase = SummarizerPhase.PLACED }
-                        )
-                        AiSecondaryButton(
-                            text = "Regenerate",
-                            isDark = isDark,
-                            icon = Icons.Default.Refresh,
-                            modifier = Modifier.weight(0.95f),
-                            onClick = { requestNonce++ }
-                        )
+                SummarizerPhase.PREVIEW -> {
+                    val preview = result
+                    when {
+                        errorMessage != null -> AiDashedPreviewBox(isDark = isDark) {
+                            AiErrorState(errorMessage.orEmpty(), isDark, onRetry = { runSummarize() })
+                        }
+                        preview != null -> Column {
+                            SummarizerPreviewCard(result = preview, output = output, isDark = isDark)
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AiPrimaryButton(
+                                    text = "Insert on board",
+                                    useSparkleLogo = true,
+                                    modifier = Modifier.weight(1.25f),
+                                    onClick = {
+                                        viewModel.placeSummarizerOnBoard(preview, output, worldPoint())
+                                        phase = SummarizerPhase.PLACED
+                                    }
+                                )
+                                AiSecondaryButton(
+                                    text = "Regenerate",
+                                    isDark = isDark,
+                                    icon = Icons.Default.Refresh,
+                                    modifier = Modifier.weight(0.95f),
+                                    onClick = { runSummarize() }
+                                )
+                            }
+                        }
                     }
                 }
                 SummarizerPhase.PLACED -> Column(modifier = Modifier.fillMaxWidth()) {
                     AiAddedToBoardBadge(isDark = isDark)
                     Spacer(Modifier.height(12.dp))
-                    SummarizerPreviewCard(source = source, output = output, length = length, isDark = isDark)
+                    result?.let { SummarizerPreviewCard(result = it, output = output, isDark = isDark) }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AiPrimaryButton(
                             text = "Add another",
                             useSparkleLogo = true,
                             modifier = Modifier.weight(1.2f),
-                            onClick = { phase = SummarizerPhase.INPUT }
+                            onClick = {
+                                phase = SummarizerPhase.INPUT
+                                result = null
+                                errorMessage = null
+                            }
                         )
-                        AiSecondaryButton(
-                            text = "Done",
-                            isDark = isDark,
-                            modifier = Modifier.weight(0.8f),
-                            onClick = onDismiss
-                        )
+                        AiSecondaryButton(text = "Done", isDark = isDark, modifier = Modifier.weight(0.8f), onClick = onDismiss)
                     }
                 }
             }
@@ -209,63 +256,53 @@ fun SummarizerPanel(
 }
 
 @Composable
-private fun SummarizerPreviewCard(
-    source: String,
-    output: String,
-    length: String,
-    isDark: Boolean
-) {
+private fun SummarizerPreviewCard(result: SummarizerResult, output: String, isDark: Boolean) {
     AiGradientTopCard(isDark = isDark) {
         Column(
-            modifier = Modifier
-                .heightIn(max = 320.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+            modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column {
-                Text(
-                    "$output — Board Summary",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = aiTitleColor(isDark)
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "From ${source.lowercase()} · $length length",
-                    fontSize = 12.sp,
-                    color = aiSubColor(isDark)
-                )
-            }
-            SummaryBulletSection(
-                heading = "Definition",
-                bullets = listOf("Concise overview extracted from your ${source.lowercase()}."),
-                isDark = isDark
+            Text(
+                result.topic?.let { "$output — $it" } ?: output,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = aiTitleColor(isDark)
             )
-            SummaryBulletSection(
-                heading = "Key points",
-                bullets = listOf(
-                    "Core concepts organized for quick classroom review",
-                    "Important formulas, terms, and relationships highlighted",
-                    "Formatted as $output ($length)"
-                ),
-                isDark = isDark
-            )
-            SummaryBulletSection(
-                heading = "Remember",
-                bullets = listOf("Tap Insert on board to place these notes directly onto your canvas."),
-                isDark = isDark
-            )
+            PreviewSections(result, output, isDark)
         }
     }
 }
 
 @Composable
-private fun SummaryBulletSection(
-    heading: String,
-    bullets: List<String>,
-    isDark: Boolean
-) {
+private fun PreviewSections(result: SummarizerResult, output: String, isDark: Boolean) {
+    when {
+        output.contains("Flash", ignoreCase = true) -> {
+            result.flashCards.orEmpty().take(6).forEach { card ->
+                SummaryBulletSection("Q: ${card.front}", listOf(card.back), isDark)
+            }
+        }
+        output.contains("Formula", ignoreCase = true) -> {
+            result.formulaSheet.orEmpty().forEach { entry ->
+                SummaryBulletSection(entry.label, listOfNotNull(entry.formula, entry.notes).filter { it.isNotBlank() }, isDark)
+            }
+        }
+        output.contains("Exam", ignoreCase = true) -> {
+            result.examNotes?.let { exam ->
+                SummaryBulletSection("Key points", exam.keyPoints, isDark)
+                if (exam.commonMistakes.isNotEmpty()) SummaryBulletSection("Common mistakes", exam.commonMistakes, isDark)
+                if (exam.likelyQuestions.isNotEmpty()) SummaryBulletSection("Likely questions", exam.likelyQuestions, isDark)
+            }
+        }
+        else -> {
+            result.revisionNotes?.sections.orEmpty().forEach { section ->
+                SummaryBulletSection(section.heading, section.points, isDark)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryBulletSection(heading: String, bullets: List<String>, isDark: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(heading, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AiGradientStart)
         bullets.forEach { bullet ->

@@ -36,7 +36,13 @@ private sealed class AiTeacherScreen {
     data class FreeTextTool(val tool: AiToolKind) : AiTeacherScreen()
 }
 
-private val FREE_TEXT_TOOLS = setOf(AiToolKind.MIND_MAP, AiToolKind.DIAGRAM, AiToolKind.WORKSHEET, AiToolKind.SUMMARIZER)
+private val FREE_TEXT_TOOLS = setOf(
+    AiToolKind.MIND_MAP,
+    AiToolKind.DIAGRAM,
+    AiToolKind.WORKSHEET,
+    AiToolKind.SUMMARIZER,
+    AiToolKind.PPT_GENERATOR
+)
 
 /**
  * The AI Teacher entry point for the whiteboard: a bottom-right FAB that opens the tool
@@ -153,7 +159,16 @@ fun AiTeacherEntryPoint(
                             onDismiss = { screen = AiTeacherScreen.Closed }
                         )
                         AiToolKind.SUMMARIZER -> SummarizerPanel(
+                            viewModel = viewModel,
                             isDark = isDark,
+                            worldPoint = worldViewportCenter,
+                            onBack = { screen = AiTeacherScreen.Menu },
+                            onDismiss = { screen = AiTeacherScreen.Closed }
+                        )
+                        AiToolKind.PPT_GENERATOR -> PptGeneratorPanel(
+                            viewModel = viewModel,
+                            isDark = isDark,
+                            worldPoint = worldViewportCenter,
                             onBack = { screen = AiTeacherScreen.Menu },
                             onDismiss = { screen = AiTeacherScreen.Closed }
                         )
