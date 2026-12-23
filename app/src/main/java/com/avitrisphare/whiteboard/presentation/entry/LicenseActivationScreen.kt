@@ -70,11 +70,16 @@ fun LicenseActivationScreen(
     fun type(char: String) {
         error = null
         val next = segments.toMutableList()
-        if (next[focus].length >= 4) {
-            if (focus < 2) focus += 1 else return
+        var target = focus
+        while (target < next.size && next[target].length >= 4) {
+            target += 1
         }
-        next[focus] = next[focus] + char
-        if (next[focus].length == 4 && focus < 2) focus += 1
+        if (target >= next.size) return
+        focus = target
+        next[focus] = (next[focus] + char).take(4)
+        if (next[focus].length == 4 && focus < next.lastIndex) {
+            focus += 1
+        }
         segments = next
     }
 
@@ -390,11 +395,13 @@ private fun EditableKeySlot(
             )
         } else {
             Text(
-                text = text,
+                text = text.take(4),
                 color = EntryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = fontSize,
-                letterSpacing = 2.sp
+                letterSpacing = 2.sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

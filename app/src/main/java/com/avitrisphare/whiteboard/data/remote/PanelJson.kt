@@ -85,7 +85,12 @@ data class ClassBriefing(
 
 sealed class ApiCall<out T> {
     data class Ok<T>(val value: T) : ApiCall<T>()
-    data class Err(val message: String, val licenseRejected: Boolean = false, val licenseExpired: Boolean = false) : ApiCall<Nothing>()
+    data class Err(
+        val message: String,
+        val licenseRejected: Boolean = false,
+        val licenseExpired: Boolean = false,
+        val errorCode: String? = null,
+    ) : ApiCall<Nothing>()
 }
 
 sealed class QrPoll {
@@ -218,16 +223,7 @@ fun parseTeacherSelfProfile(json: String): ApiCall<TeacherSelfProfile> {
     }
 }
 
-fun parseErrorMessage(json: String, fallback: String): String {
-    return try {
-        JsonParser.parseString(json).asJsonObject
-            .obj("error")
-            ?.str("message")
-            ?: fallback
-    } catch (_: Exception) {
-        fallback
-    }
-}
+fun parseErrorMessage(json: String, fallback: String): String = parseApiError(json, fallback).message
 
 private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
     val user = root.obj("user")

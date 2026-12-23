@@ -50,6 +50,8 @@ import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
 import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
 import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.SchoolUsageWallet
+import com.avitrisphare.whiteboard.data.remote.isAiQuotaExceeded
 import com.avitrisphare.whiteboard.data.remote.PptGenerationResult
 import com.avitrisphare.whiteboard.data.remote.PptGeneratorApi
 import com.avitrisphare.whiteboard.data.remote.PptStyle
@@ -414,6 +416,9 @@ class CanvasViewModel @Inject constructor(
 
     private val _snipClipboard = MutableStateFlow<SnipResult?>(null)
     val snipClipboard: StateFlow<SnipResult?> = _snipClipboard.asStateFlow()
+
+    private val _usageWallet = MutableStateFlow<SchoolUsageWallet?>(null)
+    val usageWallet: StateFlow<SchoolUsageWallet?> = _usageWallet.asStateFlow()
 
     sealed interface CanvasUndoEntry {
         data class StrokeState(val strokes: List<Stroke>, val mathTools: List<PlacedMathTool> = emptyList()) : CanvasUndoEntry
@@ -6039,6 +6044,34 @@ class CanvasViewModel @Inject constructor(
 
     // ── AI Teacher: picker reads, generation calls, and board placement ──────
 
+    fun refreshUsageWallet() {
+        viewModelScope.launch {
+            val token = aiTeacherBearerToken()
+            if (token.isBlank()) {
+                _usageWallet.value = null
+                return@launch
+            }
+            when (val result = panelApi.getUsageWallet(token)) {
+                is ApiCall.Ok -> _usageWallet.value = result.value
+                is ApiCall.Err -> Unit
+            }
+        }
+    }
+
+    fun isAiUsageBlocked(): Boolean = _usageWallet.value?.aiBlocked == true
+
+    private fun <T> ApiCall<T>.withQuotaTracking(): ApiCall<T> {
+        if (this is ApiCall.Err && isAiQuotaExceeded()) {
+            val previous = _usageWallet.value ?: SchoolUsageWallet.unrestricted()
+            _usageWallet.value = previous.copy(
+                unrestricted = false,
+                aiLocked = true,
+                aiTokensRemaining = 0,
+            )
+        }
+        return this
+    }
+
     suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> {
         val result = aiTeacherApi.getStandards()
         if (result !is ApiCall.Ok) return result
@@ -6061,7 +6094,7 @@ class CanvasViewModel @Inject constructor(
         aiTeacherApi.getTopicTree(bookId)
 
     suspend fun generateLessonPlan(topicId: String, durationMinutes: Int = 40): ApiCall<AiLessonPlan> =
-        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken())
+        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken()).withQuotaTracking()
 
     suspend fun regenerateLessonPlanSection(
         topicId: String,
@@ -6070,6 +6103,7 @@ class CanvasViewModel @Inject constructor(
         current: AiLessonPlan
     ): ApiCall<AiLessonPlan> =
         aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken())
+            .withQuotaTracking()
 
     suspend fun saveLessonPlan(
         topicId: String,
@@ -6081,16 +6115,16 @@ class CanvasViewModel @Inject constructor(
         aiTeacherApi.saveLessonPlan(topicId, title, durationMinutes, plan, pdfBase64, aiTeacherBearerToken())
 
     suspend fun generateQuiz(topicId: String, questionType: String, count: Int, difficulty: String): ApiCall<AiQuiz> =
-        aiTeacherApi.generateQuiz(topicId, questionType, count, difficulty, aiTeacherBearerToken())
+        aiTeacherApi.generateQuiz(topicId, questionType, count, difficulty, aiTeacherBearerToken()).withQuotaTracking()
 
     suspend fun generateExplanation(topicId: String, level: String): ApiCall<AiExplanation> =
-        aiTeacherApi.generateExplanation(topicId, level, aiTeacherBearerToken())
+        aiTeacherApi.generateExplanation(topicId, level, aiTeacherBearerToken()).withQuotaTracking()
 
     suspend fun generateAiMindMap(topic: String, type: AiMindMapType): ApiCall<AiMindMapResult> =
-        aiCanvasApi.generateMindMap(topic, type, aiTeacherBearerToken())
+        aiCanvasApi.generateMindMap(topic, type, aiTeacherBearerToken()).withQuotaTracking()
 
     suspend fun generateAiDiagram(topic: String): ApiCall<AiDiagramResult> =
-        aiCanvasApi.generateDiagram(topic, aiTeacherBearerToken())
+        aiCanvasApi.generateDiagram(topic, aiTeacherBearerToken()).withQuotaTracking()
 
     suspend fun generateAiWorksheet(
         topic: String,
@@ -6101,7 +6135,7 @@ class CanvasViewModel @Inject constructor(
         marksPerQuestion: Float
     ): ApiCall<AiWorksheetResult> = aiCanvasApi.generateWorksheet(
         topic, className, board, questionTypes, numberOfQuestions, marksPerQuestion, aiTeacherBearerToken()
-    )
+    ).withQuotaTracking()
 
     /** Exactly one of [text]/[imageBytes] should be set — see FormulaSolverApi.solve(). */
     suspend fun solveFormula(
@@ -6109,7 +6143,7 @@ class CanvasViewModel @Inject constructor(
         imageBytes: ByteArray?,
         imageMimeType: String = "image/png"
     ): ApiCall<FormulaSolveResult> =
-        formulaSolverApi.solve(text, imageBytes, imageMimeType, aiTeacherBearerToken())
+        formulaSolverApi.solve(text, imageBytes, imageMimeType, aiTeacherBearerToken()).withQuotaTracking()
 
     /** Places the Formula Solver's answer and steps as a single resizable FRAME card. */
     fun placeFormulaSolutionOnBoard(result: FormulaSolveResult, worldPoint: Offset) {
@@ -6151,6 +6185,7 @@ class CanvasViewModel @Inject constructor(
         style: PptStyle
     ): ApiCall<PptGenerationResult> =
         pptGeneratorApi.generate(topic, className, slideCount, includeImages, style, aiTeacherBearerToken())
+            .withQuotaTracking()
 
     /** Downloads a PPT Generator file (.pptx or .pdf) into Downloads/AvitriSphare. */
     suspend fun downloadPptFile(url: String, filename: String, mimeType: String): ApiCall<Uri> {
@@ -6230,6 +6265,125 @@ class CanvasViewModel @Inject constructor(
         return result.filePath
     }
 
+    suspend fun captureSummarizerImage(useSelectedArea: Boolean): ApiCall<Pair<ByteArray, String>> {
+        val s = _state.value
+        val cropRect = when {
+            useSelectedArea && s.selectedStrokeIds.isNotEmpty() -> {
+                val selected = s.strokes.filter { it.id in s.selectedStrokeIds }
+                if (selected.isEmpty()) {
+                    Rect(0f, 0f, 3840f, 2160f)
+                } else {
+                    selected.map { it.bounds }.reduce { acc, r ->
+                        Rect(
+                            minOf(acc.left, r.left),
+                            minOf(acc.top, r.top),
+                            maxOf(acc.right, r.right),
+                            maxOf(acc.bottom, r.bottom),
+                        )
+                    }
+                }
+            }
+            else -> Rect(0f, 0f, 3840f, 2160f)
+        }
+        val density = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density)
+        val docFrame = if (s.document != null) {
+            Triple(s.documentFrameX, s.documentFrameY, s.documentFrameScale)
+        } else null
+        val capture = ImageSnipEngine.captureUniversalCanvas(
+            context = context,
+            cropRect = cropRect,
+            freeformPoints = null,
+            mode = SnipMode.FULL_CANVAS,
+            strokes = s.strokes,
+            background = s.canvasBackground,
+            customBackgroundColor = s.customBackgroundColor,
+            customBackgroundBitmap = null,
+            documentBitmap = _pageBitmap.value,
+            documentFrame = docFrame,
+            showGrid = s.showGrid,
+            dark = s.isDarkCanvas,
+            density = density,
+        ) ?: return ApiCall.Err("Could not capture the whiteboard")
+        return withContext(Dispatchers.IO) {
+            val file = File(capture.filePath)
+            if (!file.exists()) {
+                ApiCall.Err("Could not read the whiteboard capture")
+            } else {
+                ApiCall.Ok(file.readBytes() to "image/png")
+            }
+        }
+    }
+
+    fun placeSummarizerOnBoard(result: SummarizerResult, output: String, worldPoint: Offset) {
+        val text = buildString {
+            append("# ").append(output)
+            result.topic?.takeIf { it.isNotBlank() }?.let { append(" — ").append(it) }
+            append("\n\n")
+            when {
+                output.contains("Flash", ignoreCase = true) -> {
+                    result.flashCards.orEmpty().forEach { card ->
+                        append("## Q: ").append(card.front).append("\n")
+                        append(card.back).append("\n\n")
+                    }
+                }
+                output.contains("Formula", ignoreCase = true) -> {
+                    result.formulaSheet.orEmpty().forEach { entry ->
+                        append("## ").append(entry.label).append("\n")
+                        entry.formula?.takeIf { it.isNotBlank() }?.let { append(it).append("\n") }
+                        entry.notes?.takeIf { it.isNotBlank() }?.let { append(it).append("\n") }
+                        append("\n")
+                    }
+                }
+                output.contains("Exam", ignoreCase = true) -> {
+                    result.examNotes?.let { exam ->
+                        if (exam.keyPoints.isNotEmpty()) {
+                            append("## Key points\n")
+                            exam.keyPoints.forEach { append("- ").append(it).append("\n") }
+                        }
+                        if (exam.commonMistakes.isNotEmpty()) {
+                            append("\n## Common mistakes\n")
+                            exam.commonMistakes.forEach { append("- ").append(it).append("\n") }
+                        }
+                        if (exam.likelyQuestions.isNotEmpty()) {
+                            append("\n## Likely questions\n")
+                            exam.likelyQuestions.forEach { append("- ").append(it).append("\n") }
+                        }
+                    }
+                }
+                else -> {
+                    result.revisionNotes?.sections.orEmpty().forEach { section ->
+                        append("## ").append(section.heading).append("\n")
+                        section.points.forEach { append("- ").append(it).append("\n") }
+                        append("\n")
+                    }
+                }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                strokeType = StrokeType.FRAME,
+                text = text,
+            ),
+        )
+    }
+
+    fun placePptSlidePreviews(slideImageUrls: List<String>, worldPoint: Offset) {
+        if (slideImageUrls.isEmpty()) return
+        viewModelScope.launch {
+            slideImageUrls.forEachIndexed { index, url ->
+                val path = withContext(Dispatchers.IO) { storeImage(url) } ?: return@forEachIndexed
+                val col = index % 2
+                val row = index / 2
+                val origin = Offset(
+                    worldPoint.x + col * 400f,
+                    worldPoint.y + row * 300f,
+                )
+                placeMedia(StrokeType.IMAGE, origin, 380f, 280f, imageUri = path)
+            }
+        }
+    }
+
     /**
      * Reads a photo/screenshot of the taught whiteboard (or a teacher-selected region of it)
      * and generates revision notes, flash cards, a formula sheet and exam notes.
@@ -6239,7 +6393,7 @@ class CanvasViewModel @Inject constructor(
         imageMimeType: String = "image/png"
     ): ApiCall<SummarizerResult> {
         val className = currentClassroomLabel().takeIf { it.isNotBlank() }
-        return aiSummarizerApi.summarize(imageBytes, imageMimeType, className, aiTeacherBearerToken())
+        return aiSummarizerApi.summarize(imageBytes, imageMimeType, className, aiTeacherBearerToken()).withQuotaTracking()
     }
 
     private fun aiTeacherBearerToken(): String =

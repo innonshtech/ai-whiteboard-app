@@ -39,7 +39,7 @@ class AiTeacherApi(
     ): ApiCall<AiLessonPlan> {
         val body = gson.toJson(mapOf("topicId" to topicId, "durationMinutes" to durationMinutes))
         return when (val http = post("/api/v1/ai-teacher/lesson-plans", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseLessonPlan(http.json)
         }
     }
@@ -59,7 +59,7 @@ class AiTeacherApi(
             )
         )
         return when (val http = post("/api/v1/ai-teacher/lesson-plans/regenerate-section", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseRegeneratedLessonPlanSection(http.json, section, current)
         }
     }
@@ -95,7 +95,7 @@ class AiTeacherApi(
             payload["pdfBase64"] = pdfBase64
         }
         return when (val http = post("/api/v1/ai-teacher/lesson-plans/save", gson.toJson(payload), bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseSavedLessonPlan(http.json)
         }
     }
@@ -116,7 +116,7 @@ class AiTeacherApi(
             )
         )
         return when (val http = post("/api/v1/ai-teacher/quizzes", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseQuiz(http.json)
         }
     }
@@ -124,14 +124,14 @@ class AiTeacherApi(
     suspend fun generateExplanation(topicId: String, level: String, bearer: String): ApiCall<AiExplanation> {
         val body = gson.toJson(mapOf("topicId" to topicId, "level" to level))
         return when (val http = post("/api/v1/ai-teacher/explanations", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseExplanation(http.json)
         }
     }
 
     private suspend fun <T> getList(path: String, parser: (String) -> ApiCall<List<T>>): ApiCall<List<T>> {
         return when (val http = get(path)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parser(http.json)
         }
     }
@@ -154,21 +154,23 @@ class AiTeacherApi(
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"))
+                    HttpResult.Failed(apiErrFromHttp(text, response.code))
                 } else {
                     HttpResult.Body(text)
                 }
             }
         } catch (_: IOException) {
             HttpResult.Failed(
-                "Can't reach the school server at $baseUrl. Start avitrisphare.webapi and check this panel can see it."
+                ApiCall.Err(
+                    "Can't reach the school server at $baseUrl. Start avitrisphare.webapi and check this panel can see it.",
+                ),
             )
         }
     }
 
     private sealed class HttpResult {
         data class Body(val json: String) : HttpResult()
-        data class Failed(val message: String) : HttpResult()
+        data class Failed(val err: ApiCall.Err) : HttpResult()
     }
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")

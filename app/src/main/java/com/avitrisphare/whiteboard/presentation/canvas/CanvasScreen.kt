@@ -84,6 +84,7 @@ import androidx.compose.ui.res.stringResource
 import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.presentation.common.LanguageSelectionDialog
+import com.avitrisphare.whiteboard.presentation.common.UsageQuotaAiGate
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -1684,6 +1685,8 @@ fun CanvasScreen(
     var showPptGenerator by remember { mutableStateOf(false) }
     var showSummarizer by remember { mutableStateOf(false) }
     var summarizerScreenshotPath by remember { mutableStateOf<String?>(null) }
+    val usageWallet by viewModel.usageWallet.collectAsStateWithLifecycle()
+    val aiUsageBlocked = usageWallet?.aiBlocked == true
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -5093,7 +5096,26 @@ fun CanvasScreen(
             )
         }
 
-        if (showFormulaSolver) {
+        val aiQuotaOverlayVisible = showFormulaSolver || showPptGenerator || (showSummarizer && summarizerScreenshotPath != null)
+        LaunchedEffect(aiQuotaOverlayVisible) {
+            if (aiQuotaOverlayVisible) viewModel.refreshUsageWallet()
+        }
+        UsageQuotaAiGate(
+            visible = aiQuotaOverlayVisible,
+            blocked = aiUsageBlocked,
+            wallet = usageWallet,
+            isDark = state.isDarkCanvas,
+            onRefresh = { viewModel.refreshUsageWallet() },
+            onDismiss = {
+                showFormulaSolver = false
+                formulaSolverPrefill = ""
+                showPptGenerator = false
+                showSummarizer = false
+                summarizerScreenshotPath = null
+            },
+        )
+
+        if (showFormulaSolver && !aiUsageBlocked) {
             FormulaSolverDialog(
                 viewModel = viewModel,
                 initialText = formulaSolverPrefill,
@@ -5117,14 +5139,14 @@ fun CanvasScreen(
             )
         }
 
-        if (showPptGenerator) {
+        if (showPptGenerator && !aiUsageBlocked) {
             PptGeneratorDialog(
                 viewModel = viewModel,
                 onDismiss = { showPptGenerator = false }
             )
         }
 
-        if (showSummarizer) {
+        if (showSummarizer && !aiUsageBlocked) {
             val path = summarizerScreenshotPath
             if (path != null) {
                 AiSummarizerDialog(

@@ -12,6 +12,9 @@ import com.avitrisphare.whiteboard.data.live.LiveKitRoomPublisher
 import com.avitrisphare.whiteboard.data.remote.ActiveLiveSessionInfo
 import com.avitrisphare.whiteboard.data.remote.LiveClassApi
 import com.avitrisphare.whiteboard.data.remote.LiveClassCallException
+import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.SchoolUsageWallet
+import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.domain.live.LIVE_CLASS_SEAT_CAP
 import com.avitrisphare.whiteboard.domain.live.LiveRoomSnapshot
 import com.avitrisphare.whiteboard.domain.live.mergeSession
@@ -67,13 +70,15 @@ data class LiveClassUiState(
     val boardNames: List<Pair<String, String>> = emptyList(),
     val broadcastStudentId: String? = null,
     val collabOpen: Boolean = false,
-    val seatCap: Int = LIVE_CLASS_SEAT_CAP
+    val seatCap: Int = LIVE_CLASS_SEAT_CAP,
+    val usageWallet: SchoolUsageWallet? = null,
 )
 
 @Singleton
 class LiveClassCoordinator @Inject constructor(
     @ApplicationContext context: Context,
     private val api: LiveClassApi,
+    private val panelApi: PanelApi,
     private val sockets: LiveClassSockets,
     private val publisher: LiveKitRoomPublisher,
     private val chatService: LiveClassChatService
@@ -132,15 +137,33 @@ class LiveClassCoordinator @Inject constructor(
                 }
                 accessToken = ensured
                 val activeInfo = api.activeSession(ensured, classId)
+                val wallet = loadUsageWallet(ensured)
                 ui.update {
                     it.copy(
                         checkingActiveSession = false,
-                        activeServerSession = activeInfo
+                        activeServerSession = activeInfo,
+                        usageWallet = wallet,
                     )
                 }
             } catch (_: Exception) {
                 ui.update { it.copy(checkingActiveSession = false) }
             }
+        }
+    }
+
+    fun refreshUsageWallet() {
+        val teacher = sessionStore.snapshot().teacher ?: return
+        if (teacher.accessToken.isBlank()) return
+        scope.launch {
+            val wallet = loadUsageWallet(teacher.accessToken)
+            ui.update { it.copy(usageWallet = wallet) }
+        }
+    }
+
+    private suspend fun loadUsageWallet(accessToken: String): SchoolUsageWallet? {
+        return when (val result = panelApi.getUsageWallet(accessToken)) {
+            is ApiCall.Ok -> result.value
+            is ApiCall.Err -> null
         }
     }
 
@@ -223,6 +246,10 @@ class LiveClassCoordinator @Inject constructor(
         }
         if (classId.isNullOrBlank()) {
             ui.update { it.copy(error = "This panel is not linked to a classroom.") }
+            return
+        }
+        if (ui.value.usageWallet?.webrtcBlocked == true) {
+            ui.update { it.copy(error = null) }
             return
         }
         scope.launch {
@@ -339,12 +366,28 @@ class LiveClassCoordinator @Inject constructor(
                 sockets.close()
                 publisher.disconnect()
                 LiveClassForegroundService.stop(appContext)
-                ui.update {
-                    it.copy(
-                        busy = false,
-                        active = false,
-                        error = err.message ?: "Could not start the live class"
-                    )
+                if (err is LiveClassCallException && err.errorCode == "WEBRTC_QUOTA_EXCEEDED") {
+                    val wallet = ui.value.usageWallet ?: SchoolUsageWallet.unrestricted()
+                    ui.update {
+                        it.copy(
+                            busy = false,
+                            active = false,
+                            error = null,
+                            usageWallet = wallet.copy(
+                                unrestricted = false,
+                                webrtcLocked = true,
+                                webrtcMinutesRemaining = 0,
+                            ),
+                        )
+                    }
+                } else {
+                    ui.update {
+                        it.copy(
+                            busy = false,
+                            active = false,
+                            error = err.message ?: "Could not start the live class",
+                        )
+                    }
                 }
             }
         }

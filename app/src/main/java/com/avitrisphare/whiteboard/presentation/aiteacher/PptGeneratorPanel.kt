@@ -61,7 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.data.remote.ApiCall
-import com.avitrisphare.whiteboard.data.remote.PptGenerateResult
+import com.avitrisphare.whiteboard.data.remote.PptGenerationResult
 import com.avitrisphare.whiteboard.data.remote.PptStyle
 import com.avitrisphare.whiteboard.presentation.canvas.BitmapCache
 import com.avitrisphare.whiteboard.presentation.canvas.CanvasViewModel
@@ -93,7 +93,7 @@ fun PptGeneratorPanel(
     var slideCount by remember { mutableIntStateOf(8) }
     var style by remember { mutableStateOf(PptStyle.PROFESSIONAL) }
     var includeImages by remember { mutableStateOf(true) }
-    var result by remember { mutableStateOf<PptGenerateResult?>(null) }
+    var result by remember { mutableStateOf<PptGenerationResult?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var placed by remember { mutableStateOf(false) }
@@ -113,7 +113,7 @@ fun PptGeneratorPanel(
             errorMessage = null
             previewIndex = 0
             when (
-                val response = viewModel.generatePptDeck(
+                val response = viewModel.generatePpt(
                     topic.trim(),
                     className.trim(),
                     slideCount.coerceIn(5, 20),
@@ -254,14 +254,12 @@ fun PptGeneratorPanel(
                     onOpenDeck = {
                         scope.launch {
                             openingDeck = true
-                            when (
-                                val open = viewModel.openGeneratedPptxOnCanvas(current.pptxUrl, 0f, 0f)
-                            ) {
-                                is ApiCall.Err -> Toast.makeText(context, open.message, Toast.LENGTH_LONG).show()
-                                is ApiCall.Ok -> {
-                                    placed = true
-                                    Toast.makeText(context, "Deck opened on the board", Toast.LENGTH_SHORT).show()
-                                }
+                            val placedCount = viewModel.openPptOnWhiteboard(current.slideImageUrls)
+                            if (placedCount > 0) {
+                                placed = true
+                                Toast.makeText(context, "Deck opened on the board", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Could not open the deck on the board", Toast.LENGTH_LONG).show()
                             }
                             openingDeck = false
                         }
@@ -298,7 +296,7 @@ fun PptGeneratorPanel(
 
 @Composable
 private fun PptPreviewPane(
-    result: PptGenerateResult,
+    result: PptGenerationResult,
     previewIndex: Int,
     onPreviewIndexChange: (Int) -> Unit,
     isDark: Boolean,
@@ -442,7 +440,7 @@ private fun PptSlideImage(url: String, contentDescription: String, modifier: Mod
 
 @Composable
 private fun PptPlacedState(
-    result: PptGenerateResult,
+    result: PptGenerationResult,
     isDark: Boolean,
     onAddAnother: () -> Unit,
     onDone: () -> Unit

@@ -85,7 +85,7 @@ fun SummarizerPanel(
                 }
                 is ApiCall.Ok -> {
                     val (bytes, mime) = capture.value
-                    when (val response = viewModel.summarizeWhiteboard(bytes, mime, className.trim().ifBlank { null })) {
+                    when (val response = viewModel.summarizeWhiteboard(bytes, mime)) {
                         is ApiCall.Err -> {
                             errorMessage = response.message
                             phase = SummarizerPhase.PREVIEW

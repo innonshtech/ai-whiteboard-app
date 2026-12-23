@@ -26,7 +26,7 @@ class AiCanvasApi(
     ): ApiCall<AiMindMapResult> {
         val body = gson.toJson(mapOf("topic" to topic, "type" to type.name))
         return when (val http = post("/api/v1/ai-canvas/mind-maps", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseMindMap(http.json)
         }
     }
@@ -34,7 +34,7 @@ class AiCanvasApi(
     suspend fun generateDiagram(topic: String, bearer: String): ApiCall<AiDiagramResult> {
         val body = gson.toJson(mapOf("topic" to topic))
         return when (val http = post("/api/v1/ai-canvas/diagrams", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseDiagram(http.json)
         }
     }
@@ -59,7 +59,7 @@ class AiCanvasApi(
             )
         )
         return when (val http = post("/api/v1/ai-canvas/worksheets", body, bearer)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseWorksheet(http.json)
         }
     }
@@ -77,21 +77,23 @@ class AiCanvasApi(
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    HttpResult.Failed(parseErrorMessage(text, "Request failed (${response.code})"))
+                    HttpResult.Failed(apiErrFromHttp(text, response.code))
                 } else {
                     HttpResult.Body(text)
                 }
             }
         } catch (_: IOException) {
             HttpResult.Failed(
-                "Can't reach the school server at $baseUrl. Start avitrisphare.webapi and check this panel can see it."
+                ApiCall.Err(
+                    "Can't reach the school server at $baseUrl. Start avitrisphare.webapi and check this panel can see it.",
+                ),
             )
         }
     }
 
     private sealed class HttpResult {
         data class Body(val json: String) : HttpResult()
-        data class Failed(val message: String) : HttpResult()
+        data class Failed(val err: ApiCall.Err) : HttpResult()
     }
 
     private companion object {
