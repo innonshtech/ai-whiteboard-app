@@ -1524,6 +1524,8 @@ fun CanvasScreen(
     val context = LocalContext.current
     val liveViewModel: com.avitrisphare.whiteboard.presentation.live.LiveClassViewModel = hiltViewModel()
     val liveClassState by liveViewModel.state.collectAsState()
+    val backgroundCatalogViewModel: WhiteboardBackgroundViewModel = hiltViewModel()
+    val backgroundCatalogState by backgroundCatalogViewModel.state.collectAsState()
 
     LaunchedEffect(noteId, initialImportUri) {
         android.util.Log.i("GSH_DEBUG", "CanvasScreen LaunchedEffect noteId=$noteId, initialImportUri=$initialImportUri")
@@ -1677,6 +1679,8 @@ fun CanvasScreen(
     var show3DLibrary by remember { mutableStateOf(false) }
     var placed3DWidget by remember { mutableStateOf<PlacedThreeDWidget?>(null) }
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
+    var showFormulaSolver by remember { mutableStateOf(false) }
+    var formulaSolverPrefill by remember { mutableStateOf("") }
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -2169,6 +2173,8 @@ fun CanvasScreen(
                     if (stage != null && stage.shouldDeliverToMedia(event, toolNow)) {
                         stage.deliverToMedia(event)
                         true
+                    } else if (stage != null && stage.shouldBlockInkOverYouTube(event, toolNow)) {
+                        true
                     } else {
                         false
                     }
@@ -2399,7 +2405,9 @@ fun CanvasScreen(
                         val activeTracks = LinkedHashMap<Long, PointerInkTrack>()
                         val finishedMultiStrokes = ArrayList<Stroke>()
                         val preMathHit = hitTestPlacedTools(mathTools, down.position)
-                        var writingNow = activeTool in WRITING_TOOLS && preMathHit == null
+                        var writingNow = activeTool in WRITING_TOOLS &&
+                            preMathHit == null &&
+                            youtubeWindowAt(viewModel.state.value.strokes, downWorld) == null
                         fun inkTrackFor(change: androidx.compose.ui.input.pointer.PointerInputChange): PointerInkTrack {
                             val ptrStylus = change.isStylusPointer()
                             val ptrSecondary = resolveSecondaryPen(latestState.useSecondaryPenColor)
@@ -2517,6 +2525,7 @@ fun CanvasScreen(
                                 scale = canvasScale,
                                 offset = Offset(canvasOffsetX, canvasOffsetY)
                             )
+                            if (youtubeWindowAt(viewModel.state.value.strokes, world) != null) return
                             val last = inkPoints.lastOrNull()
                             if (last != null) {
                                 val dx = world.x - last.x
@@ -2529,6 +2538,7 @@ fun CanvasScreen(
                             liveInk.extend(world)
                         }
                         fun eraseSample(world: Offset, screen: Offset, customRadius: Float? = null, publish: Boolean = true) {
+                            if (youtubeWindowAt(viewModel.state.value.strokes, world) != null) return
                             val latest = viewModel.state.value
                             if (!eraserSession.active) {
                                 eraserSession.active = true
@@ -2958,9 +2968,11 @@ fun CanvasScreen(
                                 }
                             }
                             WhiteboardTool.TEXT -> {
-                                pendingWorldPoint = downWorld
-                                textInputValue = ""
-                                showTextInputDialog = true
+                                if (youtubeWindowAt(viewModel.state.value.strokes, downWorld) == null) {
+                                    pendingWorldPoint = downWorld
+                                    textInputValue = ""
+                                    showTextInputDialog = true
+                                }
                             }
                             WhiteboardTool.ERASER -> eraseSample(downWorld, down.position)
                             WhiteboardTool.SPOTLIGHT -> spotlightCenter = down.position
@@ -2975,7 +2987,7 @@ fun CanvasScreen(
                             WhiteboardTool.PENCIL,
                             WhiteboardTool.MARKER,
                             WhiteboardTool.HIGHLIGHTER,
-                            WhiteboardTool.BRUSH -> publishInk()
+                            WhiteboardTool.BRUSH -> if (writingNow) publishInk()
                             WhiteboardTool.RECTANGLE,
                             WhiteboardTool.DIAMOND,
                             WhiteboardTool.CIRCLE,
@@ -2993,6 +3005,9 @@ fun CanvasScreen(
                             WhiteboardTool.CONE,
                             WhiteboardTool.PYRAMID,
                             WhiteboardTool.SHAPE -> {
+                                if (youtubeWindowAt(viewModel.state.value.strokes, downWorld) != null) {
+                                    // Shapes cannot be started on a YouTube window.
+                                } else {
                                 val sType = when (activeTool) {
                                     WhiteboardTool.RECTANGLE -> StrokeType.RECTANGLE
                                     WhiteboardTool.DIAMOND -> StrokeType.DIAMOND
@@ -3026,6 +3041,7 @@ fun CanvasScreen(
                                 )
                                 shapePoints = newStroke.points
                                 viewModel.startStroke(newStroke)
+                                }
                             }
                             else -> {}
                         }
@@ -4717,6 +4733,20 @@ fun CanvasScreen(
             onOpenMenu = { showSidebar = true },
             onInsertImage = { imagePickerLauncher.launch(arrayOf("image/*")) },
             onPickCustomBackground = { customBgPickerLauncher.launch(arrayOf("image/*")) },
+            catalogBackgrounds = backgroundCatalogState.items,
+            catalogLoading = backgroundCatalogState.loading,
+            schoolPlanId = panelSession?.planId(),
+            applyingCatalogId = backgroundCatalogState.applyingId,
+            onPickCatalogBackground = { item ->
+                backgroundCatalogViewModel.applyBackground(
+                    background = item,
+                    schoolPlanId = panelSession?.planId(),
+                    onReady = { path -> viewModel.setPageBackground(CanvasBackground.CUSTOM, path) },
+                    onLocked = { message ->
+                        TopToast.show(context, message)
+                    }
+                )
+            },
             onExport = {
                 exportResult = null
                 viewModel.clearSelection()
@@ -4735,6 +4765,10 @@ fun CanvasScreen(
             onInsertVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
             onOpen3DLibrary = { show3DLibrary = true },
             onOpenVirtualLabs = { showVirtualLabsLibrary = true },
+            onOpenFormulaSolver = {
+                formulaSolverPrefill = ""
+                showFormulaSolver = true
+            },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -5037,6 +5071,30 @@ fun CanvasScreen(
                     showVirtualLabsLibrary = false
                     activeVirtualLabId = labId
                     activeVirtualLabTeacherMode = teacherMode
+                }
+            )
+        }
+
+        if (showFormulaSolver) {
+            FormulaSolverDialog(
+                viewModel = viewModel,
+                initialText = formulaSolverPrefill,
+                onDismiss = {
+                    showFormulaSolver = false
+                    formulaSolverPrefill = ""
+                },
+                onInsertToBoard = { result ->
+                    val screenCenter = if (canvasSize.width > 0f && canvasSize.height > 0f) {
+                        Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+                    } else {
+                        Offset(540f, 400f)
+                    }
+                    val center = CanvasTransform.screenToWorld(
+                        screenPoint = screenCenter,
+                        scale = canvasScale,
+                        offset = Offset(canvasOffsetX, canvasOffsetY)
+                    )
+                    viewModel.placeFormulaSolutionOnBoard(result, center)
                 }
             )
         }
@@ -6430,7 +6488,12 @@ fun CanvasScreen(
         state.formulaSolution?.let { solution ->
             FormulaCard(
                 solution = solution,
-                onSolve = { latex -> viewModel.solveEditedEquation(latex) },
+                onSolve = { latex ->
+                    viewModel.updateEquationDraft(latex)
+                    viewModel.dismissFormula()
+                    formulaSolverPrefill = latex
+                    showFormulaSolver = true
+                },
                 onDismiss = { viewModel.dismissFormula() },
                 onRetry = { viewModel.retryEquationConversion() },
                 onDraftChange = { latex -> viewModel.updateEquationDraft(latex) },

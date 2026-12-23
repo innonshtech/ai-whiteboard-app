@@ -30,7 +30,6 @@ import com.avitrisphare.whiteboard.domain.model.StrokeType
 import com.avitrisphare.whiteboard.domain.model.TextStrokeConfig
 import com.avitrisphare.whiteboard.data.remote.AiCanvasApi
 import com.avitrisphare.whiteboard.data.remote.AiChapter
-import com.avitrisphare.whiteboard.data.remote.AiDiagramKind
 import com.avitrisphare.whiteboard.data.remote.AiWorksheetQuestionType
 import com.avitrisphare.whiteboard.data.remote.AiWorksheetResult
 import com.avitrisphare.whiteboard.data.remote.AiDiagramResult
@@ -47,6 +46,14 @@ import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
 import com.avitrisphare.whiteboard.data.remote.AiStandard
 import com.avitrisphare.whiteboard.data.remote.AiSubject
 import com.avitrisphare.whiteboard.data.remote.ApiCall
+import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
+import com.avitrisphare.whiteboard.data.remote.AiSummarizerApi
+import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
+import com.avitrisphare.whiteboard.data.remote.PptGenerateResult
+import com.avitrisphare.whiteboard.data.remote.PptGeneratorApi
+import com.avitrisphare.whiteboard.data.remote.PptStyle
+import com.avitrisphare.whiteboard.data.remote.SummarizerResult
+import com.avitrisphare.whiteboard.data.remote.SummarizerStatus
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
@@ -366,7 +373,10 @@ class CanvasViewModel @Inject constructor(
     private val noteRepository: NoteRepository,
     private val panelApi: PanelApi,
     private val aiTeacherApi: AiTeacherApi,
-    private val aiCanvasApi: AiCanvasApi
+    private val aiCanvasApi: AiCanvasApi,
+    private val formulaSolverApi: FormulaSolverApi,
+    private val aiSummarizerApi: AiSummarizerApi,
+    private val pptGeneratorApi: PptGeneratorApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -2645,11 +2655,31 @@ class CanvasViewModel @Inject constructor(
             _state.value.strokes.filter { it.id != id && isMindMapNode(it) }.map { it.bounds }
         } else emptyList()
 
-        val minW = 60f
-        val minH = 36f
+        val isYouTube = orig.isYouTubeWindow()
+        val minW = if (isYouTube) 240f else 60f
+        val minH = if (isYouTube) 240f / YOUTUBE_ASPECT_RATIO else 36f
 
         val isAspectLocked = orig.strokeType in lockedAspect
-        val proposed = if (isAspectLocked) {
+        val proposed = if (isYouTube) {
+            val anchor = when (hit.kind) {
+                ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
+                ShapeHandle.TOP_RIGHT -> Offset(initialBounds.left, initialBounds.bottom)
+                ShapeHandle.BOTTOM_LEFT -> Offset(initialBounds.right, initialBounds.top)
+                ShapeHandle.BOTTOM_RIGHT -> Offset(initialBounds.left, initialBounds.top)
+                else -> Offset(initialBounds.left, initialBounds.top)
+            }
+            val lockedPt = lockToAspectRatio(anchor, point, YOUTUBE_ASPECT_RATIO)
+            var left = minOf(anchor.x, lockedPt.x)
+            var top = minOf(anchor.y, lockedPt.y)
+            var right = maxOf(anchor.x, lockedPt.x)
+            var bottom = maxOf(anchor.y, lockedPt.y)
+            var width = maxOf(right - left, minW)
+            var height = maxOf(width / YOUTUBE_ASPECT_RATIO, minH)
+            width = height * YOUTUBE_ASPECT_RATIO
+            if (lockedPt.x >= anchor.x) right = left + width else left = right - width
+            if (lockedPt.y >= anchor.y) bottom = top + height else top = bottom - height
+            Rect(left, top, right, bottom)
+        } else if (isAspectLocked) {
             val anchor = when (hit.kind) {
                 ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
                 ShapeHandle.TOP_RIGHT -> Offset(initialBounds.left, initialBounds.bottom)
@@ -3646,10 +3676,12 @@ class CanvasViewModel @Inject constructor(
         return generated.map { it.id }
     }
 
-    /** Places an AI-generated labeled diagram (or its flowchart fallback) on the board. */
-    fun createAiDiagram(result: AiDiagramResult, center: Offset): List<String> {
-        saveToUndoStack()
-
+    /**
+     * Downloads and persists an AI-generated diagram image locally (same pattern as [addImage]:
+     * [storeImage] handles the http(s) fetch), then places it on the board as one draggable/
+     * resizable IMAGE stroke centered on [center].
+     */
+    suspend fun createAiDiagram(result: AiDiagramResult, center: Offset): List<String> {
         val boundary = getScreenWorldBounds()
         val effectiveCenter = MindmapEngine.calculateNonOverlappingCenter(
             existingStrokes = _state.value.strokes,
@@ -3657,25 +3689,49 @@ class CanvasViewModel @Inject constructor(
             boundary = boundary
         )
 
-        var generated = when (result.kind) {
-            AiDiagramKind.LABELED_DIAGRAM -> MindmapEngine.generateFromAiDiagram(result.parts, effectiveCenter)
-            AiDiagramKind.FLOWCHART -> {
-                var chain = MindmapEngine.generateFromAiNodes(result.nodes, AiMindMapType.FLOWCHART, effectiveCenter)
-                val rootId = result.nodes.minByOrNull { it.order }?.id
-                if (rootId != null) {
-                    chain = MindmapEngine.layoutTree(targetNodeId = rootId, strokes = chain, isHorizontal = false)
+        val (stored, dimensions) = withContext(Dispatchers.IO) {
+            val path = storeImage(result.imageUrl) ?: result.imageUrl
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (path.startsWith("/")) {
+                BitmapFactory.decodeFile(path, bounds)
+            } else {
+                runCatching {
+                    BitmapCache.openInputStream(context, path)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
                 }
-                if (result.loopBackToId != null) {
-                    chain = addFlowchartLoopBack(chain, result.nodes, result.loopBackToId)
-                }
-                chain
             }
+            val bmp = BitmapCache.decodeSampledBitmap(context, path, 2048)
+            if (bmp != null && path != result.imageUrl) {
+                BitmapCache.put(result.imageUrl, bmp)
+            }
+            Pair(path, Pair(bounds.outWidth, bounds.outHeight))
         }
 
+        val origW = dimensions.first.toFloat()
+        val origH = dimensions.second.toFloat()
+        val maxDim = 560f
+        val (imgW, imgH) = if (origW > 0 && origH > 0) {
+            val s = minOf(maxDim / origW, maxDim / origH).coerceAtMost(1f)
+            Pair((origW * s).coerceAtLeast(80f), (origH * s).coerceAtLeast(80f))
+        } else {
+            Pair(520f, 360f)
+        }
+
+        saveToUndoStack()
+        val newStroke = Stroke(
+            points = listOf(
+                Offset(effectiveCenter.x - imgW / 2f, effectiveCenter.y - imgH / 2f),
+                Offset(effectiveCenter.x + imgW / 2f, effectiveCenter.y + imgH / 2f)
+            ),
+            strokeType = StrokeType.IMAGE,
+            imageUri = stored,
+            colorValue = 0xFF6366F1.toInt()
+        )
         _state.update { s ->
             s.copy(
-                strokes = s.strokes + generated,
-                selectedStrokeIds = emptySet(),
+                strokes = s.strokes + newStroke,
+                selectedStrokeIds = setOf(newStroke.id),
                 currentTool = WhiteboardTool.SELECT,
                 canUndo = true,
                 canRedo = false
@@ -3683,10 +3739,10 @@ class CanvasViewModel @Inject constructor(
         }
         redoStack.clear()
         scheduleSave()
-        return generated.map { it.id }
+        return listOf(newStroke.id)
     }
 
-    /** Shared by [createAiMindMap] and [createAiDiagram]'s flowchart fallback. */
+    /** Shared by [createAiMindMap]'s flowchart fallback. */
     private fun addFlowchartLoopBack(
         strokes: List<Stroke>,
         nodes: List<AiMindMapNode>,
@@ -5945,8 +6001,25 @@ class CanvasViewModel @Inject constructor(
     suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
         aiTeacherApi.getTopicTree(bookId)
 
-    suspend fun generateLessonPlan(topicId: String): ApiCall<AiLessonPlan> =
-        aiTeacherApi.generateLessonPlan(topicId, aiTeacherBearerToken())
+    suspend fun generateLessonPlan(topicId: String, durationMinutes: Int = 40): ApiCall<AiLessonPlan> =
+        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken())
+
+    suspend fun regenerateLessonPlanSection(
+        topicId: String,
+        durationMinutes: Int,
+        section: String,
+        current: AiLessonPlan
+    ): ApiCall<AiLessonPlan> =
+        aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken())
+
+    suspend fun saveLessonPlan(
+        topicId: String,
+        title: String,
+        durationMinutes: Int,
+        plan: AiLessonPlan,
+        pdfBase64: String?
+    ): ApiCall<com.avitrisphare.whiteboard.data.remote.AiSavedLessonPlan> =
+        aiTeacherApi.saveLessonPlan(topicId, title, durationMinutes, plan, pdfBase64, aiTeacherBearerToken())
 
     suspend fun generateQuiz(topicId: String, questionType: String, count: Int, difficulty: String): ApiCall<AiQuiz> =
         aiTeacherApi.generateQuiz(topicId, questionType, count, difficulty, aiTeacherBearerToken())
@@ -5970,6 +6043,258 @@ class CanvasViewModel @Inject constructor(
     ): ApiCall<AiWorksheetResult> = aiCanvasApi.generateWorksheet(
         topic, className, board, questionTypes, numberOfQuestions, marksPerQuestion, aiTeacherBearerToken()
     )
+
+    /** Exactly one of [text]/[imageBytes] should be set — see FormulaSolverApi.solve(). */
+    suspend fun solveFormula(
+        text: String?,
+        imageBytes: ByteArray?,
+        imageMimeType: String = "image/png"
+    ): ApiCall<FormulaSolveResult> =
+        formulaSolverApi.solve(text, imageBytes, imageMimeType, aiTeacherBearerToken())
+
+    /** Places the Formula Solver's answer and steps as a single resizable FRAME card. */
+    fun placeFormulaSolutionOnBoard(result: FormulaSolveResult, worldPoint: Offset) {
+        val text = buildString {
+            append("# Formula Solver\n\n")
+            append("**Problem:** ").append(result.recognizedInput).append("\n\n")
+            (result.math?.finalAnswer ?: result.chemistry?.finalAnswer)?.let {
+                append("**Answer:** ").append(it).append("\n\n")
+            }
+            if (result.steps.isNotEmpty()) {
+                append("## Steps\n")
+                result.steps.forEach { step ->
+                    append(step.order).append(". ")
+                    if (!step.expression.isNullOrBlank()) append(step.expression).append(" — ")
+                    append(step.explanation).append("\n")
+                }
+            }
+            val formulas = result.math?.formulas.orEmpty()
+            if (formulas.isNotEmpty()) {
+                append("\n## Formulas used\n")
+                formulas.forEach { append("- ").append(it).append("\n") }
+            }
+        }.trimEnd()
+        commitStroke(
+            Stroke(
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                strokeType = StrokeType.FRAME,
+                text = text
+            )
+        )
+    }
+
+    suspend fun captureSummarizerImage(useSelectedArea: Boolean): ApiCall<Pair<ByteArray, String>> =
+        withContext(Dispatchers.Default) {
+            if (useSelectedArea) {
+                val clip = _snipClipboard.value
+                    ?: return@withContext ApiCall.Err("Capture a region with the Snip tool first.")
+                val file = java.io.File(clip.filePath)
+                if (!file.exists()) return@withContext ApiCall.Err("Snip image is missing — capture again.")
+                val bytes = file.readBytes()
+                return@withContext ApiCall.Ok(scaleImageForSummarizer(bytes, "image/png"))
+            }
+            val bitmap = buildCurrentBoardBitmap() ?: return@withContext ApiCall.Err("Nothing on the board to summarize.")
+            try {
+                val stream = java.io.ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG, 92, stream)
+                ApiCall.Ok(scaleImageForSummarizer(stream.toByteArray(), "image/png"))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+
+    suspend fun summarizeWhiteboard(
+        imageBytes: ByteArray,
+        imageMimeType: String,
+        className: String?
+    ): ApiCall<SummarizerResult> =
+        aiSummarizerApi.summarize(imageBytes, imageMimeType, className, aiTeacherBearerToken())
+
+    fun placeSummarizerOnBoard(result: SummarizerResult, outputLabel: String, worldPoint: Offset) {
+        if (result.status != SummarizerStatus.SUMMARIZED) return
+        val text = buildSummarizerBoardText(result, outputLabel)
+        if (text.isBlank()) return
+        addTextOrSticky(text, worldPoint, isSticky = false)
+    }
+
+    suspend fun generatePptDeck(
+        topic: String,
+        className: String,
+        slideCount: Int,
+        includeImages: Boolean,
+        style: PptStyle
+    ): ApiCall<PptGenerateResult> =
+        pptGeneratorApi.generate(topic, className, slideCount, includeImages, style, aiTeacherBearerToken())
+
+    suspend fun openGeneratedPptxOnCanvas(pptxUrl: String, viewWidth: Float, viewHeight: Float): ApiCall<Unit> =
+        withContext(Dispatchers.IO) {
+            val localPath = storeImage(pptxUrl) ?: return@withContext ApiCall.Err("Could not download the presentation.")
+            val file = java.io.File(localPath)
+            val uri = Uri.fromFile(file)
+            withContext(Dispatchers.Main) {
+                openDocument(uri, viewWidth, viewHeight)
+            }
+            ApiCall.Ok(Unit)
+        }
+
+    suspend fun placePptSlidePreviews(urls: List<String>, center: Offset): List<String> {
+        if (urls.isEmpty()) return emptyList()
+        val ids = mutableListOf<String>()
+        var x = center.x
+        urls.forEach { url ->
+            val (stored, dimensions) = withContext(Dispatchers.IO) {
+                val path = storeImage(url) ?: url
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                if (path.startsWith("/")) {
+                    BitmapFactory.decodeFile(path, bounds)
+                }
+                Pair(path, Pair(bounds.outWidth, bounds.outHeight))
+            }
+            val imgW = (dimensions.first.toFloat().coerceAtLeast(320f)).coerceAtMost(520f)
+            val imgH = imgW * 0.5625f
+            val stroke = Stroke(
+                points = listOf(Offset(x, center.y), Offset(x + imgW, center.y + imgH)),
+                strokeType = StrokeType.IMAGE,
+                imageUri = stored
+            )
+            commitStroke(stroke)
+            ids.add(stroke.id)
+            x += imgW + 24f
+        }
+        return ids
+    }
+
+    private fun buildCurrentBoardBitmap(): Bitmap? {
+        val strokes = _state.value.strokes
+        val contentBounds = CanvasTransform.calculateContentBounds(strokes)
+        var bitmapWidth = 2048
+        var bitmapHeight = 1536
+        var scaleFactor = 1f
+        var transX = 0f
+        var transY = 0f
+        if (contentBounds != null && contentBounds.width > 0 && contentBounds.height > 0) {
+            val padding = 100f
+            val paddedWidth = contentBounds.width + padding * 2
+            val paddedHeight = contentBounds.height + padding * 2
+            val maxDim = 3840f
+            val fitScale = kotlin.math.min(1f, maxDim / kotlin.math.max(paddedWidth, paddedHeight))
+            bitmapWidth = (paddedWidth * fitScale).toInt().coerceIn(800, 4096)
+            bitmapHeight = (paddedHeight * fitScale).toInt().coerceIn(600, 4096)
+            scaleFactor = bitmapWidth.toFloat() / paddedWidth
+            transX = -(contentBounds.left - padding) * scaleFactor
+            transY = -(contentBounds.top - padding) * scaleFactor
+        } else if (strokes.isEmpty()) {
+            return null
+        }
+        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val bgArgb = when (_state.value.canvasBackground) {
+            CanvasBackground.DARK -> 0xFF171717.toInt()
+            CanvasBackground.GRAPH -> 0xFFF7FBFF.toInt()
+            else -> 0xFFFFFFFF.toInt()
+        }
+        canvas.drawColor(bgArgb)
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        strokes.forEach { stroke ->
+            val pointsList = stroke.points
+            if (pointsList.size >= 2) {
+                paint.color = if (stroke.isHighlighter) {
+                    Color(stroke.colorValue).copy(alpha = 0.4f).toArgb()
+                } else {
+                    stroke.colorValue
+                }
+                paint.strokeWidth = stroke.strokeWidth * scaleFactor
+                val path = android.graphics.Path()
+                path.moveTo(pointsList[0].x * scaleFactor + transX, pointsList[0].y * scaleFactor + transY)
+                for (i in 1 until pointsList.size) {
+                    path.lineTo(pointsList[i].x * scaleFactor + transX, pointsList[i].y * scaleFactor + transY)
+                }
+                canvas.drawPath(path, paint)
+            }
+        }
+        return bitmap
+    }
+
+    private fun scaleImageForSummarizer(bytes: ByteArray, mimeType: String, maxBytes: Int = 8 * 1024 * 1024): Pair<ByteArray, String> {
+        if (bytes.size <= maxBytes) return bytes to mimeType
+        var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes to mimeType
+        var w = bmp.width
+        var h = bmp.height
+        while (w > 400 && h > 400) {
+            w = (w * 0.85f).toInt()
+            h = (h * 0.85f).toInt()
+            val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
+            if (scaled !== bmp) bmp.recycle()
+            bmp = scaled
+            val stream = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 88, stream)
+            val out = stream.toByteArray()
+            if (out.size <= maxBytes) {
+                bmp.recycle()
+                return out to "image/jpeg"
+            }
+        }
+        val stream = java.io.ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 70, stream)
+        bmp.recycle()
+        return stream.toByteArray() to "image/jpeg"
+    }
+
+    private fun buildSummarizerBoardText(result: SummarizerResult, outputLabel: String): String {
+        return when {
+            outputLabel.contains("Flash", ignoreCase = true) -> {
+                buildString {
+                    append("# Flash cards — ").append(result.topic.orEmpty()).append("\n\n")
+                    result.flashCards.orEmpty().forEachIndexed { i, card ->
+                        append("**Q").append(i + 1).append(":** ").append(card.front).append("\n")
+                        append("**A:** ").append(card.back).append("\n\n")
+                    }
+                }
+            }
+            outputLabel.contains("Formula", ignoreCase = true) -> {
+                buildString {
+                    append("# Formula sheet — ").append(result.topic.orEmpty()).append("\n\n")
+                    result.formulaSheet.orEmpty().forEach { entry ->
+                        append("**").append(entry.label).append(":** ").append(entry.formula).append("\n")
+                        entry.notes?.let { append(it).append("\n") }
+                        append("\n")
+                    }
+                }
+            }
+            outputLabel.contains("Exam", ignoreCase = true) -> {
+                val exam = result.examNotes ?: return ""
+                buildString {
+                    append("# Exam notes — ").append(result.topic.orEmpty()).append("\n\n")
+                    append("## Key points\n")
+                    exam.keyPoints.forEach { append("- ").append(it).append("\n") }
+                    if (exam.commonMistakes.isNotEmpty()) {
+                        append("\n## Common mistakes\n")
+                        exam.commonMistakes.forEach { append("- ").append(it).append("\n") }
+                    }
+                    if (exam.likelyQuestions.isNotEmpty()) {
+                        append("\n## Likely questions\n")
+                        exam.likelyQuestions.forEach { append("- ").append(it).append("\n") }
+                    }
+                }
+            }
+            else -> {
+                val notes = result.revisionNotes ?: return ""
+                buildString {
+                    append("# ").append(notes.title).append("\n\n")
+                    notes.sections.forEach { section ->
+                        append("## ").append(section.heading).append("\n")
+                        section.points.forEach { append("- ").append(it).append("\n") }
+                        append("\n")
+                    }
+                }
+            }
+        }.trim()
+    }
 
     private fun aiTeacherBearerToken(): String =
         PanelSessionStore(context).snapshot().teacher?.accessToken.orEmpty()
@@ -6017,9 +6342,19 @@ class CanvasViewModel @Inject constructor(
                 plan.classroomActivities.forEach { append("- ").append(it).append("\n") }
                 append("\n")
             }
+            if (plan.homework.isNotEmpty()) {
+                append("## Homework\n")
+                plan.homework.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
             if (plan.assignmentIdeas.isNotEmpty()) {
                 append("## Assessment ideas\n")
                 plan.assignmentIdeas.forEach { append("- ").append(it).append("\n") }
+                append("\n")
+            }
+            if (plan.expectedLearningOutcomes.isNotEmpty()) {
+                append("## Expected learning outcomes\n")
+                plan.expectedLearningOutcomes.forEach { append("- ").append(it).append("\n") }
             }
         }.trimEnd()
         commitStroke(

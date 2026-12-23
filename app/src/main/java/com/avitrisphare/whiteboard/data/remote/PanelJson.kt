@@ -12,7 +12,9 @@ data class VerifiedLicense(
     val classroomName: String,
     val classroomId: String?,
     val expiresAt: String? = null,
-    val status: String = "VALID"
+    val status: String = "VALID",
+    val planId: String? = null,
+    val planName: String? = null
 )
 
 sealed class LicenseCheckResult {
@@ -42,7 +44,9 @@ data class PanelTeacher(
     val email: String,
     val subject: String,
     val accessToken: String,
-    val refreshToken: String?
+    val refreshToken: String?,
+    val schoolId: String? = null,
+    val classroomIds: List<String> = emptyList()
 )
 
 data class TeacherSelfProfile(
@@ -110,7 +114,9 @@ fun parseVerifyLicenseResult(json: String): LicenseCheckResult {
                     classroomName = classroomName,
                     classroomId = classroom?.str("id"),
                     expiresAt = expiresAt,
-                    status = "VALID"
+                    status = "VALID",
+                    planId = school?.str("planId"),
+                    planName = school?.str("planName")
                 )
             )
             "EXPIRED" -> LicenseCheckResult.Expired(
@@ -233,8 +239,78 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         email = user?.str("email").orEmpty(),
         subject = subject,
         accessToken = accessToken,
-        refreshToken = root.str("refreshToken")
+        refreshToken = root.str("refreshToken"),
+        schoolId = user?.str("schoolId"),
+        classroomIds = user?.let { classroomIdsFrom(it) } ?: emptyList()
     )
+}
+
+fun parseUserSchoolId(json: String): String? {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val user = root.obj("user") ?: root
+        user.str("schoolId")?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun parseUserClassroomIds(json: String): List<String> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        classroomIdsFrom(root.obj("user") ?: root)
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun classroomIdsFrom(obj: JsonObject): List<String> {
+    val array = obj.getAsJsonArray("classrooms") ?: return emptyList()
+    return array.mapNotNull { el ->
+        when {
+            el.isJsonObject -> el.asJsonObject.str("id")?.takeIf { it.isNotBlank() }
+            else -> null
+        }
+    }
+}
+
+fun teacherMatchesLicensedSchool(teacherSchoolId: String?, licensedSchoolId: String?): Boolean {
+    val licensed = licensedSchoolId?.trim()?.takeIf { it.isNotBlank() && it != "school" } ?: return true
+    val teacher = teacherSchoolId?.trim()?.takeIf { it.isNotBlank() } ?: return false
+    return teacher == licensed
+}
+
+fun teacherMatchesLicensedClassroom(
+    teacherClassroomIds: List<String>,
+    licensedClassroomId: String?
+): Boolean {
+    val licensed = licensedClassroomId?.trim()?.takeIf { it.isNotBlank() } ?: return true
+    return teacherClassroomIds.any { it == licensed }
+}
+
+fun teacherMayAccessPanel(
+    teacherSchoolId: String?,
+    teacherClassroomIds: List<String>,
+    licensedSchoolId: String?,
+    licensedClassroomId: String?
+): Boolean {
+    return teacherMatchesLicensedSchool(teacherSchoolId, licensedSchoolId) &&
+        teacherMatchesLicensedClassroom(teacherClassroomIds, licensedClassroomId)
+}
+
+fun panelAccessDeniedMessage(
+    teacherSchoolId: String?,
+    teacherClassroomIds: List<String>,
+    licensedSchoolId: String?,
+    licensedClassroomId: String?
+): String? {
+    if (!teacherMatchesLicensedSchool(teacherSchoolId, licensedSchoolId)) {
+        return "This teacher belongs to another school."
+    }
+    if (!teacherMatchesLicensedClassroom(teacherClassroomIds, licensedClassroomId)) {
+        return "You are not assigned to this classroom. Contact your administrator."
+    }
+    return null
 }
 
 /**
@@ -985,4 +1061,64 @@ private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
         isOverdue = o.bool("isOverdue") ?: false,
         teacherReply = teacherReply
     )
+}
+
+data class PanelHomeworkAttachment(
+    val url: String,
+    val name: String,
+    val mimeType: String,
+    val size: String
+)
+
+data class PanelHomeworkItem(
+    val id: String,
+    val classroomId: String,
+    val classroomName: String,
+    val subject: String,
+    val title: String,
+    val description: String,
+    val dueDate: String,
+    val status: String,
+    val totalStudents: Int,
+    val submittedCount: Int,
+    val pendingReviewCount: Int,
+    val attachments: List<PanelHomeworkAttachment>
+)
+
+fun parseHomeworkList(json: String): ApiCall<List<PanelHomeworkItem>> {
+    val rows = jsonObjects(json, "data", "items")
+    val list = rows.mapNotNull { o ->
+        val id = o.str("id") ?: return@mapNotNull null
+        val attachments = o.getAsJsonArray("attachments")
+            ?.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val a = el.asJsonObject
+                val url = a.str("url") ?: a.str("fileUrl") ?: return@mapNotNull null
+                val name = a.str("name")
+                    ?: a.str("fileName")
+                    ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "Attachment" }
+                PanelHomeworkAttachment(
+                    url = url,
+                    name = name,
+                    mimeType = a.str("mimeType") ?: a.str("contentType") ?: "",
+                    size = a.str("size") ?: a.str("fileSize") ?: ""
+                )
+            }
+            .orEmpty()
+        PanelHomeworkItem(
+            id = id,
+            classroomId = o.str("classroomId").orEmpty(),
+            classroomName = o.str("classroomName").orEmpty(),
+            subject = o.str("subject").orEmpty(),
+            title = o.str("title") ?: "Untitled Homework",
+            description = o.str("description").orEmpty(),
+            dueDate = o.str("dueDate").orEmpty(),
+            status = (o.str("status") ?: "ACTIVE").uppercase(java.util.Locale.ROOT),
+            totalStudents = o.int("totalStudents") ?: 0,
+            submittedCount = o.int("submittedCount") ?: 0,
+            pendingReviewCount = o.int("pendingReviewCount") ?: 0,
+            attachments = attachments
+        )
+    }
+    return ApiCall.Ok(list)
 }

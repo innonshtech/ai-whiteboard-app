@@ -32,11 +32,23 @@ class EquationConversionTest {
     private val panelApi = mockk<PanelApi>(relaxed = true)
     private val aiTeacherApi = mockk<com.avitrisphare.whiteboard.data.remote.AiTeacherApi>(relaxed = true)
     private val aiCanvasApi = mockk<com.avitrisphare.whiteboard.data.remote.AiCanvasApi>(relaxed = true)
+    private val formulaSolverApi = mockk<com.avitrisphare.whiteboard.data.remote.FormulaSolverApi>(relaxed = true)
+    private val aiSummarizerApi = mockk<com.avitrisphare.whiteboard.data.remote.AiSummarizerApi>(relaxed = true)
+    private val pptGeneratorApi = mockk<com.avitrisphare.whiteboard.data.remote.PptGeneratorApi>(relaxed = true)
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = CanvasViewModel(context, repository, panelApi, aiTeacherApi, aiCanvasApi)
+        viewModel = CanvasViewModel(
+            context,
+            repository,
+            panelApi,
+            aiTeacherApi,
+            aiCanvasApi,
+            formulaSolverApi,
+            aiSummarizerApi,
+            pptGeneratorApi
+        )
     }
 
     @After

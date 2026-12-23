@@ -35,8 +35,11 @@ class PanelApi(
         }
     }
 
-    suspend fun createQrSession(): ApiCall<QrNonce> {
-        return when (val http = get("/api/v1/auth/qr-session")) {
+    suspend fun createQrSession(licenseKey: String, panelId: String): ApiCall<QrNonce> {
+        val key = java.net.URLEncoder.encode(licenseKey.trim(), "UTF-8")
+        val panel = java.net.URLEncoder.encode(panelId.trim(), "UTF-8")
+        val path = "/api/v1/auth/qr-session?licenseKey=$key&panelId=$panel"
+        return when (val http = get(path)) {
             is HttpResult.Failed -> ApiCall.Err(http.message)
             is HttpResult.Body -> parseQrSession(http.json)
         }
@@ -45,15 +48,53 @@ class PanelApi(
     suspend fun pollQr(nonce: String): ApiCall<QrPoll> {
         return when (val http = get("/api/v1/auth/qr-status/$nonce")) {
             is HttpResult.Failed -> ApiCall.Err(http.message)
-            is HttpResult.Body -> ApiCall.Ok(parseQrStatus(http.json))
+            is HttpResult.Body -> {
+                when (val poll = parseQrStatus(http.json)) {
+                    is QrPoll.Ready -> ApiCall.Ok(QrPoll.Ready(enrichTeacherFromMe(poll.teacher)))
+                    else -> ApiCall.Ok(poll)
+                }
+            }
         }
     }
 
-    suspend fun login(email: String, password: String): ApiCall<PanelTeacher> {
-        val body = gson.toJson(mapOf("email" to email, "password" to password))
-        return when (val http = post("/api/v1/users/login", body)) {
-            is HttpResult.Failed -> ApiCall.Err(http.message)
+    suspend fun login(email: String, password: String, licenseKey: String? = null): ApiCall<PanelTeacher> {
+        val key = licenseKey?.trim().orEmpty()
+        if (key.isBlank()) {
+            return ApiCall.Err("This panel has no school license. Activate a license first.")
+        }
+        val body = gson.toJson(
+            mapOf(
+                "email" to email,
+                "password" to password,
+                "licenseKey" to key
+            )
+        )
+        val http = when (val panelLogin = post("/api/v1/auth/panel-login", body)) {
+            is HttpResult.Body -> panelLogin
+            is HttpResult.Failed -> {
+                if (panelLogin.code == 404) {
+                    post("/api/v1/users/login", body)
+                } else {
+                    panelLogin
+                }
+            }
+        }
+        val parsed = when (http) {
+            is HttpResult.Failed -> return ApiCall.Err(http.message)
             is HttpResult.Body -> parseUserLogin(http.json)
+        }
+        val teacher = (parsed as? ApiCall.Ok)?.value ?: return parsed
+        return ApiCall.Ok(enrichTeacherFromMe(teacher))
+    }
+
+    private suspend fun enrichTeacherFromMe(teacher: PanelTeacher): PanelTeacher {
+        if (!teacher.schoolId.isNullOrBlank() && teacher.classroomIds.isNotEmpty()) return teacher
+        return when (val me = get("/api/v1/users/me", teacher.accessToken)) {
+            is HttpResult.Failed -> teacher
+            is HttpResult.Body -> teacher.copy(
+                schoolId = teacher.schoolId ?: parseUserSchoolId(me.json),
+                classroomIds = teacher.classroomIds.ifEmpty { parseUserClassroomIds(me.json) }
+            )
         }
     }
 
@@ -170,6 +211,51 @@ class PanelApi(
             is ApiCall.Ok -> res.value.firstOrNull { it.name.equals(classroomName, ignoreCase = true) }?.id
                 ?: res.value.firstOrNull()?.id
             is ApiCall.Err -> null
+        }
+    }
+
+    suspend fun getHomeworkList(
+        accessToken: String,
+        classroomId: String? = null
+    ): ApiCall<List<PanelHomeworkItem>> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        val path = classroomId?.takeIf { it.isNotBlank() }
+            ?.let { "/api/v1/homework?classroomId=$it" }
+            ?: "/api/v1/homework"
+        return when (val http = get(path, accessToken)) {
+            is HttpResult.Failed -> ApiCall.Err(http.message)
+            is HttpResult.Body -> parseHomeworkList(http.json)
+        }
+    }
+
+    suspend fun fetchBytes(url: String, accessToken: String): ApiCall<ByteArray> = withContext(Dispatchers.IO) {
+        val rawUrl = when {
+            url.startsWith("http://") || url.startsWith("https://") -> url
+            url.startsWith("/") -> baseUrl + url
+            else -> "$baseUrl/$url"
+        }
+        val targetUrl = rawUrl
+            .replace("http://localhost:", "http://127.0.0.1:")
+            .replace("http://10.0.2.2:", "http://127.0.0.1:")
+        val builder = Request.Builder().url(targetUrl).get()
+        if (accessToken.isNotBlank() && targetUrl.startsWith(baseUrl)) {
+            builder.header("Authorization", "Bearer $accessToken")
+        }
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    ApiCall.Err("Unable to load attachment (${response.code})")
+                } else {
+                    val bytes = response.body?.bytes()
+                    if (bytes == null || bytes.isEmpty()) {
+                        ApiCall.Err("Attachment is empty")
+                    } else {
+                        ApiCall.Ok(bytes)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            ApiCall.Err("Unable to reach server while loading attachment (${e.javaClass.simpleName}: ${e.message ?: "network error"})")
         }
     }
 

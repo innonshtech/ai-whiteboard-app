@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Onion Epidermal Cell</title>
+  <link rel="stylesheet" href="../../shared/lab-framework.css" />
+</head>
+<body>
+  <div class="lab-shell">
+    <section class="stage-card">
+      <header class="stage-header">
+        <div class="stage-title-wrap">
+          <span class="stage-badge">Biology</span>
+          <span class="stage-subtitle">Virtual microscope</span>
+        </div>
+        <div class="readout-strip">
+          <div class="readout-chip">
+            <span class="readout-label">Magnification</span>
+            <span class="readout-value" id="readout-mag">100×</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">Clarity</span>
+            <span class="readout-value" id="readout-clarity">80%</span>
+          </div>
+          <div class="readout-chip">
+            <span class="readout-label">Stain</span>
+            <span class="readout-value" id="readout-stain">Unstained</span>
+          </div>
+        </div>
+      </header>
+      <div class="canvas-wrap">
+        <canvas id="microscope-canvas"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-card">
+      <div class="controls-scroll">
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Objective</span>
+          </div>
+          <div class="btn-row" id="mag-btns">
+            <button class="btn btn-chip" type="button" data-mag="40x">40×</button>
+            <button class="btn btn-chip" type="button" data-mag="100x">100×</button>
+            <button class="btn btn-chip" type="button" data-mag="400x">400×</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Stain</span>
+          </div>
+          <div class="btn-row" id="stain-btns">
+            <button class="btn btn-chip" type="button" data-stain="Unstained">Unstained</button>
+            <button class="btn btn-chip" type="button" data-stain="Iodine">Iodine</button>
+            <button class="btn btn-chip" type="button" data-stain="Methylene Blue">Methylene Blue</button>
+            <button class="btn btn-chip" type="button" data-stain="Safranin">Safranin</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Focus</span>
+            <span class="control-val" id="val-focus">55%</span>
+          </div>
+          <input id="slider-focus" type="range" min="0" max="100" step="1" value="55" />
+        </div>
+        <div class="control-group">
+          <div class="control-row-top">
+            <span class="control-label">Illumination</span>
+            <span class="control-val" id="val-bright">80%</span>
+          </div>
+          <input id="slider-bright" type="range" min="25" max="100" step="5" value="80" />
+        </div>
+        <div class="btn-row">
+          <button class="btn" type="button" id="btn-labels">Organelle Labels: ON</button>
+          <button class="btn" type="button" id="btn-center-stage">Center Stage</button>
+        </div>
+        <p class="student-hint">Drag the field of view to inspect neighboring cells. Re-focus after every magnification or stain change.</p>
+      </div>
+      <div class="controls-footer">
+        <button class="btn btn-record" type="button" id="btn-record-observation">Record Observation</button>
+        <button class="btn" type="button" id="btn-reset-lab">Reset Lab</button>
+      </div>
+    </aside>
+  </div>
+  <script src="../../shared/lab-framework.js"></script>
+  <script src="onion_cell.js"></script>
+</body>
+</html>

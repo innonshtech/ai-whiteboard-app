@@ -8,14 +8,12 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
-/** The 11 tools in the AI Teacher menu. LESSON_PLANNER, QUIZ_GENERATOR, EXPLAIN, MIND_MAP, DIAGRAM and WORKSHEET are wired up. */
+/** The 9 tools in the AI Teacher menu — all catalog entries are wired in Bloom except where noted in product copy. */
 enum class AiToolKind {
     LESSON_PLANNER,
     QUIZ_GENERATOR,
@@ -25,9 +23,7 @@ enum class AiToolKind {
     MIND_MAP,
     DIAGRAM,
     FORMULA_SOLVER,
-    SUMMARIZER,
-    TRANSLATOR,
-    VOICE_ASSISTANT
+    SUMMARIZER
 }
 
 data class AiToolInfo(
@@ -42,15 +38,13 @@ data class AiToolInfo(
 fun aiToolCatalog(): List<AiToolInfo> = listOf(
     AiToolInfo(AiToolKind.LESSON_PLANNER, "Lesson Planner", "Full structured plan", Icons.Default.Description, Color(0xFFF26A1B), enabled = true),
     AiToolInfo(AiToolKind.QUIZ_GENERATOR, "Quiz Generator", "MCQ · T/F · HOTS", Icons.Default.HelpOutline, Color(0xFF2563EB), enabled = true),
-    AiToolInfo(AiToolKind.PPT_GENERATOR, "PPT Generator", "Slides + .pptx", Icons.Default.Slideshow, Color(0xFFEF4444), enabled = false),
     AiToolInfo(AiToolKind.EXPLAIN, "Explain", "3 levels + examples", Icons.Default.Lightbulb, Color(0xFF0D9488), enabled = true),
     AiToolInfo(AiToolKind.WORKSHEET, "Worksheet", "Paper + answer key", Icons.Default.Assignment, Color(0xFF7C3AED), enabled = true),
     AiToolInfo(AiToolKind.MIND_MAP, "Mind Map", "Map · flow · timeline", Icons.Default.Hub, Color(0xFFDB2777), enabled = true),
     AiToolInfo(AiToolKind.DIAGRAM, "Diagram", "Labeled editable SVG", Icons.Default.AccountTree, Color(0xFF16A34A), enabled = true),
-    AiToolInfo(AiToolKind.FORMULA_SOLVER, "Formula Solver", "Steps + graph", Icons.Default.Functions, Color(0xFF4F46E5), enabled = false),
-    AiToolInfo(AiToolKind.SUMMARIZER, "Summarizer", "Notes · cards · exam", Icons.Default.Bookmark, Color(0xFFD97706), enabled = false),
-    AiToolInfo(AiToolKind.TRANSLATOR, "Translator", "10 Indian languages", Icons.Default.Language, Color(0xFF06B6D4), enabled = false),
-    AiToolInfo(AiToolKind.VOICE_ASSISTANT, "Voice Assistant", "Say “Hey GYOASH”", Icons.Default.Mic, Color(0xFF2E2466), enabled = false)
+    AiToolInfo(AiToolKind.PPT_GENERATOR, "PPT Generator", "Slides + .pptx", Icons.Default.Slideshow, Color(0xFFEF4444), enabled = true),
+    AiToolInfo(AiToolKind.FORMULA_SOLVER, "Formula Solver", "Steps + graph", Icons.Default.Functions, Color(0xFF4F46E5), enabled = true),
+    AiToolInfo(AiToolKind.SUMMARIZER, "Summarizer", "Notes · cards · exam", Icons.Default.Bookmark, Color(0xFFD97706), enabled = true)
 )
 
 /** The teacher's final pick from the shared cascading picker: everything a result panel needs. */

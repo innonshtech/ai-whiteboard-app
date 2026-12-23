@@ -209,6 +209,10 @@
     <string name="new_board">New board</string>
     <string name="view_all">View all</string>
     <string name="log_out">Log out</string>
+    <string name="license_expiry_banner_days">License expires in %d days</string>
+    <string name="license_expiry_banner_one_day">License expires in 1 day</string>
+    <string name="license_expiry_banner_today">License expires today</string>
+    <string name="license_expiry_banner_body">Renew this classroom license before %s to avoid interruption. Ask your school admin to renew it.</string>
     <string name="no_boards_yet">No boards yet. Open the whiteboard to start today\'s lesson.</string>
     <string name="search_notes">Search notes...</string>
     <string name="new_note">New Note</string>
