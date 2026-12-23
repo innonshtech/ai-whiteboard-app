@@ -46,6 +46,7 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel(),
     onNoteClick: (String) -> Unit,
     onNewNote: () -> Unit,
+    onBack: () -> Unit = {},
     onToggleTheme: () -> Unit,
     currentLanguage: AppLanguage = AppLanguage.ENGLISH,
     onLanguageChange: (AppLanguage) -> Unit = {}
@@ -134,8 +135,17 @@ fun DashboardScreen(
                             Text(stringResource(R.string.cancel), color = LocalAvitriSphareColors.current.textMuted)
                         }
                     } else {
-                        IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
-                            Icon(Icons.Default.Menu, contentDescription = "Menu", tint = LocalAvitriSphareColors.current.textPrimary)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    Icons.Default.ArrowBack,
+                                    contentDescription = stringResource(R.string.back),
+                                    tint = LocalAvitriSphareColors.current.textPrimary
+                                )
+                            }
+                            IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
+                                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = LocalAvitriSphareColors.current.textPrimary)
+                            }
                         }
                     }
                 },
@@ -233,6 +243,10 @@ fun DashboardScreen(
                             onLongClick = {
                                 selectedNote = note
                                 showNoteActions = true
+                            },
+                            onMoreClick = {
+                                selectedNote = note
+                                showNoteActions = true
                             }
                         )
                     }
@@ -275,8 +289,10 @@ fun DashboardScreen(
     }
 
     if (showNoteActions && selectedNote != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { 
+            sheetState = sheetState,
+            onDismissRequest = {
                 showNoteActions = false
                 selectedNote = null
             },
@@ -320,7 +336,7 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Duplicate",
+                        text = stringResource(R.string.duplicate),
                         color = LocalAvitriSphareColors.current.textPrimary,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -334,7 +350,7 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Delete",
+                        text = stringResource(R.string.delete),
                         color = LocalAvitriSphareColors.current.textMuted,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -351,7 +367,8 @@ fun DashboardScreen(
 fun NoteCard(
     note: Note,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onMoreClick: () -> Unit = onLongClick
 ) {
     val haptic = LocalHapticFeedback.current
     Card(
@@ -389,21 +406,39 @@ fun NoteCard(
             )
             
             Spacer(Modifier.height(8.dp))
-            
-            Text(
-                text = note.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = LocalAvitriSphareColors.current.textPrimary,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            Text(
-                text = formatDate(note.updatedAt),
-                fontSize = 11.sp,
-                color = LocalAvitriSphareColors.current.textMuted,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = note.title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = LocalAvitriSphareColors.current.textPrimary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = formatDate(note.updatedAt),
+                        fontSize = 11.sp,
+                        color = LocalAvitriSphareColors.current.textMuted,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.tool_more),
+                        tint = LocalAvitriSphareColors.current.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }

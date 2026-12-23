@@ -79,7 +79,8 @@ val lockedAspect = setOf(
     StrokeType.CUBE,
     StrokeType.PENTAGON,
     StrokeType.HEXAGON,
-    StrokeType.OCTAGON
+    StrokeType.OCTAGON,
+    StrokeType.STICKER
 )
 
 fun isEditableShape(type: StrokeType): Boolean {

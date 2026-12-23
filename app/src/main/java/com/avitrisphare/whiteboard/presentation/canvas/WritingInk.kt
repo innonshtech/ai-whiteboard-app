@@ -6,6 +6,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Palette
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
+import androidx.compose.ui.res.stringResource
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -297,7 +298,7 @@ fun InkToolPanel(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "DRAWING MODE",
+                        text = stringResource(R.string.ink_drawing_mode),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF15803D),
@@ -331,14 +332,14 @@ fun InkToolPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "DRAWING UTENSILS",
+                text = stringResource(R.string.ink_drawing_utensils),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF64748B),
                 letterSpacing = 0.6.sp
             )
             Text(
-                text = "Preset: ${currentTipTool.label}",
+                text = stringResource(R.string.ink_preset_fmt, currentTipTool.label),
                 fontSize = 9.5.sp,
                 color = Color(0xFF94A3B8)
             )
@@ -414,7 +415,7 @@ fun InkToolPanel(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Intelligent Canvas Assist",
+                        text = stringResource(R.string.ink_intelligent_assist),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1E293B)
@@ -458,7 +459,7 @@ fun InkToolPanel(
                             Spacer(Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Smart Write",
+                                    text = stringResource(R.string.tool_smart_write),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF1E293B)
@@ -508,13 +509,13 @@ fun InkToolPanel(
                             Spacer(Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Shape Snap",
+                                    text = stringResource(R.string.ink_shape_snap),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF1E293B)
                                 )
                                 Text(
-                                    text = "Auto-polygon",
+                                    text = stringResource(R.string.ink_auto_polygon),
                                     fontSize = 9.sp,
                                     color = Color(0xFF64748B)
                                 )
@@ -570,7 +571,7 @@ fun InkToolPanel(
                         Spacer(Modifier.width(6.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Multi Touch",
+                                text = stringResource(R.string.ink_multi_touch),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF1E293B)
@@ -611,7 +612,7 @@ fun InkToolPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "STROKE WIDTH",
+                text = stringResource(R.string.ink_stroke_width),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF64748B),
@@ -760,7 +761,7 @@ fun InkToolPanel(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Dual-Tone Quick Switch",
+                            text = stringResource(R.string.ink_dual_tone_switch),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF1E293B)
@@ -769,7 +770,7 @@ fun InkToolPanel(
                         Text("ⓘ", fontSize = 9.sp, color = Color(0xFF94A3B8))
                     }
                     Text(
-                        text = "Double-tap pen to switch",
+                        text = stringResource(R.string.ink_double_tap_switch),
                         fontSize = 9.5.sp,
                         color = Color(0xFF94A3B8)
                     )
@@ -808,7 +809,7 @@ fun InkToolPanel(
                             Spacer(Modifier.width(6.dp))
                             Column {
                                 Text(
-                                    text = if (!editingSecondary) "Tip 1 (Active)" else "Tip 1",
+                                    text = if (!editingSecondary) stringResource(R.string.ink_tip_active_fmt, 1) else stringResource(R.string.ink_tip_fmt, 1),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (!editingSecondary) BrandOrange else Color(0xFF475569)
@@ -836,13 +837,13 @@ fun InkToolPanel(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "Swap",
+                                contentDescription = stringResource(R.string.ink_swap),
                                 tint = BrandOrange,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(2.dp))
                             Text(
-                                text = "Swap",
+                                text = stringResource(R.string.ink_swap),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF334155)
@@ -877,7 +878,7 @@ fun InkToolPanel(
                             Spacer(Modifier.width(6.dp))
                             Column {
                                 Text(
-                                    text = if (editingSecondary) "Tip 2 (Active)" else "Tip 2",
+                                    text = if (editingSecondary) stringResource(R.string.ink_tip_active_fmt, 2) else stringResource(R.string.ink_tip_fmt, 2),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (editingSecondary) BrandOrange else Color(0xFF475569)
@@ -902,13 +903,13 @@ fun InkToolPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Active Color Palette Matrix",
+                text = stringResource(R.string.ink_palette_matrix),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = BrandOrange
             )
             Text(
-                text = "20 Hues + Custom",
+                text = stringResource(R.string.ink_hues_custom),
                 fontSize = 9.5.sp,
                 color = Color(0xFF94A3B8)
             )

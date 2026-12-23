@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -187,13 +189,13 @@ fun ThreeDLibraryDialog(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "3D Model Library",
+                            stringResource(R.string.threed_library_title),
                             color = LibraryInk,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Interactive models for the whiteboard · ${models.size} available",
+                            stringResource(R.string.threed_library_sub_fmt, models.size),
                             color = LibraryMuted,
                             fontSize = 12.5.sp
                         )
@@ -209,13 +211,13 @@ fun ThreeDLibraryDialog(
                         IconButton(onClick = { viewModel.syncCatalog() }) {
                             Icon(
                                 Icons.Default.Refresh,
-                                contentDescription = "Sync catalog",
+                                contentDescription = stringResource(R.string.threed_sync_catalog),
                                 tint = LibraryAccent
                             )
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = LibraryMuted)
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = LibraryMuted)
                     }
                 }
 
@@ -371,13 +373,13 @@ private fun ThreeDModelCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     StatusPill(
-                        text = if (bundled) "Bundled" else "Cloud",
+                        text = if (bundled) stringResource(R.string.threed_bundled) else stringResource(R.string.threed_cloud),
                         tint = if (bundled) Color(0xFF15803D) else Color(0xFF0369A1),
                         bg = if (bundled) Color(0xFFDCFCE7) else Color(0xFFE0F2FE)
                     )
                     if (model.supportsAnimation) {
                         StatusPill(
-                            text = "Animated",
+                            text = stringResource(R.string.threed_animated),
                             tint = Color(0xFF7C3AED),
                             bg = Color(0xFFEDE9FE)
                         )
@@ -395,7 +397,7 @@ private fun ThreeDModelCard(
                     ) {
                         Icon(
                             Icons.Default.Check,
-                            contentDescription = "Downloaded",
+                            contentDescription = stringResource(R.string.threed_downloaded),
                             tint = Color.White,
                             modifier = Modifier.size(17.dp)
                         )
@@ -465,7 +467,7 @@ private fun ThreeDModelCard(
                                 color = Color.White
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Opening…", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.threed_opening), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         } else {
                             Icon(
                                 if (downloaded) Icons.Outlined.ViewInAr else Icons.Default.CloudDownload,
@@ -475,7 +477,7 @@ private fun ThreeDModelCard(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 if (downloaded) {
-                                    "Add to board"
+                                    stringResource(R.string.threed_add_to_board)
                                 } else {
                                     "Download · ${formatBytes(model.fileSizeBytes)}"
                                 },
@@ -487,7 +489,7 @@ private fun ThreeDModelCard(
                 }
                 AnimatedVisibility(visible = downloaded) {
                     Text(
-                        "Ready offline",
+                        stringResource(R.string.threed_ready_offline),
                         color = Color(0xFF16A34A),
                         fontSize = 10.5.sp,
                         modifier = Modifier.padding(top = 5.dp)

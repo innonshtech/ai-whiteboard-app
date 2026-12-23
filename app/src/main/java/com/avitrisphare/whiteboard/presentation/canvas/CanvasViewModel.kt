@@ -1828,13 +1828,13 @@ class CanvasViewModel @Inject constructor(
 
     fun strokeAt(worldPoint: Offset): Stroke? {
         fun testStroke(stroke: Stroke): Boolean {
-            if (stroke.strokeType == StrokeType.STICKER) return false
             if (stroke.strokeType == StrokeType.IMAGE && stroke.linkToId.isNotBlank()) return false
             return if (stroke.isPlacedMedia() ||
                 isMindMapNode(stroke) ||
                 isFillableShape(stroke.strokeType) ||
                 stroke.fillColor != 0 ||
                 stroke.strokeType in listOf(
+                    StrokeType.STICKER,
                     StrokeType.STICKY_NOTE,
                     StrokeType.TEXT,
                     StrokeType.FRAME,
@@ -1902,7 +1902,6 @@ class CanvasViewModel @Inject constructor(
     fun selectInRect(rect: Rect) {
         if (rect.width < 8f && rect.height < 8f) return
         val selected = _state.value.strokes.filter { stroke ->
-            stroke.strokeType != StrokeType.STICKER &&
             rect.overlaps(strokeSelectionBounds(stroke))
         }.map { it.id }.toSet()
         _state.update { it.copy(selectedStrokeIds = selected) }
@@ -3448,7 +3447,20 @@ class CanvasViewModel @Inject constructor(
             val b = strokeSelectionBounds(targetNode)
             Offset(b.right - 36f, b.top - 18f) to 52f
         } else {
-            world to 96f
+            val existingStickers = s.strokes.filter { it.strokeType == StrokeType.STICKER }
+            var candidate = world
+            var step = 0
+            while (step < 24 && existingStickers.any { st ->
+                    val p = st.points.firstOrNull() ?: return@any false
+                    kotlin.math.abs(p.x - candidate.x) < 64f && kotlin.math.abs(p.y - candidate.y) < 64f
+                }
+            ) {
+                step++
+                val col = step % 4
+                val row = step / 4
+                candidate = Offset(world.x + col * 112f, world.y + row * 112f)
+            }
+            candidate to 96f
         }
         val stroke = Stroke(
             points = listOf(origin, Offset(origin.x + stickerSize, origin.y + stickerSize)),

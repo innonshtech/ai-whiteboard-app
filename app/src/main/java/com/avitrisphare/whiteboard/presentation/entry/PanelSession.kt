@@ -182,7 +182,7 @@ class PanelSessionStore(context: Context) {
     fun uiLocaleTag(): String = prefs.getString(KEY_UI_LOCALE, "en") ?: "en"
 
     fun setUiLocaleTag(tag: String) {
-        prefs.edit().putString(KEY_UI_LOCALE, tag).apply()
+        prefs.edit().putString(KEY_UI_LOCALE, tag).commit()
     }
 
     companion object {

@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.data.remote.ApiCall
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
@@ -209,8 +211,8 @@ fun TestsGradingScreen(
         ) {
             // 1. TOP HEADER
             IFPScreenHeader(
-                title = "Class Tests & Grading",
-                subtitle = "Assessment Scores & Academic Analytics · $todayDate",
+                title = stringResource(R.string.tests_grading),
+                subtitle = "${stringResource(R.string.action_tests_grading_sub)} · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
                 schoolName = schoolName,
@@ -225,7 +227,7 @@ fun TestsGradingScreen(
             ) {
                 GradingMetricCard(
                     icon = Icons.Default.Percent,
-                    label = "Class Average",
+                    label = stringResource(R.string.grading_class_avg),
                     value = "${stats.averagePct}%",
                     sub = String.format("%.1f / %d marks", stats.averageMarks, currentAssessment.totalMarks),
                     color = Color(0xFF2563EB),
@@ -235,7 +237,7 @@ fun TestsGradingScreen(
                 )
                 GradingMetricCard(
                     icon = Icons.Default.EmojiEvents,
-                    label = "Highest Marks",
+                    label = stringResource(R.string.grading_highest_marks),
                     value = "${stats.highest}",
                     sub = stats.topperLabel,
                     color = Color(0xFF16A34A),
@@ -245,7 +247,7 @@ fun TestsGradingScreen(
                 )
                 GradingMetricCard(
                     icon = Icons.Default.CheckCircle,
-                    label = "Pass Rate",
+                    label = stringResource(R.string.grading_pass_rate),
                     value = "${stats.passRatePct}%",
                     sub = "${stats.passStudents} / ${stats.totalEntered} Passed",
                     color = Color(0xFF7C3AED),
@@ -255,7 +257,7 @@ fun TestsGradingScreen(
                 )
                 GradingMetricCard(
                     icon = Icons.Default.Assignment,
-                    label = "Assessments",
+                    label = stringResource(R.string.grading_assessments),
                     value = "${assessments.size}",
                     sub = "Conducted this term",
                     color = Color(0xFFEA580C),
@@ -277,7 +279,7 @@ fun TestsGradingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Active Test:",
+                    text = stringResource(R.string.grading_active_test),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = Color(0xFF475569)
@@ -336,12 +338,12 @@ fun TestsGradingScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Roll No", fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(75.dp))
-                    Text("Student Name", fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text("Marks Obtained", fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(150.dp))
-                    Text("Percentage", fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(90.dp))
-                    Text("Grade", fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(75.dp))
-                    Text("Attendance", fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(105.dp))
+                    Text(stringResource(R.string.grading_roll_no), fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(75.dp))
+                    Text(stringResource(R.string.grading_student_name), fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.grading_marks_obtained), fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(150.dp))
+                    Text(stringResource(R.string.grading_percentage), fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(90.dp))
+                    Text(stringResource(R.string.grading_grade), fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(75.dp))
+                    Text(stringResource(R.string.grading_attendance), fontWeight = FontWeight.Bold, color = Color(0xFF475569), fontSize = 12.sp, modifier = Modifier.width(105.dp))
                 }
 
                 // Table Rows
@@ -354,13 +356,13 @@ fun TestsGradingScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(loadError!!, color = Color(0xFFDC2626), fontSize = 13.sp)
                             TextButton(onClick = { listReloadNonce++ }) {
-                                Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                Text(stringResource(R.string.action_retry), fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
                             }
                         }
                     }
                 } else if (assessments.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("No assessments scheduled yet. Create assessments from the Teacher App.", color = Color(0xFF64748B), fontSize = 13.sp)
+                        Text(stringResource(R.string.grading_no_assessments), color = Color(0xFF64748B), fontSize = 13.sp)
                     }
                 } else {
                 LazyColumn(

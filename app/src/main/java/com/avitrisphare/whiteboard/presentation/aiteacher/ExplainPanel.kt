@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -86,12 +88,12 @@ fun ExplainPanel(
     }
 
     AiSplitWorkspace(
-        title = "Explain",
-        subtitle = if (placed) "Added to the board" else topic.topicName,
+        title = stringResource(R.string.ai_tool_explain),
+        subtitle = if (placed) stringResource(R.string.ai_added_to_board) else topic.topicName,
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (isLoading) null else "Preview",
+        previewTitle = if (isLoading) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
             ExplainInputForm(
@@ -114,7 +116,7 @@ fun ExplainPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Writing your explanation...",
+                        label = stringResource(R.string.ai_explain_writing),
                         subtitle = "Explaining \"${topic.topicName}\" in ${explainLevelLabel(level).lowercase()}, classroom-friendly terms."
                     )
                 }
@@ -148,8 +150,8 @@ fun ExplainPanel(
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your explanation will appear here",
-                        subtitle = "Fill in the options on the left, then tap Explain.",
+                        title = stringResource(R.string.ai_explain_empty_title),
+                        subtitle = stringResource(R.string.ai_explain_empty_sub),
                         isDark = isDark
                     )
                 }
@@ -176,9 +178,9 @@ private fun ExplainInputForm(
     onExplain: () -> Unit
 ) {
     Column {
-        Text("COMPOSE", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_compose), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
         Spacer(Modifier.height(10.dp))
-        Text("Concept", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_explain_concept), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = topicName,
@@ -189,7 +191,7 @@ private fun ExplainInputForm(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(14.dp))
-        Text("Level", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_explain_level), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
         Spacer(Modifier.height(8.dp))
         LevelChips(level, isDark, onLevelChange)
         Spacer(Modifier.height(14.dp))
@@ -202,12 +204,12 @@ private fun ExplainInputForm(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Add a real-world analogy", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            Text(stringResource(R.string.ai_explain_analogy), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
             AiGradientSwitch(checked = includeAnalogy, isDark = isDark)
         }
         Spacer(Modifier.height(16.dp))
         AiPrimaryButton(
-            text = "Explain",
+            text = stringResource(R.string.ai_tool_explain),
             useSparkleLogo = true,
             enabled = !isGenerating,
             modifier = Modifier.fillMaxWidth(),
@@ -219,9 +221,9 @@ private fun ExplainInputForm(
 @Composable
 private fun LevelChips(level: String, isDark: Boolean, onLevelChange: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AiChoiceChip("Simple", level == "BEGINNER", isDark) { onLevelChange("BEGINNER") }
-        AiChoiceChip("Standard", level == "STANDARD", isDark) { onLevelChange("STANDARD") }
-        AiChoiceChip("In-depth", level == "EXPERT", isDark) { onLevelChange("EXPERT") }
+        AiChoiceChip(stringResource(R.string.ai_explain_simple), level == "BEGINNER", isDark) { onLevelChange("BEGINNER") }
+        AiChoiceChip(stringResource(R.string.ai_explain_standard), level == "STANDARD", isDark) { onLevelChange("STANDARD") }
+        AiChoiceChip(stringResource(R.string.ai_explain_indepth), level == "EXPERT", isDark) { onLevelChange("EXPERT") }
     }
 }
 

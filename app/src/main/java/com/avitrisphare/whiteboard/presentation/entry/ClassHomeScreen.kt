@@ -78,6 +78,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.avitrisphare.whiteboard.R
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.Divider
+import androidx.compose.material3.Surface
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.window.Dialog
 import com.avitrisphare.whiteboard.core.localization.AppLanguage
 import com.avitrisphare.whiteboard.data.remote.ActiveLiveSessionInfo
 import com.avitrisphare.whiteboard.data.remote.ClassBriefing
@@ -116,6 +128,9 @@ fun ClassHomeScreen(
     activeLiveSession: ActiveLiveSessionInfo? = null,
     seatCap: Int = 40,
     onUpdateBoard: (noteId: String, newTitle: String, newSubtitle: String, newTag: String) -> Unit = { _, _, _, _ -> },
+    onToggleFavoriteBoard: (noteId: String) -> Unit = {},
+    onDuplicateBoard: (noteId: String) -> Unit = {},
+    onDeleteBoard: (noteId: String) -> Unit = {},
     currentLanguage: AppLanguage = AppLanguage.ENGLISH,
     onLanguageChange: (AppLanguage) -> Unit = {}
 ) {
@@ -591,14 +606,14 @@ fun ClassHomeScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Virtual Labs",
+                        text = stringResource(R.string.virtual_labs_title),
                         color = Color(0xFF0F172A),
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Interactive Physics, Chemistry, Biology & CS simulations with observation tables",
+                        text = stringResource(R.string.virtual_labs_sub),
                         color = Color(0xFF64748B),
                         fontSize = 13.sp
                     )
@@ -611,7 +626,7 @@ fun ClassHomeScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "5 Labs · Offline",
+                        text = stringResource(R.string.virtual_labs_badge),
                         color = Color(0xFF15803D),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
@@ -713,19 +728,6 @@ fun ClassHomeScreen(
                     }
                 }
 
-                // View All Link
-                Text(
-                    text = stringResource(R.string.view_all_arrow),
-                    color = Color(0xFFEA580C),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clickable(onClick = onOpenBoards)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-
-                Spacer(Modifier.width(12.dp))
-
                 // + New Board Action Button
                 Row(
                     modifier = Modifier
@@ -766,6 +768,8 @@ fun ClassHomeScreen(
                     Spacer(modifier = Modifier.weight(1f))
                 } else {
                     val displayBoards = filteredBoards.take(4)
+                    var actionBoard by remember { mutableStateOf<Note?>(null) }
+                    var deletingBoard by remember { mutableStateOf<Note?>(null) }
                     displayBoards.forEach { note ->
                         val tag = note.tags.firstOrNull() ?: subject.ifBlank { "Board" }
                         BoardCard(
@@ -775,9 +779,172 @@ fun ClassHomeScreen(
                             tagColor = boardTagColor(tag),
                             pageCount = 1,
                             timeAgo = boardAge(note.updatedAt),
+                            isFavorite = note.isFavorite,
                             onClick = { onOpenBoard(note.id) },
+                            onLongClick = { actionBoard = note },
                             onEdit = { editingBoard = note },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (actionBoard != null) {
+                        val target = actionBoard!!
+                        Dialog(onDismissRequest = { actionBoard = null }) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.White,
+                                shadowElevation = 12.dp,
+                                modifier = Modifier.widthIn(min = 280.dp, max = 340.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = target.title.ifBlank { stringResource(R.string.untitled_board) },
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0F172A),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .clickable { actionBoard = null },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = stringResource(R.string.close),
+                                                tint = Color(0xFF64748B),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Divider(color = Color(0xFFF1F5F9))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onToggleFavoriteBoard(target.id)
+                                                actionBoard = null
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (target.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF59E0B),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (target.isFavorite) "Remove from Favorites" else "Add to Favorites",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF0F172A)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onDuplicateBoard(target.id)
+                                                actionBoard = null
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = null,
+                                            tint = Color(0xFF475569),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.duplicate),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF0F172A)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                deletingBoard = target
+                                                actionBoard = null
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = Color(0xFFDC2626),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.delete),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFFDC2626)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (deletingBoard != null) {
+                        val target = deletingBoard!!
+                        AlertDialog(
+                            onDismissRequest = { deletingBoard = null },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.dialog_delete_title),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F172A)
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(
+                                        R.string.delete_note_confirm,
+                                        target.title.ifBlank { stringResource(R.string.untitled_board) }
+                                    ),
+                                    color = Color(0xFF64748B)
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        onDeleteBoard(target.id)
+                                        deletingBoard = null
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.delete),
+                                        color = Color(0xFFDC2626),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { deletingBoard = null }) {
+                                    Text(stringResource(R.string.cancel), color = Color(0xFF64748B))
+                                }
+                            },
+                            containerColor = Color.White
                         )
                     }
                     if (displayBoards.size < 4) {
@@ -941,7 +1108,7 @@ Spacer(Modifier.height(12.dp))
                             )
                         }
                         Text(
-                            text = if (activeSession != null) "Join / Resume Live Class?" else "Confirm Live Class Details",
+                            text = if (activeSession != null) stringResource(R.string.home_confirm_live_join) else stringResource(R.string.home_confirm_live_details),
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = Color(0xFF0F172A)
@@ -979,7 +1146,7 @@ Spacer(Modifier.height(12.dp))
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Start with Microphone On", fontSize = 13.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.home_start_mic_on), fontSize = 13.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.Medium)
                             Switch(
                                 checked = confirmMicOn,
                                 onCheckedChange = { confirmMicOn = it },
@@ -991,7 +1158,7 @@ Spacer(Modifier.height(12.dp))
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Start with Camera On", fontSize = 13.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.home_start_cam_on), fontSize = 13.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.Medium)
                             Switch(
                                 checked = confirmCamOn,
                                 onCheckedChange = { confirmCamOn = it },
@@ -1008,7 +1175,7 @@ Spacer(Modifier.height(12.dp))
                                 onOpenLiveClass()
                             }
                         ) {
-                            Text("Setup Lobby", color = Color(0xFF2E2466), fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.home_setup_lobby), color = Color(0xFF2E2466), fontWeight = FontWeight.SemiBold)
                         }
                         Button(
                             onClick = {
@@ -1019,7 +1186,7 @@ Spacer(Modifier.height(12.dp))
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF26A1B))
                         ) {
                             Text(
-                                text = if (activeSession != null) "Confirm & Join Live" else "Confirm & Start Live",
+                                text = if (activeSession != null) stringResource(R.string.home_confirm_join) else stringResource(R.string.home_confirm_start),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1028,7 +1195,7 @@ Spacer(Modifier.height(12.dp))
                 },
                 dismissButton = {
                     TextButton(onClick = { showStartLiveConfirm = false }) {
-                        Text("Cancel", color = Color(0xFF64748B))
+                        Text(stringResource(R.string.cancel), color = Color(0xFF64748B))
                     }
                 },
                 containerColor = Color.White,
@@ -1347,6 +1514,7 @@ private fun NewBoardCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BoardCard(
     title: String,
@@ -1355,16 +1523,27 @@ private fun BoardCard(
     tagColor: Color,
     pageCount: Int,
     timeAgo: String,
+    isFavorite: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White)
             .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick?.let { cb ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        cb()
+                    }
+                }
+            )
             .padding(14.dp)
     ) {
         Column {
@@ -1451,15 +1630,29 @@ private fun BoardCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = title,
-                    color = Color(0xFF0F172A),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isFavorite) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier
+                                .size(14.dp)
+                                .padding(end = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = title,
+                        color = Color(0xFF0F172A),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (onEdit != null) {
                     Icon(
                         imageVector = Icons.Default.Edit,
@@ -1688,7 +1881,7 @@ private fun LiveClassHeroCard(
                             .background(Color(0xFFDC2626))
                     )
                     Text(
-                        text = if (isLiveActive) "Broadcasting Live" else "Live Session Active · $activeCount Students",
+                        text = if (isLiveActive) stringResource(R.string.home_broadcasting_live) else stringResource(R.string.home_live_active_fmt, activeCount),
                         color = Color(0xFFB91C1C),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
@@ -1710,7 +1903,7 @@ private fun LiveClassHeroCard(
                             .background(Color(0xFFF26A1B))
                     )
                     Text(
-                        text = "Ready to Start",
+                        text = stringResource(R.string.home_ready_to_start),
                         color = Color(0xFFBA4A00),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
@@ -1719,7 +1912,7 @@ private fun LiveClassHeroCard(
             }
 
             Text(
-                text = "Max $seatCap Seats",
+                text = stringResource(R.string.home_max_seats_fmt, seatCap),
                 color = Color(0xFF64748B),
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.sp
@@ -1738,14 +1931,14 @@ private fun LiveClassHeroCard(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Live Class (WebRTC)",
+                    text = stringResource(R.string.home_live_class_webrtc),
                     color = Color(0xFF0F172A),
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
             }
             Text(
-                text = "Broadcast board, HD camera & student audio",
+                text = stringResource(R.string.home_live_class_sub),
                 color = Color(0xFF64748B),
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -1774,7 +1967,7 @@ private fun LiveClassHeroCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = if (hasActiveSession) "Join / Resume Live" else "Start Live Class",
+                    text = if (hasActiveSession) stringResource(R.string.home_join_resume_live) else stringResource(R.string.home_start_live_class),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
@@ -1798,7 +1991,7 @@ private fun LiveClassHeroCard(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = "Setup Lobby",
+                    text = stringResource(R.string.home_setup_lobby),
                     color = Color(0xFF0F172A),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp

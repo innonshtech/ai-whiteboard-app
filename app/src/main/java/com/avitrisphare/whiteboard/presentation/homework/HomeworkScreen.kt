@@ -45,10 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelHomeworkAttachment
@@ -171,8 +173,8 @@ fun HomeworkScreen(
         ) {
             // 1. TOP HEADER (View-only — assigned from Teacher App)
             IFPScreenHeader(
-                title = "Homework",
-                subtitle = "Assigned from Teacher App · $todayDate",
+                title = stringResource(R.string.hw_title),
+                subtitle = "${stringResource(R.string.hw_subtitle_prefix)} · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
                 schoolName = schoolName,
@@ -196,7 +198,7 @@ fun HomeworkScreen(
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = "Refresh",
+                            text = stringResource(R.string.hw_refresh),
                             color = Color(0xFF334155),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp
@@ -230,7 +232,7 @@ fun HomeworkScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Active Homework (${activeItems.size})",
+                            text = stringResource(R.string.hw_active_tab, activeItems.size),
                             color = if (activeTab == "ACTIVE") Color(0xFF2563EB) else Color(0xFF64748B),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -244,7 +246,7 @@ fun HomeworkScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Past & Closed (${pastItems.size})",
+                            text = stringResource(R.string.hw_past_tab, pastItems.size),
                             color = if (activeTab == "COMPLETED") Color(0xFF2563EB) else Color(0xFF64748B),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -291,7 +293,7 @@ fun HomeworkScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             TextButton(onClick = { reloadNonce++ }) {
-                                Text("Retry", color = Color(0xFF2563EB), fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_retry), color = Color(0xFF2563EB), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -318,7 +320,7 @@ fun HomeworkScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Homework assigned from the Teacher App appears here.",
+                                text = stringResource(R.string.hw_empty_sub),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp
                             )
@@ -390,19 +392,19 @@ fun HomeworkScreen(
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Total Students", color = Color(0xFF64748B), fontSize = 11.sp)
+                                Text(stringResource(R.string.hw_total_students), color = Color(0xFF64748B), fontSize = 11.sp)
                                 Text("${hw.totalStudents}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF0F172A))
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Submitted", color = Color(0xFF64748B), fontSize = 11.sp)
+                                Text(stringResource(R.string.hw_submitted), color = Color(0xFF64748B), fontSize = 11.sp)
                                 Text("${hw.submittedCount}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF059669))
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Pending Review", color = Color(0xFF64748B), fontSize = 11.sp)
+                                Text(stringResource(R.string.hw_pending_review), color = Color(0xFF64748B), fontSize = 11.sp)
                                 Text("${hw.pendingReviewCount}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFFD97706))
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Due Date", color = Color(0xFF64748B), fontSize = 11.sp)
+                                Text(stringResource(R.string.hw_due_date), color = Color(0xFF64748B), fontSize = 11.sp)
                                 Text(
                                     formatHomeworkDueDate(hw.dueDate),
                                     fontWeight = FontWeight.SemiBold,
@@ -414,7 +416,7 @@ fun HomeworkScreen(
 
                         if (hw.attachments.isNotEmpty()) {
                             Text(
-                                text = "Attachments (${hw.attachments.size}) — Tap to Preview",
+                                text = stringResource(R.string.hw_attachments_fmt, hw.attachments.size),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 color = Color(0xFF0F172A)
@@ -470,7 +472,7 @@ fun HomeworkScreen(
                                             )
                                             Spacer(Modifier.width(4.dp))
                                             Text(
-                                                text = "Preview",
+                                                text = stringResource(R.string.hw_preview),
                                                 color = Color(0xFF15803D),
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold
@@ -484,7 +486,7 @@ fun HomeworkScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { viewingHomework = null }) {
-                        Text("Close", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                        Text(stringResource(R.string.hw_close), fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
                     }
                 },
                 containerColor = Color.White,
@@ -615,7 +617,7 @@ private fun HomeworkCard(
                     Icon(Icons.Default.Schedule, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = "Due: ${formatHomeworkDueDate(item.dueDate)}",
+                        text = stringResource(R.string.hw_due_fmt, formatHomeworkDueDate(item.dueDate)),
                         color = Color(0xFF64748B),
                         fontSize = 11.sp
                     )
@@ -646,7 +648,7 @@ private fun HomeworkCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "View",
+                text = stringResource(R.string.hw_view),
                 color = Color(0xFF2563EB),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp

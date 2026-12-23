@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.Xml
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -383,7 +385,7 @@ private fun PdfScrollablePageCard(
             val ratio = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "Page ${pageIndex + 1}",
+                contentDescription = stringResource(R.string.hw_page_fmt, pageIndex + 1),
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -401,7 +403,7 @@ private fun PdfScrollablePageCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Page ${pageIndex + 1} of $totalPages",
+            text = stringResource(R.string.hw_page_of_fmt, pageIndex + 1, totalPages),
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = Color(0xFF64748B)

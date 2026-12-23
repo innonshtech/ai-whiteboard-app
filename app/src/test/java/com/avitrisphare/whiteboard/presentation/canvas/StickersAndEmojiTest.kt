@@ -138,4 +138,22 @@ class StickersAndEmojiTest {
         val pane1 = state.splitPanes[1]
         assertTrue(pane1.strokes.isEmpty())
     }
+
+    @Test
+    fun `multiple stickers and emojis inserted at same point stagger separately and can be selected`() {
+        val center = Offset(400f, 300f)
+        viewModel.insertSticker("star", center)
+        viewModel.insertSticker("tick", center)
+        viewModel.insertEmoji("💡", center)
+        viewModel.insertEmoji("👏", center)
+
+        val strokes = viewModel.state.value.strokes
+        assertEquals(4, strokes.size)
+        val origins = strokes.map { it.points.first() }.distinct()
+        assertEquals("All 4 stickers/emojis should appear at distinct positions", 4, origins.size)
+
+        viewModel.clearSelection()
+        assertTrue(viewModel.selectStrokeAt(Offset(440f, 340f)))
+        assertEquals(setOf(strokes[0].id), viewModel.state.value.selectedStrokeIds)
+    }
 }

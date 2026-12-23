@@ -1128,10 +1128,11 @@ fun DrawScope.renderStroke(
             }
         }
         StrokeType.STICKER -> {
-            val origin = pointsList.first()
+            val p1 = pointsList.first()
+            val p2 = pointsList.last()
+            val origin = Offset(minOf(p1.x, p2.x), minOf(p1.y, p2.y))
             val size = if (pointsList.size >= 2) {
-                val p2 = pointsList.last()
-                maxOf(kotlin.math.abs(p2.x - origin.x), kotlin.math.abs(p2.y - origin.y)).coerceIn(44f, 320f)
+                maxOf(kotlin.math.abs(p2.x - p1.x), kotlin.math.abs(p2.y - p1.y)).coerceIn(44f, 800f)
             } else {
                 (stroke.strokeWidth * 12f).coerceIn(48f, 160f)
             }
@@ -2752,8 +2753,10 @@ fun CanvasScreen(
                                 } else emptyList()
                                 val isLockedSelection = selectedStrokes.isNotEmpty() && selectedStrokes.all { it.stickerKind.contains(":locked") }
                                 val isMultiSelection = selectedStrokes.size > 1
+                                val isStickerOnly = selectedStrokes.isNotEmpty() && selectedStrokes.all { it.strokeType == StrokeType.STICKER }
+                                val boundsHandleSlop = (if (isStickerOnly) 12f else 18f) / canvasScale.coerceAtLeast(0.001f)
                                 val groupHit = if (selectedStrokes.isNotEmpty() && !isLockedSelection) {
-                                    hitSelectionBoundsHandle(selectedStrokes, downWorld, 18f / canvasScale.coerceAtLeast(0.001f))
+                                    hitSelectionBoundsHandle(selectedStrokes, downWorld, boundsHandleSlop)
                                 } else null
                                 val headerH = (44f * context.resources.displayMetrics.density) / canvasScale.coerceAtLeast(0.001f)
 
@@ -6761,7 +6764,7 @@ fun CanvasScreen(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             // Section 1: Account
-                            SidebarSectionLabel(title = "ACCOUNT", isDark = isDark)
+                            SidebarSectionLabel(title = stringResource(R.string.sidebar_account), isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Person,
                                 label = stringResource(R.string.tool_profile),
@@ -6779,7 +6782,7 @@ fun CanvasScreen(
                             )
 
                             // Section 2: Board & Files
-                            SidebarSectionLabel(title = "BOARD & FILES", isDark = isDark)
+                            SidebarSectionLabel(title = stringResource(R.string.sidebar_board_files), isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Edit,
                                 label = stringResource(R.string.menu_rename_board),
@@ -6831,10 +6834,10 @@ fun CanvasScreen(
                             )
 
                             // Section 3: Canvas & Tools
-                            SidebarSectionLabel(title = "CANVAS & TOOLS", isDark = isDark)
+                            SidebarSectionLabel(title = stringResource(R.string.sidebar_canvas_tools), isDark = isDark)
                             SidebarMenuItem(
                                 icon = Icons.Default.Hub,
-                                label = "Mind Map Templates...",
+                                label = stringResource(R.string.menu_mind_map_templates),
                                 isDark = isDark,
                                 onClick = {
                                     showSidebar = false
@@ -6871,7 +6874,7 @@ fun CanvasScreen(
                             )
 
                             // Section 4: Layout & Help
-                            SidebarSectionLabel(title = "LAYOUT & HELP", isDark = isDark)
+                            SidebarSectionLabel(title = stringResource(R.string.sidebar_layout_help), isDark = isDark)
                             val isLeftNavbar = state.navbarPosition == NavbarPosition.LEFT
                             SidebarMenuItem(
                                 icon = Icons.Default.SwapHoriz,

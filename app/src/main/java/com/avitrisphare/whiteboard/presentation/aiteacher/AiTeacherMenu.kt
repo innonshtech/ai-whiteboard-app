@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +77,7 @@ fun AiTeacherMenu(
     AiPanelSurface(isDark = isDark, maxWidth = AiMenuWidth, modifier = modifier) {
         Column(modifier = Modifier.padding(22.dp)) {
             AiPanelHeader(
-                title = if (openingTool != null) "Understanding your request..." else "What would you like to create?",
+                title = if (openingTool != null) stringResource(R.string.ai_menu_understanding) else stringResource(R.string.ai_menu_prompt),
                 subtitle = "",
                 isDark = isDark,
                 onBack = null,
@@ -95,19 +97,21 @@ fun AiTeacherMenu(
             Spacer(Modifier.height(16.dp))
             val pending = openingTool
             if (pending != null) {
+                val pendingTitle = stringResource(pending.titleRes)
+                val pendingSub = stringResource(pending.subtitleRes)
                 AiLoadingState(
                     isDark = isDark,
-                    label = "Opening the ${pending.title} tool...",
-                    subtitle = "Preparing ${pending.subtitle.lowercase()} for you.",
+                    label = stringResource(R.string.ai_menu_opening_tool, pendingTitle),
+                    subtitle = stringResource(R.string.ai_menu_preparing, pendingSub.lowercase()),
                     tags = listOf(
-                        pending.title to pending.color,
+                        pendingTitle to pending.color,
                         "AI Teacher" to AiAccent
                     )
                 )
             } else {
                 val isSearching = query.isNotBlank()
                 Text(
-                    text = if (isSearching) "BEST MATCHES" else "TOOLS",
+                    text = if (isSearching) stringResource(R.string.ai_menu_best_matches) else stringResource(R.string.ai_menu_tools),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp,
@@ -146,7 +150,7 @@ fun AiTeacherMenu(
                     }
                     if (filtered.isEmpty()) {
                         Text(
-                            "No tools match “$query”",
+                            stringResource(R.string.ai_menu_no_match, query),
                             fontSize = 13.sp,
                             color = aiSubColor(isDark),
                             modifier = Modifier.padding(vertical = 24.dp)
@@ -200,7 +204,7 @@ private fun AiMenuSearchBar(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
-                    "Search AI tool",
+                    stringResource(R.string.ai_menu_search_hint),
                     fontSize = 13.5.sp,
                     color = aiSubColor(isDark)
                 )
@@ -264,7 +268,7 @@ private fun AiSearchMatchRow(
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                tool.title,
+                stringResource(tool.titleRes),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
                 color = aiTitleColor(isDark),
@@ -273,7 +277,7 @@ private fun AiSearchMatchRow(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                if (tool.enabled) tool.subtitle else "Coming soon",
+                if (tool.enabled) stringResource(tool.subtitleRes) else stringResource(R.string.ai_coming_soon),
                 fontSize = 12.sp,
                 color = if (tool.enabled) aiSubColor(isDark) else AiAccent,
                 fontWeight = if (tool.enabled) FontWeight.Normal else FontWeight.SemiBold,
@@ -298,7 +302,7 @@ private fun AiSearchMatchRow(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "Open ↵",
+                    stringResource(R.string.ai_open_enter),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isDark) Color(0xFFF9A8D4) else Color(0xFF9333EA)
@@ -342,7 +346,7 @@ private fun AiToolCard(tool: AiToolInfo, isDark: Boolean, modifier: Modifier = M
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                tool.title,
+                stringResource(tool.titleRes),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.5.sp,
                 color = aiTitleColor(isDark),
@@ -351,7 +355,7 @@ private fun AiToolCard(tool: AiToolInfo, isDark: Boolean, modifier: Modifier = M
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                if (tool.enabled) tool.subtitle else "Coming soon",
+                if (tool.enabled) stringResource(tool.subtitleRes) else stringResource(R.string.ai_coming_soon),
                 fontSize = 11.5.sp,
                 color = if (tool.enabled) aiSubColor(isDark) else AiAccent,
                 fontWeight = if (tool.enabled) FontWeight.Normal else FontWeight.SemiBold,

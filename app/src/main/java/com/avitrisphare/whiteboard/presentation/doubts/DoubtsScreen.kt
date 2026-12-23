@@ -53,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
@@ -173,8 +175,8 @@ fun DoubtsScreen(
         ) {
             // 1. TOP HEADER
             IFPScreenHeader(
-                title = "Student Doubts",
-                subtitle = "In-Class & Remote Queries · $todayDate",
+                title = stringResource(R.string.student_doubts),
+                subtitle = "${stringResource(R.string.action_doubts_sub)} · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
                 schoolName = schoolName,
@@ -230,7 +232,7 @@ fun DoubtsScreen(
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     decorationBox = { inner ->
-                                        if (searchQuery.isEmpty()) Text("Filter doubts…", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                                        if (searchQuery.isEmpty()) Text(stringResource(R.string.doubts_filter_hint), color = Color(0xFF94A3B8), fontSize = 12.sp)
                                         inner()
                                     }
                                 )
@@ -238,9 +240,9 @@ fun DoubtsScreen(
 
                             // Filter Pills
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(label = "All", count = doubts.size, isSelected = selectedFilter == "ALL") { selectedFilter = "ALL" }
-                                FilterChip(label = "Open", count = doubts.count { !it.isResolved }, isSelected = selectedFilter == "OPEN", color = Color(0xFFEA580C)) { selectedFilter = "OPEN" }
-                                FilterChip(label = "Resolved", count = doubts.count { it.isResolved }, isSelected = selectedFilter == "RESOLVED", color = Color(0xFF16A34A)) { selectedFilter = "RESOLVED" }
+                                FilterChip(label = stringResource(R.string.filter_all), count = doubts.size, isSelected = selectedFilter == "ALL") { selectedFilter = "ALL" }
+                                FilterChip(label = stringResource(R.string.doubts_open), count = doubts.count { !it.isResolved }, isSelected = selectedFilter == "OPEN", color = Color(0xFFEA580C)) { selectedFilter = "OPEN" }
+                                FilterChip(label = stringResource(R.string.doubts_resolved), count = doubts.count { it.isResolved }, isSelected = selectedFilter == "RESOLVED", color = Color(0xFF16A34A)) { selectedFilter = "RESOLVED" }
                             }
                         }
                     }
@@ -255,13 +257,13 @@ fun DoubtsScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(loadError!!, color = Color(0xFFDC2626), fontSize = 12.sp)
                                 TextButton(onClick = { reloadNonce++ }) {
-                                    Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                    Text(stringResource(R.string.action_retry), fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
                                 }
                             }
                         }
                     } else if (filteredDoubts.isEmpty()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("No student doubts found.", color = Color(0xFF64748B), fontSize = 13.sp)
+                            Text(stringResource(R.string.doubts_none_found), color = Color(0xFF64748B), fontSize = 13.sp)
                         }
                     } else {
                     LazyColumn(
@@ -487,13 +489,13 @@ fun DoubtsScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Explain this Doubt on Whiteboard",
+                                    text = stringResource(R.string.doubts_explain_on_board),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = Color(0xFF1E40AF)
                                 )
                                 Text(
-                                    text = "Opens this query directly on canvas for live in-class solving",
+                                    text = stringResource(R.string.doubts_explain_sub),
                                     fontSize = 11.sp,
                                     color = Color(0xFF64748B)
                                 )
@@ -510,7 +512,7 @@ fun DoubtsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Send to Board",
+                                    text = stringResource(R.string.doubts_send_to_board),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
@@ -532,7 +534,7 @@ fun DoubtsScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF15803D), modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(5.dp))
-                                        Text("Answered by ${teacher.name}", color = Color(0xFF15803D), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(stringResource(R.string.doubts_answered_by_fmt, teacher.name), color = Color(0xFF15803D), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Text(
@@ -548,8 +550,8 @@ fun DoubtsScreen(
                                 OutlinedTextField(
                                     value = replyText,
                                     onValueChange = { replyText = it },
-                                    label = { Text("Teacher's Explanation / Reply") },
-                                    placeholder = { Text("Type written answer, hint, or formula explanation...") },
+                                    label = { Text(stringResource(R.string.doubts_reply_label)) },
+                                    placeholder = { Text(stringResource(R.string.doubts_reply_hint)) },
                                     modifier = Modifier.fillMaxWidth(),
                                     maxLines = 3
                                 )
@@ -594,7 +596,7 @@ fun DoubtsScreen(
                                     ) {
                                         Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(5.dp))
-                                        Text("Send Answer & Resolve", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(stringResource(R.string.doubts_send_resolve), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                 }
                             }

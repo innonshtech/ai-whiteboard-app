@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AvitriSphare</string>
     <string name="app_subtitle">व्हाइटबोर्ड</string>
@@ -17,8 +18,6 @@
     <string name="copied_to_clipboard">क्लिपबोर्ड पर कॉपी किया गया</string>
     <string name="help_close">बंद करें</string>
     <string name="share">साझा करें</string>
-
-    <!-- Language & Localization -->
     <string name="language">भाषा</string>
     <string name="change_language">भाषा बदलें</string>
     <string name="select_language">भाषा चुनें</string>
@@ -34,8 +33,6 @@
     <string name="punjabi">ਪੰਜਾਬੀ (Punjabi)</string>
     <string name="odia">ଓଡ଼ିଆ (Odia)</string>
     <string name="urdu">اردو (Urdu)</string>
-
-    <!-- Sidebar Menu (From Screenshot) -->
     <string name="menu_rename_board">बोर्ड का नाम बदलें</string>
     <string name="menu_open">खोलें</string>
     <string name="menu_export_lesson">पाठ निर्यात करें...</string>
@@ -45,8 +42,6 @@
     <string name="menu_find_on_canvas">कैनवास पर खोजें</string>
     <string name="menu_help">सहायता</string>
     <string name="menu_reset_canvas">कैनवास रीसेट करें</string>
-
-    <!-- Canvas Bottom Dock Tools -->
     <string name="tool_select">चुनें</string>
     <string name="tool_pen">पेन</string>
     <string name="tool_pencil">पेंसिल</string>
@@ -59,6 +54,7 @@
     <string name="tool_eraser">इरेज़र</string>
     <string name="tool_laser">लेज़र</string>
     <string name="tool_geometry">ज्यामिति</string>
+    <string name="tool_3d_models">3D मॉडल</string>
     <string name="tool_tools">उपकरण</string>
     <string name="tool_undo">पूर्ववत</string>
     <string name="tool_redo">फिर से करें</string>
@@ -86,8 +82,6 @@
     <string name="snip_pasted_toast">स्निप किया गया भाग पेस्ट किया गया</string>
     <string name="snip_captured_toast">स्निपेट कैप्चर किया गया और जोड़ा गया</string>
     <string name="snip_select_image_hint">स्निप करने के लिए कैनवास पर क्षेत्र चुनें</string>
-
-    <!-- Popover Menu Items -->
     <string name="magic_pen">आकृति पहचान</string>
     <string name="shape_recognition">आकृति पहचान</string>
     <string name="smart_write">स्मार्ट राइट</string>
@@ -97,8 +91,6 @@
     <string name="popover_zoom_in">ज़ूम इन</string>
     <string name="popover_zoom_out">ज़ूम आउट</string>
     <string name="popover_fit">सामग्री में फ़िट करें</string>
-
-    <!-- Utility Tabs & Tools -->
     <string name="tab_board">बोर्ड</string>
     <string name="tab_media">मीडिया</string>
     <string name="tab_utilities">सुविधाएँ</string>
@@ -119,7 +111,7 @@
     <string name="util_calculator">कैलकुलेटर</string>
     <string name="util_periodic">आवर्त सारणी</string>
     <string name="util_spotlight">स्पॉटलाइट</string>
-        <string name="util_curtain">पर्दा</string>
+    <string name="util_curtain">पर्दा</string>
     <string name="curtain_title">पर्दा</string>
     <string name="curtain_drag_to_move">स्थानांतरित करने के लिए खींचें</string>
     <string name="curtain_hide">कैनवास छिपाएं</string>
@@ -134,15 +126,11 @@
     <string name="util_magnifier">आवर्धक लेंस</string>
     <string name="util_text">टेक्स्ट</string>
     <string name="util_panels">%d पैनल</string>
-
-    <!-- Selection Toolbar -->
     <string name="sel_selected">%d चयनित</string>
     <string name="sel_border">किनारा</string>
     <string name="sel_fill">भराव</string>
     <string name="sel_copy">कॉपी</string>
     <string name="sel_paste">पेस्ट</string>
-
-    <!-- Utility Floating Panels -->
     <string name="timer_start">शुरू करें</string>
     <string name="timer_pause">रोकें</string>
     <string name="timer_reset">रीसेट करें</string>
@@ -153,8 +141,6 @@
     <string name="timer_finished">समय समाप्त!</string>
     <string name="stopwatch_title">स्टॉपवॉच</string>
     <string name="periodic_search">तत्व खोजें...</string>
-
-    <!-- Dialogs -->
     <string name="dialog_clear_title">सब साफ़ करें</string>
     <string name="dialog_clear_msg">क्या आप इस पृष्ठ की सभी सामग्री मिटाना चाहते हैं? पूर्ववत (Undo) से इसे वापस लाया जा सकता है।</string>
     <string name="dialog_clean_all_title">सब कुछ साफ़ करें</string>
@@ -171,8 +157,6 @@
     <string name="dialog_exported_title">निर्यात किया गया</string>
     <string name="dialog_exported_msg">नोट Pictures/AvitriSphare में निर्यात किया गया</string>
     <string name="search_commands">उपकरण और आदेश खोजें...</string>
-
-    <!-- Live Collaboration -->
     <string name="collab_title">लाइव सहयोग</string>
     <string name="collab_start">सत्र शुरू करें</string>
     <string name="collab_stop">सत्र समाप्त करें</string>
@@ -182,8 +166,6 @@
     <string name="collab_scan_qr">या क्यूआर कोड स्कैन करें:</string>
     <string name="collab_privacy_note">चिंता न करें, सत्र एंड-टू-एंड एन्क्रिप्टेड और पूरी तरह से निजी है। हमारे सर्वर भी आपके चित्र नहीं देख सकते।</string>
     <string name="collab_disconnect_note">सत्र रोकने पर आप रूम से डिस्कनेक्ट हो जाएंगे, लेकिन आप स्थानीय रूप से काम जारी रख सकेंगे।</string>
-
-    <!-- Export Lesson -->
     <string name="export_title">व्हाइटबोर्ड पाठ निर्यात करें</string>
     <string name="export_pages">%d पृष्ठ</string>
     <string name="export_subtitle">स्थानीय रूप से सहेजें, क्लाउड में बैकअप लें, या GYOASH के लिए निर्यात करें</string>
@@ -194,8 +176,6 @@
     <string name="export_success_title">निर्यात पूर्ण हुआ!</string>
     <string name="export_open_file">फ़ाइल खोलें</string>
     <string name="export_share_file">फ़ाइल साझा करें</string>
-
-    <!-- Dashboard & Class Home -->
     <string name="portal_title">AvitriSphare शिक्षा पोर्टल</string>
     <string name="open_whiteboard">व्हाइटबोर्ड खोलें</string>
     <string name="continue_today_board">आज का बोर्ड जारी रखें</string>
@@ -230,6 +210,9 @@
     <string name="theme_black_board">ब्लैक बोर्ड</string>
     <string name="toast_color_swapped">रंग बदला गया</string>
     <string name="toast_saved">सहेज लिया गया</string>
+    <string name="toast_copied_ready_to_paste">कॉपी हो गया! पेस्ट करने के लिए तैयार</string>
+    <string name="toast_copied">कॉपी किया गया</string>
+    <string name="toast_pasted">पेस्ट किया गया</string>
     <string name="customize_toolbar_title">टूलबार कस्टमाइज़ करें</string>
     <string name="customize_toolbar_edit_mode">क्रम बदलने के लिए खींचें • छिपाने के लिए ✕ दबाएं</string>
     <string name="customize_toolbar_reset">रीसेट</string>
@@ -237,8 +220,6 @@
     <string name="customize_toolbar_tools_on_bar">टूलबार में उपलब्ध टूल्स</string>
     <string name="customize_toolbar_available_tools">अन्य टूल्स (जोड़ने के लिए टैप करें)</string>
     <string name="customize_toolbar_hint">टूलबार पर सीधे क्रम बदलने के लिए किसी भी टूल को दबाकर रखें।</string>
-
-    <!-- Geometry Panel -->
     <string name="geo_title">ज्यामिति</string>
     <string name="geo_instruments">उपकरण</string>
     <string name="geo_board">बोर्ड</string>
@@ -268,8 +249,6 @@
     <string name="geo_aid_frame">फ़्रेम</string>
     <string name="ink_colour">स्याही का रंग</string>
     <string name="stroke_px">स्ट्रोक: %.1f px</string>
-
-    <!-- Shapes Panel -->
     <string name="shapes_title">आकृतियां</string>
     <string name="drag_to_move">खिसकाने के लिए खींचें</string>
     <string name="dialog_close">बंद करें</string>
@@ -316,8 +295,6 @@
     <string name="rgb_custom_color">RGB कस्टम रंग</string>
     <string name="custom_color">मनपसंद रंग</string>
     <string name="more_colors">और रंग</string>
-
-    <!-- Eraser & Pen Tools -->
     <string name="eraser_title">इरेज़र (खोडरबर)</string>
     <string name="eraser_standard">मानक</string>
     <string name="eraser_smart">स्मार्ट</string>
@@ -339,8 +316,6 @@
     <string name="release_to_move_more">\'अधिक\' में भेजने के लिए छोड़ें</string>
     <string name="action_add">जोड़ें</string>
     <string name="tool_color_swap">रंग बदलें</string>
-
-    <!-- Class Home & Greetings -->
     <string name="greeting_good_morning">सुप्रभात</string>
     <string name="greeting_good_afternoon">शुभ दोपहर</string>
     <string name="greeting_good_evening">शुभ संध्या</string>
@@ -369,8 +344,6 @@
     <string name="label_notes_subtitle_hint">नोट्स / उपशीर्षक (वैकल्पिक)</string>
     <string name="save_changes">परिवर्तन सहेजें</string>
     <string name="logout_confirm_msg">क्या आप निश्चित रूप से लॉग आउट करना चाहते हैं?</string>
-
-    <!-- License Activation & Panel Lock -->
     <string name="license_activate_panel_title">इस पैनल को सक्रिय करें</string>
     <string name="license_enter_key_sub">अपने प्रशासक से प्राप्त 16-अक्षरों की लाइसेंस कुंजी दर्ज करें</string>
     <string name="license_btn_activate">पैनल सक्रिय करें</string>
@@ -388,8 +361,6 @@
     <string name="btn_check_status">स्थिति जांचें</string>
     <string name="btn_enter_new_key">नई लाइसेंस कुंजी दर्ज करें</string>
     <string name="reach_out_to_support">कृपया %s से संपर्क करें</string>
-
-    <!-- QR & Teacher Login -->
     <string name="qr_change_license">लाइसेंस बदलें</string>
     <string name="qr_status_connecting">स्कूल सर्वर से कनेक्ट हो रहा है…</string>
     <string name="qr_status_waiting">शिक्षक द्वारा स्कैन करने की प्रतीक्षा है</string>
@@ -405,8 +376,6 @@
     <string name="label_email">ईमेल</string>
     <string name="label_password">पासवर्ड</string>
     <string name="btn_log_in">लॉग इन करें</string>
-
-    <!-- Backgrounds & Board Styles -->
     <string name="bg_board_styles">बोर्ड शैलियाँ</string>
     <string name="bg_white">सफेद</string>
     <string name="bg_dark">डार्क</string>
@@ -428,8 +397,6 @@
     <string name="dialog_delete_page_msg">क्या आप निश्चित रूप से %s को हटाना चाहते हैं? इस पृष्ठ के सभी चित्र हटा दिए जाएंगे।</string>
     <string name="label_spotlight_size">स्पॉटलाइट आकार</string>
     <string name="label_your_name">आपका नाम</string>
-
-    <!-- PDF, Search & Canvas Overlays -->
     <string name="pdf_stop">रोकें</string>
     <string name="pdf_prev">पिछला</string>
     <string name="pdf_next">अगला</string>
@@ -452,8 +419,6 @@
     <string name="pdf_no_matches">कोई परिणाम नहीं मिला</string>
     <string name="pdf_copy_to_canvas">कैनवास पर कॉपी करें</string>
     <string name="pdf_copy_for_ai">AI के लिए कॉपी करें</string>
-
-    <!-- Text Stroke Editing -->
     <string name="text_edit_title">पाठ संपादित करें</string>
     <string name="text_size_label">आकार:</string>
     <string name="text_edit_placeholder">पाठ दर्ज या संपादित करें...</string>
@@ -463,8 +428,6 @@
     <string name="search_youtube_videos">YouTube वीडियो खोजें या लिंक पेस्ट करें...</string>
     <string name="action_yes">हाँ</string>
     <string name="action_no">नहीं</string>
-
-    <!-- Export Dialog Details -->
     <string name="export_step3">3. फ़ाइल का नाम</string>
     <string name="export_destination">गंतव्य:</string>
     <string name="export_file_name">फ़ाइल का नाम:</string>
@@ -474,8 +437,6 @@
     <string name="export_as_format">%s के रूप में निर्यात करें</string>
     <string name="export_share_send">साझा करें / भेजें</string>
     <string name="export_done">पूर्ण</string>
-
-    <!-- Stickers & Mindmap & Floating Tools -->
     <string name="stickers_emoji_title">स्टिकर्स और इमोजी</string>
     <string name="stickers_tab">स्टिकर्स</string>
     <string name="emoji_tab">इमोजी</string>
@@ -491,5 +452,403 @@
     <string name="timer_set_timer">टाइमर सेट करें</string>
     <string name="theme_light_short">लाइट</string>
     <string name="theme_dark_short">डार्क</string>
-
+    <string name="virtual_labs_title">वर्चुअल लैब्स</string>
+    <string name="virtual_labs_sub">अवलोकन तालिकाओं के साथ इंटरैक्टिव भौतिकी, रसायन विज्ञान, जीव विज्ञान और कंप्यूटर विज्ञान सिमुलेशन</string>
+    <string name="virtual_labs_badge">5 लैब्स · ऑफलाइन</string>
+    <string name="hw_title">गृहकार्य</string>
+    <string name="hw_subtitle_prefix">टीचर ऐप से असाइन किया गया</string>
+    <string name="hw_refresh">रीफ्रेश</string>
+    <string name="hw_active_tab">सक्रिय गृहकार्य (%d)</string>
+    <string name="hw_past_tab">पिछला और बंद (%d)</string>
+    <string name="hw_total_students">कुल छात्र</string>
+    <string name="hw_submitted">जमा किया गया</string>
+    <string name="hw_pending_review">समीक्षा लंबित</string>
+    <string name="hw_due_date">अंतिम तिथि</string>
+    <string name="hw_view">देखें</string>
+    <string name="hw_close">बंद करें</string>
+    <string name="hw_preview">पूर्वावलोकन</string>
+    <string name="grading_active_test">सक्रिय परीक्षा:</string>
+    <string name="sidebar_account">खाता</string>
+    <string name="sidebar_board_files">बोर्ड और फ़ाइलें</string>
+    <string name="sidebar_canvas_tools">कैनवास और टूल</string>
+    <string name="sidebar_layout_help">लेआउट और सहायता</string>
+    <string name="menu_mind_map_templates">माइंड मैप टेम्पलेट…</string>
+    <string name="tab_activities">गतिविधियाँ</string>
+    <string name="tool_smart_write">स्मार्ट राइट</string>
+    <string name="tool_shape_rec">आकृति पहचान</string>
+    <string name="tool_mind_map">माइंड मैप</string>
+    <string name="tool_3d_model">3D मॉडल</string>
+    <string name="duplicate">डुप्लिकेट करें</string>
+    <string name="toast_toolbar_reset">टूलबार डिफ़ॉल्ट पर रीसेट हुआ</string>
+    <string name="ink_drawing_mode">ड्रॉइंग मोड</string>
+    <string name="ink_drawing_utensils">ड्रॉइंग उपकरण</string>
+    <string name="ink_preset_fmt">प्रीसेट: %1$s</string>
+    <string name="ink_intelligent_assist">स्मार्ट कैनवास सहायता</string>
+    <string name="ink_shape_snap">आकृति स्नैप</string>
+    <string name="ink_auto_polygon">ऑटो-बहुभुज</string>
+    <string name="ink_multi_touch">मल्टी टच</string>
+    <string name="bg_library_images">लाइब्रेरी चित्र</string>
+    <string name="bg_loading_catalog">कैटलॉग लोड हो रहा है…</string>
+    <string name="bg_no_admin_backgrounds">अभी कोई सुपर एडमिन बैकग्राउंड नहीं</string>
+    <string name="bg_locked">लॉक्ड</string>
+    <string name="bg_canvas_color">कैनवास बैकग्राउंड रंग</string>
+    <string name="bg_custom_color">कस्टम रंग</string>
+    <string name="bg_choose_image_file">इमेज फ़ाइल चुनें</string>
+    <string name="bg_color_label">बैकग्राउंड रंग</string>
+    <string name="ai_menu_prompt">आप क्या बनाना चाहेंगे?</string>
+    <string name="ai_menu_understanding">आपका अनुरोध समझा जा रहा है…</string>
+    <string name="ai_menu_search_hint">AI टूल खोजें</string>
+    <string name="ai_menu_best_matches">सर्वोत्तम मिलान</string>
+    <string name="ai_menu_tools">टूल</string>
+    <string name="ai_menu_opening_tool">%1$s टूल खुल रहा है…</string>
+    <string name="ai_menu_preparing">आपके लिए %1$s तैयार किया जा रहा है।</string>
+    <string name="ai_menu_no_match">“%1$s” से कोई टूल मेल नहीं खाता</string>
+    <string name="ai_coming_soon">जल्द आ रहा है</string>
+    <string name="ai_open_enter">खोलें ↵</string>
+    <string name="ai_tool_lesson_planner">पाठ योजनाकार</string>
+    <string name="ai_tool_lesson_planner_sub">पूर्ण संरचित योजना</string>
+    <string name="ai_tool_quiz_generator">क्विज़ जेनरेटर</string>
+    <string name="ai_tool_quiz_generator_sub">MCQ · T/F · HOTS</string>
+    <string name="ai_tool_explain">समझाएँ</string>
+    <string name="ai_tool_explain_sub">3 स्तर + उदाहरण</string>
+    <string name="ai_tool_worksheet">वर्कशीट</string>
+    <string name="ai_tool_worksheet_sub">प्रश्नपत्र + उत्तर कुंजी</string>
+    <string name="ai_tool_mind_map">माइंड मैप</string>
+    <string name="ai_tool_mind_map_sub">मानचित्र · फ़्लो · टाइमलाइन</string>
+    <string name="ai_tool_diagram">आरेख</string>
+    <string name="ai_tool_diagram_sub">लेबल युक्त संपादन योग्य SVG</string>
+    <string name="ai_tool_ppt_generator">PPT जेनरेटर</string>
+    <string name="ai_tool_ppt_generator_sub">स्लाइड्स + .pptx</string>
+    <string name="ai_tool_formula_solver">सूत्र समाधानकर्ता</string>
+    <string name="ai_tool_formula_solver_sub">चरण + ग्राफ़</string>
+    <string name="ai_tool_summarizer">सारांशकर्ता</string>
+    <string name="ai_tool_summarizer_sub">नोट्स · कार्ड · परीक्षा</string>
+    <string name="action_retry">पुनः प्रयास करें</string>
+    <string name="action_clear">साफ़ करें</string>
+    <string name="action_clear_filters">फ़िल्टर साफ़ करें</string>
+    <string name="filter_all">सभी</string>
+    <string name="att_live_lecture">लाइव लेक्चर</string>
+    <string name="att_class_register">कक्षा रजिस्टर</string>
+    <string name="att_no_live_lecture">अभी कोई लाइव लेक्चर नहीं है</string>
+    <string name="att_open_class_register">कक्षा रजिस्टर खोलें</string>
+    <string name="att_present">उपस्थित</string>
+    <string name="att_absent">अनुपस्थित</string>
+    <string name="att_late_arrival">देरी से आगमन</string>
+    <string name="att_late">देरी</string>
+    <string name="att_percentage">उपस्थिति %</string>
+    <string name="att_search_hint">छात्र का नाम या रोल नंबर खोजें…</string>
+    <string name="att_mark_all_present">सभी को उपस्थित चिह्नित करें</string>
+    <string name="att_submit">उपस्थिति सबमिट करें</string>
+    <string name="att_syncing">सिंक हो रहा है…</string>
+    <string name="att_could_not_load">छात्र सूची लोड नहीं हो सकी</string>
+    <string name="att_no_students">कोई छात्र नहीं</string>
+    <string name="att_no_matching_students">कोई मेल खाने वाला छात्र नहीं</string>
+    <string name="att_remarks">टिप्पणी</string>
+    <string name="att_remarks_for">%1$s के लिए टिप्पणी</string>
+    <string name="att_remarks_prompt">अभिभावक सूचना या उपस्थिति रिकॉर्ड के लिए वैकल्पिक नोट जोड़ें:</string>
+    <string name="att_remarks_placeholder">जैसे: चिकित्सा अवकाश, बस देरी, खेल ड्यूटी…</string>
+    <string name="att_save_remark">टिप्पणी सहेजें</string>
+    <string name="att_roll_fmt">रोल नं.: %1$s</string>
+    <string name="tt_daily_schedule">दैनिक समय-सारणी</string>
+    <string name="tt_weekly_matrix">साप्ताहिक मैट्रिक्स</string>
+    <string name="tt_loading">स्कूल सर्वर से साप्ताहिक समय-सारणी लोड हो रही है…</string>
+    <string name="tt_no_periods_fmt">%1$s के लिए कोई पीरियड निर्धारित नहीं है। स्कूल एडमिन यहाँ समय-सारणी पीरियड प्रकाशित कर सकते हैं।</string>
+    <string name="tt_total_periods">कुल पीरियड</string>
+    <string name="tt_teaching_time">शिक्षण समय</string>
+    <string name="tt_classes">कक्षाएँ</string>
+    <string name="tt_important_dates">महत्वपूर्ण शैक्षणिक तिथियाँ</string>
+    <string name="tt_today">आज</string>
+    <string name="tt_substitute">वैकल्पिक शिक्षक</string>
+    <string name="tt_launch_board_now">अभी बोर्ड शुरू करें</string>
+    <string name="tt_start_board">बोर्ड शुरू करें</string>
+    <string name="grading_class_avg">कक्षा औसत</string>
+    <string name="grading_highest_marks">उच्चतम अंक</string>
+    <string name="grading_pass_rate">उत्तीर्ण दर</string>
+    <string name="grading_assessments">मूल्यांकन</string>
+    <string name="grading_roll_no">रोल नं.</string>
+    <string name="grading_student_name">छात्र का नाम</string>
+    <string name="grading_marks_obtained">प्राप्त अंक</string>
+    <string name="grading_percentage">प्रतिशत</string>
+    <string name="grading_grade">ग्रेड</string>
+    <string name="grading_attendance">उपस्थिति</string>
+    <string name="grading_no_assessments">अभी कोई मूल्यांकन निर्धारित नहीं है। शिक्षक ऐप से मूल्यांकन बनाएँ।</string>
+    <string name="grading_absent_upper">अनुपस्थित</string>
+    <string name="doubts_filter_hint">संदेह फ़िल्टर करें…</string>
+    <string name="doubts_open">खुला</string>
+    <string name="doubts_resolved">समाधानित</string>
+    <string name="doubts_none_found">कोई छात्र संदेह नहीं मिला।</string>
+    <string name="doubts_needs_answer">उत्तर आवश्यक</string>
+    <string name="doubts_explain_on_board">इस संदेह को व्हाइटबोर्ड पर समझाएँ</string>
+    <string name="doubts_explain_sub">कक्षा में लाइव हल करने के लिए यह प्रश्न सीधे कैनवास पर खुलता है</string>
+    <string name="doubts_send_to_board">बोर्ड पर भेजें</string>
+    <string name="doubts_answered_by_fmt">%1$s द्वारा उत्तरित</string>
+    <string name="doubts_reply_label">शिक्षक का स्पष्टीकरण / उत्तर</string>
+    <string name="doubts_reply_hint">लिखित उत्तर, संकेत या सूत्र स्पष्टीकरण टाइप करें…</string>
+    <string name="doubts_send_resolve">उत्तर भेजें और समाधान करें</string>
+    <string name="vlab_subtitle_fmt">इंटरैक्टिव क्लासरूम सिमुलेशन · %1$d ऑफ़लाइन-तैयार</string>
+    <string name="vlab_simulations_fmt">सिमुलेशन (%1$d)</string>
+    <string name="vlab_saved_reports_fmt">सहेजी गई रिपोर्ट (%1$d)</string>
+    <string name="vlab_search_hint">पेंडुलम, अनुमापन, प्याज की कोशिका, लॉजिक गेट्स, ओम का नियम खोजें…</string>
+    <string name="vlab_all_subjects">सभी विषय</string>
+    <string name="vlab_no_matching">कोई मेल खाने वाली वर्चुअल लैब नहीं</string>
+    <string name="vlab_no_matching_sub">खोज साफ़ करें या विषय फ़िल्टर बदलकर देखें।</string>
+    <string name="vlab_no_reports">अभी कोई सहेजी गई लैब रिपोर्ट नहीं है</string>
+    <string name="vlab_no_reports_sub">कोई भी लैब खोलें, अवलोकन दर्ज करें और नोटबुक में सहेजें पर टैप करें।</string>
+    <string name="vlab_open_lab">लैब खोलें</string>
+    <string name="vlab_project">प्रोजेक्ट</string>
+    <string name="vlab_notebook">नोटबुक</string>
+    <string name="threed_library_title">3D मॉडल लाइब्रेरी</string>
+    <string name="threed_library_sub_fmt">व्हाइटबोर्ड के लिए इंटरैक्टिव मॉडल · %1$d उपलब्ध</string>
+    <string name="threed_sync_catalog">कैटलॉग सिंक करें</string>
+    <string name="threed_preparing">बंडल्ड मॉडल तैयार हो रहे हैं…</string>
+    <string name="threed_no_models">इस श्रेणी में अभी कोई मॉडल नहीं है</string>
+    <string name="threed_bundled">बंडल्ड</string>
+    <string name="threed_cloud">क्लाउड</string>
+    <string name="threed_animated">एनिमेटेड</string>
+    <string name="threed_downloaded">डाउनलोड किया गया</string>
+    <string name="threed_opening">खुल रहा है…</string>
+    <string name="threed_add_to_board">बोर्ड में जोड़ें</string>
+    <string name="threed_ready_offline">ऑफ़लाइन तैयार</string>
+    <string name="hw_empty_sub">शिक्षक ऐप से दिया गया गृहकार्य यहाँ दिखाई देता है।</string>
+    <string name="hw_attachments_fmt">संलग्नक (%1$d) — पूर्वावलोकन के लिए टैप करें</string>
+    <string name="hw_due_fmt">अंतिम तिथि: %1$s</string>
+    <string name="hw_status_active">सक्रिय</string>
+    <string name="hw_status_completed">पूर्ण</string>
+    <string name="hw_close_preview">पूर्वावलोकन बंद करें</string>
+    <string name="hw_page_fmt">पृष्ठ %1$d</string>
+    <string name="hw_page_of_fmt">पृष्ठ %1$d / %2$d</string>
+    <string name="home_interactive_display">इंटरैक्टिव क्लासरूम डिस्प्ले</string>
+    <string name="home_teacher">शिक्षक</string>
+    <string name="home_untitled_board">शीर्षकहीन बोर्ड</string>
+    <string name="home_new_board">नया बोर्ड</string>
+    <string name="home_edit_board">बोर्ड संपादित करें</string>
+    <string name="home_confirm_live_join">लाइव कक्षा में जुड़ें / पुनः शुरू करें?</string>
+    <string name="home_confirm_live_details">लाइव कक्षा विवरण की पुष्टि करें</string>
+    <string name="home_start_mic_on">माइक चालू रखकर शुरू करें</string>
+    <string name="home_start_cam_on">कैमरा चालू रखकर शुरू करें</string>
+    <string name="home_setup_lobby">लॉबी सेटअप</string>
+    <string name="home_confirm_join">पुष्टि करें और लाइव जुड़ें</string>
+    <string name="home_confirm_start">पुष्टि करें और लाइव शुरू करें</string>
+    <string name="home_broadcasting_live">लाइव प्रसारण हो रहा है</string>
+    <string name="home_live_active_fmt">लाइव सत्र सक्रिय · %1$d छात्र</string>
+    <string name="home_ready_to_start">शुरू करने के लिए तैयार</string>
+    <string name="home_max_seats_fmt">अधिकतम %1$d सीटें</string>
+    <string name="home_live_class_webrtc">लाइव कक्षा (WebRTC)</string>
+    <string name="home_live_class_sub">बोर्ड, HD कैमरा और छात्र ऑडियो प्रसारित करें</string>
+    <string name="home_join_resume_live">लाइव जुड़ें / पुनः शुरू करें</string>
+    <string name="home_start_live_class">लाइव कक्षा शुरू करें</string>
+    <string name="live_back_to_home">कक्षा होम पर वापस जाएँ</string>
+    <string name="live_lobby_sub">प्री-जॉइन हार्डवेयर और सत्र लॉबी</string>
+    <string name="live_cam_audio_check">कैमरा और ऑडियो जाँच</string>
+    <string name="live_allow_cam_mic_prompt">अपने बोर्ड का पूर्वावलोकन देखने के लिए कैमरा और माइक्रोफ़ोन की अनुमति दें</string>
+    <string name="live_allow_cam_mic">कैमरा और माइक की अनुमति दें</string>
+    <string name="live_cam_turned_off">कैमरा बंद है</string>
+    <string name="live_mic_on">माइक चालू</string>
+    <string name="live_mic_off">माइक बंद</string>
+    <string name="live_allow_mic">माइक अनुमति दें</string>
+    <string name="live_cam_on">कैमरा चालू</string>
+    <string name="live_cam_off">कैमरा बंद</string>
+    <string name="live_allow_cam">कैमरा अनुमति दें</string>
+    <string name="live_flip_camera">कैमरा पलटें</string>
+    <string name="live_bluetooth_mic">ब्लूटूथ माइक</string>
+    <string name="live_panel_mic_speaker">पैनल माइक और स्पीकर</string>
+    <string name="live_start_or_join">लाइव कक्षा शुरू करें या जुड़ें</string>
+    <string name="live_class_title">लाइव कक्षा</string>
+    <string name="live_or_start_fresh">या नया शुरू करें</string>
+    <string name="live_create_start_new">नई लाइव कक्षा बनाएँ और शुरू करें</string>
+    <string name="live_start_open_board">शुरू करें और व्हाइटबोर्ड खोलें</string>
+    <string name="live_hardware_checklist">हार्डवेयर तैयारी जाँचसूची</string>
+    <string name="live_cam_permission">कैमरा अनुमति</string>
+    <string name="live_mic_bluetooth">माइक्रोफ़ोन और ब्लूटूथ</string>
+    <string name="live_screen_broadcast">स्क्रीन प्रसारण / MediaProjection</string>
+    <string name="live_end_class_q">लाइव कक्षा समाप्त करें?</string>
+    <string name="live_end_class">कक्षा समाप्त करें</string>
+    <string name="live_open_whiteboard">व्हाइटबोर्ड खोलें</string>
+    <string name="live_share_board">बोर्ड साझा करें</string>
+    <string name="live_sharing_board">बोर्ड साझा हो रहा है</string>
+    <string name="live_people_fmt">प्रतिभागी (%1$d)</string>
+    <string name="live_hands_fmt">हाथ उठाए (%1$d)</string>
+    <string name="live_polls">पोल</string>
+    <string name="live_chat">चैट</string>
+    <string name="live_boards">बोर्ड</string>
+    <string name="live_pick">चुनें</string>
+    <string name="live_mute_all">सभी को म्यूट करें</string>
+    <string name="live_no_students_yet">मीटिंग में अभी कोई छात्र नहीं है</string>
+    <string name="live_launch_poll">लाइव पोल शुरू करें</string>
+    <string name="live_send">भेजें</string>
+    <string name="live_pick_random">यादृच्छिक छात्र चुनें</string>
+    <string name="util_ai_translator">AI अनुवादक</string>
+    <string name="util_summarize">सारांश बनाएं</string>
+    <string name="ink_stroke_width">स्ट्रोक की चौड़ाई</string>
+    <string name="ink_dual_tone_switch">डुअल-टोन क्विक स्विच</string>
+    <string name="ink_double_tap_switch">बदलने के लिए पेन पर डबल-टैप करें</string>
+    <string name="ink_tip_active_fmt">टिप %1$d (सक्रिय)</string>
+    <string name="ink_tip_fmt">टिप %1$d</string>
+    <string name="ink_swap">बदलें</string>
+    <string name="ink_palette_matrix">सक्रिय रंग पैलेट मैट्रिक्स</string>
+    <string name="ink_hues_custom">20 रंग + कस्टम</string>
+    <string name="day_monday">सोमवार</string>
+    <string name="day_tuesday">मंगलवार</string>
+    <string name="day_wednesday">बुधवार</string>
+    <string name="day_thursday">गुरुवार</string>
+    <string name="day_friday">शुक्रवार</string>
+    <string name="day_saturday">शनिवार</string>
+    <string name="tt_day_summary_fmt">%1$s सारांश</string>
+    <string name="tt_mins_fmt">%1$d मिनट</string>
+    <string name="tt_weekly_matrix_sub">6-दिवसीय मास्टर मैट्रिक्स · स्कूल एडमिन के साथ सिंक</string>
+    <string name="util_full">पूर्ण</string>
+    <string name="act_flash_cards">फ़्लैश कार्ड</string>
+    <string name="act_spin_wheel">स्पिन व्हील</string>
+    <string name="act_crossword">क्रॉसवर्ड</string>
+    <string name="act_word_search">शब्द खोज</string>
+    <string name="act_quiz">क्विज़</string>
+    <string name="split_panel_ink_hint">प्रत्येक विभाजित पैनल अपनी स्याही अलग रखता है।</string>
+    <string name="ai_close_fab">AI शिक्षक बंद करें</string>
+    <string name="ai_choose_topic">विषय चुनें</string>
+    <string name="ai_class_fmt">कक्षा %1$d</string>
+    <string name="ai_chapter_fmt">अध्याय %1$d. %2$s</string>
+    <string name="ai_nothing_here">यहाँ अभी कुछ नहीं है</string>
+    <string name="ai_loading">लोड हो रहा है…</string>
+    <string name="ai_preview">पूर्वावलोकन</string>
+    <string name="ai_compose">रचना करें</string>
+    <string name="ai_tap_generate_preview">पूर्वावलोकन के लिए \'बनाएँ\' पर टैप करें।</string>
+    <string name="ai_added_to_board">बोर्ड पर जोड़ा गया</string>
+    <string name="ai_insert_on_board">बोर्ड पर डालें</string>
+    <string name="ai_regenerate">पुनः बनाएँ</string>
+    <string name="ai_add_another">एक और जोड़ें</string>
+    <string name="ai_done">पूर्ण</string>
+    <string name="ai_adding">जोड़ा जा रहा है…</string>
+    <string name="ai_exporting">निर्यात हो रहा है…</string>
+    <string name="ai_export_png">PNG निर्यात करें</string>
+    <string name="ai_export_pdf">PDF निर्यात करें</string>
+    <string name="ai_topic">विषय</string>
+    <string name="ai_length">लंबाई</string>
+    <string name="ai_type">प्रकार</string>
+    <string name="ai_class">कक्षा</string>
+    <string name="ai_board">बोर्ड</string>
+    <string name="ai_fill_options_hint">बाईं ओर विकल्प भरें, फिर \'बनाएँ\' पर टैप करें।</string>
+    <string name="ai_diagram_sub">नामांकित चित्र</string>
+    <string name="ai_diagram_drawing">आपका चित्र बनाया जा रहा है…</string>
+    <string name="ai_diagram_empty_title">आपका चित्र यहाँ दिखाई देगा</string>
+    <string name="ai_diagram_empty_sub">बाईं ओर वर्णन करें कि क्या चित्रित करना है, फिर \'बनाएँ\' पर टैप करें।</string>
+    <string name="ai_diagram_topic_hint">उदा. पादप कोशिका, जल चक्र…</string>
+    <string name="ai_diagram_desc">AI इमेज जेनरेशन का उपयोग करके विषय का चित्र बनाता है।</string>
+    <string name="ai_diagram_generate">चित्र बनाएँ</string>
+    <string name="ai_diagram_placed">व्हाइटबोर्ड पर रखा गया। इसे किसी भी अन्य चित्र की तरह खींचें, आकार बदलें या हटाएँ।</string>
+    <string name="ai_explain_writing">आपकी व्याख्या लिखी जा रही है…</string>
+    <string name="ai_explain_empty_title">आपकी व्याख्या यहाँ दिखाई देगी</string>
+    <string name="ai_explain_empty_sub">बाईं ओर विकल्प भरें, फिर \'समझाएँ\' पर टैप करें।</string>
+    <string name="ai_explain_concept">अवधारणा</string>
+    <string name="ai_explain_level">स्तर</string>
+    <string name="ai_explain_analogy">वास्तविक जीवन का उदाहरण जोड़ें</string>
+    <string name="ai_explain_simple">सरल</string>
+    <string name="ai_explain_standard">मानक</string>
+    <string name="ai_explain_indepth">गहन</string>
+    <string name="ai_explain_analogy_heading">इसे ऐसे समझें…</string>
+    <string name="ai_lp_grade_subject">कक्षा और विषय</string>
+    <string name="ai_lp_generate">पाठ बनाएँ</string>
+    <string name="ai_lp_regenerate">पाठ पुनः बनाएँ</string>
+    <string name="ai_lp_creating">आपका पाठ तैयार किया जा रहा है…</string>
+    <string name="ai_lp_empty_title">आपका पाठ यहाँ दिखाई देगा</string>
+    <string name="ai_lp_duration">अवधि:</string>
+    <string name="ai_lp_objectives">सीखने के उद्देश्य</string>
+    <string name="ai_lp_teaching_flow">शिक्षण प्रवाह</string>
+    <string name="ai_lp_teaching_flow_fmt">शिक्षण प्रवाह (%1$d मिनट)</string>
+    <string name="ai_lp_activities">कक्षा गतिविधियाँ</string>
+    <string name="ai_lp_homework">गृहकार्य</string>
+    <string name="ai_lp_assessment">मूल्यांकन के विचार</string>
+    <string name="ai_lp_outcomes">अपेक्षित सीखने के परिणाम</string>
+    <string name="ai_lp_save_pdf">PDF सहेजें</string>
+    <string name="ai_lp_saving">सहेजा जा रहा है…</string>
+    <string name="ai_lp_regen_short">पुनः</string>
+    <string name="ai_lp_one_per_line">प्रति पंक्ति एक बिंदु:</string>
+    <string name="ai_mm_concept_map">अवधारणा मानचित्र</string>
+    <string name="ai_mm_flowchart">फ़्लोचार्ट</string>
+    <string name="ai_mm_timeline">समयरेखा</string>
+    <string name="ai_mm_sub">दृश्य शाखाएँ और कड़ियाँ</string>
+    <string name="ai_mm_mapping">आपके विषय का मानचित्र बनाया जा रहा है…</string>
+    <string name="ai_mm_empty_title">आपका माइंड मैप यहाँ दिखाई देगा</string>
+    <string name="ai_mm_empty_sub">बाईं ओर विषय और शैली दर्ज करें, फिर \'बनाएँ\' पर टैप करें।</string>
+    <string name="ai_mm_topic_hint">उदा. प्रकाश संश्लेषण, जल चक्र…</string>
+    <string name="ai_mm_generate">मानचित्र बनाएँ</string>
+    <string name="ai_quiz_title">क्विज़</string>
+    <string name="ai_quiz_writing">प्रश्न लिखे जा रहे हैं…</string>
+    <string name="ai_quiz_empty_title">आपका क्विज़ यहाँ दिखाई देगा</string>
+    <string name="ai_quiz_empty_sub">सब कुछ संपादन योग्य है — बनाने से पहले कुछ भी बदलें।</string>
+    <string name="ai_quiz_topic_upper">विषय</string>
+    <string name="ai_quiz_type_upper">प्रश्न का प्रकार</string>
+    <string name="ai_quiz_questions_upper">प्रश्न</string>
+    <string name="ai_quiz_difficulty_upper">कठिनाई स्तर</string>
+    <string name="ai_quiz_tf">सही / ग़लत</string>
+    <string name="ai_quiz_fill_blanks">रिक्त स्थान भरें</string>
+    <string name="ai_quiz_descriptive">वर्णनात्मक</string>
+    <string name="ai_quiz_mixed">मिश्रित</string>
+    <string name="ai_quiz_easy">आसान</string>
+    <string name="ai_quiz_medium">मध्यम</string>
+    <string name="ai_quiz_hard">कठिन</string>
+    <string name="ai_quiz_expert">विशेषज्ञ</string>
+    <string name="ai_quiz_include_key">उत्तर कुंजी शामिल करें</string>
+    <string name="ai_quiz_generate">क्विज़ बनाएँ</string>
+    <string name="ai_quiz_placing">बोर्ड पर रखा जा रहा है</string>
+    <string name="ai_sum_source">स्रोत</string>
+    <string name="ai_sum_output">आउटपुट</string>
+    <string name="ai_sum_whole_board">पूरा बोर्ड</string>
+    <string name="ai_sum_current_page">वर्तमान पृष्ठ</string>
+    <string name="ai_sum_selected_area">चयनित क्षेत्र</string>
+    <string name="ai_sum_revision_notes">पुनरावृत्ति नोट्स</string>
+    <string name="ai_sum_flash_cards">फ़्लैश कार्ड</string>
+    <string name="ai_sum_formula_sheet">सूत्र पत्रक</string>
+    <string name="ai_sum_exam_notes">परीक्षा नोट्स</string>
+    <string name="ai_sum_short">संक्षिप्त</string>
+    <string name="ai_sum_detailed">विस्तृत</string>
+    <string name="ai_sum_empty_title">आपके नोट्स यहाँ दिखाई देंगे</string>
+    <string name="ai_sum_summarizing">बोर्ड का सारांश बनाया जा रहा है…</string>
+    <string name="ai_sum_capture_upper">कैप्चर</string>
+    <string name="ai_sum_select_area">केवल एक क्षेत्र चुनें</string>
+    <string name="ai_sum_new_capture">नया कैप्चर</string>
+    <string name="ai_sum_notes_tab">नोट्स</string>
+    <string name="ai_sum_formulas_tab">सूत्र</string>
+    <string name="ai_sum_exam_tab">परीक्षा नोट्स</string>
+    <string name="ai_sum_rev_empty_title">पुनरावृत्ति सामग्री यहाँ दिखाई देगी</string>
+    <string name="ai_sum_rev_empty_sub">बाईं ओर कैप्चर की पुष्टि करें, फिर \'सारांश बनाएँ\' पर टैप करें।</string>
+    <string name="ai_sum_reading_board">व्हाइटबोर्ड पढ़ा जा रहा है…</string>
+    <string name="ai_ws_sub">प्रिंट करने योग्य अभ्यास</string>
+    <string name="ai_ws_review_export">समीक्षा और निर्यात</string>
+    <string name="ai_ws_building">आपका कार्यपत्रक बनाया जा रहा है…</string>
+    <string name="ai_ws_empty_title">आपका कार्यपत्रक यहाँ दिखाई देगा</string>
+    <string name="ai_ws_empty_sub">बाईं ओर विवरण भरें, फिर \'बनाएँ\' पर टैप करें।</string>
+    <string name="ai_ws_question_types">प्रश्नों के प्रकार</string>
+    <string name="ai_ws_num_questions">प्रश्नों की संख्या</string>
+    <string name="ai_ws_marks_per_q">प्रति प्रश्न अंक</string>
+    <string name="ai_ws_short_ans">लघु उत्तर</string>
+    <string name="ai_ws_long_ans">दीर्घ उत्तर</string>
+    <string name="ai_ws_fill_blank">रिक्त स्थान भरें</string>
+    <string name="ai_fs_sub">समीकरण लिखें या टाइप करें</string>
+    <string name="ai_fs_handwriting">हस्तलेखन</string>
+    <string name="ai_fs_empty_title">आपका हल यहाँ दिखाई देगा</string>
+    <string name="ai_fs_empty_sub">बाईं ओर समीकरण टाइप करें, फिर \'हल करें\' पर टैप करें।</string>
+    <string name="ai_fs_reading_solving">पढ़ा और हल किया जा रहा है…</string>
+    <string name="ai_fs_input_method">इनपुट विधि</string>
+    <string name="ai_fs_write">लिखें</string>
+    <string name="ai_fs_type">टाइप करें</string>
+    <string name="ai_fs_equation">समीकरण</string>
+    <string name="ai_fs_recognised">पहचाना गया समीकरण</string>
+    <string name="ai_fs_show">दिखाएँ</string>
+    <string name="ai_fs_steps">चरण</string>
+    <string name="ai_fs_answer_only">केवल उत्तर</string>
+    <string name="ai_fs_include_graph">ग्राफ़ शामिल करें</string>
+    <string name="ai_fs_solve">हल करें</string>
+    <string name="ai_fs_draw_hint">अपना समीकरण बनाएँ</string>
+    <string name="ai_ppt_sub">विषय से स्लाइड डेक</string>
+    <string name="ai_ppt_empty_title">आपका स्लाइड डेक यहाँ दिखाई देगा</string>
+    <string name="ai_ppt_building">आपकी प्रस्तुति तैयार की जा रही है…</string>
+    <string name="ai_ppt_slides_range">स्लाइड की संख्या (5-20)</string>
+    <string name="ai_ppt_style">शैली</string>
+    <string name="ai_ppt_professional">व्यावसायिक</string>
+    <string name="ai_ppt_colourful">रंगीन</string>
+    <string name="ai_ppt_minimal">न्यूनतम</string>
+    <string name="ai_ppt_include_images">चित्र शामिल करें</string>
+    <string name="ai_ppt_generate">प्रस्तुति बनाएँ</string>
+    <string name="ai_ppt_download_pptx">.pptx डाउनलोड करें</string>
+    <string name="ai_ppt_open_board">व्हाइटबोर्ड पर खोलें</string>
 </resources>

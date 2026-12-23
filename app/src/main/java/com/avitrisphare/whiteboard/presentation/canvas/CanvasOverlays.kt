@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import com.avitrisphare.whiteboard.core.theme.BrandOrange
+import com.avitrisphare.whiteboard.R
+import androidx.compose.ui.res.stringResource
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -153,7 +155,7 @@ fun BoardModal(
     confirmLabel: String? = null,
     onConfirm: (() -> Unit)? = null,
     confirmDestructive: Boolean = false,
-    cancelLabel: String? = "Cancel",
+    cancelLabel: String? = stringResource(R.string.cancel),
     isDark: Boolean = LocalDarkTheme.current,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -797,7 +799,7 @@ fun CanvasSidebarMenu(
                     // 4. Mind Map Templates...
                     SidebarMenuItem(
                         icon = Icons.Default.Hub,
-                        label = "Mind Map Templates...",
+                        label = stringResource(R.string.menu_mind_map_templates),
                         onClick = {
                             onDismiss()
                             onMindmapTemplates()

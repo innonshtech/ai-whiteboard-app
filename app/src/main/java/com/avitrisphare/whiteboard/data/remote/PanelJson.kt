@@ -536,8 +536,47 @@ data class PanelClassRoster(
     val isPanelSynced: Boolean,
     val students: List<PanelAttendanceStudent>,
     val canMarkLive: Boolean = false,
-    val liveLecture: PanelLiveLecture? = null
+    val liveLecture: PanelLiveLecture? = null,
+    val lectures: List<PanelLiveLecture> = emptyList()
 )
+
+fun parseClockToMinutes(clock: String): Int? {
+    val trimmed = clock.trim()
+    val match = Regex("""^(\d{1,2}):(\d{2})\s*(AM|PM)?$""", RegexOption.IGNORE_CASE).matchEntire(trimmed)
+        ?: return null
+    var hour = match.groupValues[1].toIntOrNull() ?: return null
+    val minute = match.groupValues[2].toIntOrNull() ?: return null
+    if (minute !in 0..59) return null
+    val meridiem = match.groupValues[3].uppercase()
+    if (meridiem == "PM" && hour < 12) hour += 12
+    if (meridiem == "AM" && hour == 12) hour = 0
+    if (hour !in 0..23) return null
+    return hour * 60 + minute
+}
+
+fun currentLocalMinutes(): Int {
+    val cal = java.util.Calendar.getInstance()
+    return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+}
+
+fun resolveLiveLecture(
+    lectures: List<PanelLiveLecture>,
+    serverLiveLecture: PanelLiveLecture?,
+    nowMinutes: Int = currentLocalMinutes()
+): PanelLiveLecture? {
+    if (serverLiveLecture != null) return serverLiveLecture
+    for (lecture in lectures) {
+        val start = parseClockToMinutes(lecture.startTime)
+        val end = parseClockToMinutes(lecture.endTime)
+        if (start != null && end != null && nowMinutes in start..end) {
+            return lecture.copy(state = "live")
+        }
+        if (lecture.state.equals("live", ignoreCase = true)) {
+            return lecture
+        }
+    }
+    return null
+}
 
 data class PanelAttendanceRecordInput(
     val studentId: String,
@@ -619,6 +658,24 @@ fun parseClassRoster(json: String): ApiCall<PanelClassRoster> {
                 state = lecture.str("state").orEmpty()
             )
         }
+        val lecturesArray = root.getAsJsonArray("lectures")
+        val lectures = buildList {
+            if (lecturesArray != null) {
+                for (el in lecturesArray) {
+                    if (!el.isJsonObject) continue
+                    val lecture = el.asJsonObject
+                    add(
+                        PanelLiveLecture(
+                            subject = lecture.str("subject").orEmpty(),
+                            roomNumber = lecture.str("roomNumber").orEmpty(),
+                            startTime = lecture.str("startTime").orEmpty(),
+                            endTime = lecture.str("endTime").orEmpty(),
+                            state = lecture.str("state").orEmpty()
+                        )
+                    )
+                }
+            }
+        }
         ApiCall.Ok(
             PanelClassRoster(
                 classroomId = classroomId,
@@ -630,7 +687,8 @@ fun parseClassRoster(json: String): ApiCall<PanelClassRoster> {
                 isPanelSynced = root.get("isPanelSynced")?.takeIf { !it.isJsonNull }?.asBoolean == true,
                 students = students,
                 canMarkLive = root.get("canMarkLive")?.takeIf { !it.isJsonNull }?.asBoolean == true,
-                liveLecture = liveLecture
+                liveLecture = liveLecture,
+                lectures = lectures
             )
         )
     } catch (_: Exception) {

@@ -62,11 +62,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelAttendanceRecordInput
 import com.avitrisphare.whiteboard.data.remote.PanelAttendanceStatus
 import com.avitrisphare.whiteboard.data.remote.PanelLiveLecture
+import com.avitrisphare.whiteboard.data.remote.resolveLiveLecture
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import com.avitrisphare.whiteboard.presentation.entry.EntryGradient
@@ -189,8 +192,13 @@ fun AttendanceScreen(
                 resolvedClassroomName = data.className.ifBlank { classroomName }
                 resolvedSubject = data.subject?.takeIf { it.isNotBlank() } ?: subject
                 isLocked = data.isLocked
-                canMarkLive = data.canMarkLive
-                liveLecture = data.liveLecture
+                val resolvedLive = if (attendanceMode == "LIVE") {
+                    resolveLiveLecture(data.lectures, data.liveLecture)
+                } else {
+                    data.liveLecture
+                }
+                liveLecture = resolvedLive
+                canMarkLive = data.canMarkLive || resolvedLive != null
                 roster.clear()
                 roster.addAll(
                     data.students.map { s ->
@@ -260,7 +268,7 @@ fun AttendanceScreen(
         ) {
             // 1. TOP HEADER (Zero hardware shadows for 60fps)
             IFPScreenHeader(
-                title = "Mark Attendance",
+                title = stringResource(R.string.mark_attendance),
                 subtitle = "Today · $todayDate",
                 onBack = onBack,
                 teacher = teacher,
@@ -298,7 +306,10 @@ fun AttendanceScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("LIVE" to "Live Lecture", "REGISTER" to "Class Register").forEach { (mode, label) ->
+                listOf(
+                    "LIVE" to stringResource(R.string.att_live_lecture),
+                    "REGISTER" to stringResource(R.string.att_class_register)
+                ).forEach { (mode, label) ->
                     val selected = attendanceMode == mode
                     Text(
                         text = label,
@@ -366,7 +377,7 @@ fun AttendanceScreen(
                 } else if (liveBlocked) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Open Class Register",
+                        text = stringResource(R.string.att_open_class_register),
                         color = Color(0xFF22D3EE),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -382,7 +393,7 @@ fun AttendanceScreen(
             ) {
                 MetricPill(
                     icon = Icons.Default.People,
-                    label = "Total Students",
+                    label = stringResource(R.string.hw_total_students),
                     value = "$totalCount",
                     color = Color(0xFF2563EB),
                     bg = Color(0xFFEFF6FF),
@@ -391,7 +402,7 @@ fun AttendanceScreen(
                 )
                 MetricPill(
                     icon = Icons.Default.Person,
-                    label = "Present",
+                    label = stringResource(R.string.att_present),
                     value = "$presentCount",
                     color = Color(0xFF16A34A),
                     bg = Color(0xFFDCFCE7),
@@ -400,7 +411,7 @@ fun AttendanceScreen(
                 )
                 MetricPill(
                     icon = Icons.Default.PersonOff,
-                    label = "Absent",
+                    label = stringResource(R.string.att_absent),
                     value = "$absentCount",
                     color = Color(0xFFDC2626),
                     bg = Color(0xFFFEE2E2),
@@ -409,7 +420,7 @@ fun AttendanceScreen(
                 )
                 MetricPill(
                     icon = Icons.Default.Timer,
-                    label = "Late Arrival",
+                    label = stringResource(R.string.att_late_arrival),
                     value = "$lateCount",
                     color = Color(0xFFD97706),
                     bg = Color(0xFFFEF3C7),
@@ -418,7 +429,7 @@ fun AttendanceScreen(
                 )
                 MetricPill(
                     icon = Icons.Default.DoneAll,
-                    label = "Attendance %",
+                    label = stringResource(R.string.att_percentage),
                     value = "$attendancePct%",
                     color = Color(0xFF7C3AED),
                     bg = Color(0xFFF5F3FF),
@@ -463,7 +474,7 @@ fun AttendanceScreen(
                         singleLine = true,
                         decorationBox = { innerTextField ->
                             if (searchQuery.isEmpty()) {
-                                Text("Search student name or roll...", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                                Text(stringResource(R.string.att_search_hint), color = Color(0xFF94A3B8), fontSize = 13.sp)
                             }
                             innerTextField()
                         }
@@ -471,7 +482,7 @@ fun AttendanceScreen(
                     if (searchQuery.isNotEmpty()) {
                         Icon(
                             imageVector = Icons.Default.Clear,
-                            contentDescription = "Clear",
+                            contentDescription = stringResource(R.string.action_clear),
                             tint = Color(0xFF94A3B8),
                             modifier = Modifier
                                 .size(16.dp)
@@ -482,27 +493,27 @@ fun AttendanceScreen(
 
                 // Filter Chips
                 FilterPill(
-                    label = "All",
+                    label = stringResource(R.string.filter_all),
                     count = totalCount,
                     isSelected = filterPresence == null,
                     onClick = { filterPresence = null }
                 )
                 FilterPill(
-                    label = "Present",
+                    label = stringResource(R.string.att_present),
                     count = presentCount,
                     isSelected = filterPresence == StudentPresence.PRESENT,
                     color = Color(0xFF16A34A),
                     onClick = { filterPresence = StudentPresence.PRESENT }
                 )
                 FilterPill(
-                    label = "Absent",
+                    label = stringResource(R.string.att_absent),
                     count = absentCount,
                     isSelected = filterPresence == StudentPresence.ABSENT,
                     color = Color(0xFFDC2626),
                     onClick = { filterPresence = StudentPresence.ABSENT }
                 )
                 FilterPill(
-                    label = "Late",
+                    label = stringResource(R.string.att_late),
                     count = lateCount,
                     isSelected = filterPresence == StudentPresence.LATE,
                     color = Color(0xFFD97706),
@@ -541,7 +552,7 @@ fun AttendanceScreen(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "Mark All Present",
+                        text = stringResource(R.string.att_mark_all_present),
                         color = Color(0xFF15803D),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
@@ -565,7 +576,7 @@ fun AttendanceScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Clear",
+                        text = stringResource(R.string.action_clear),
                         color = Color(0xFF475569),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
@@ -613,7 +624,7 @@ fun AttendanceScreen(
                                 modifier = Modifier.size(34.dp)
                             )
                             Text(
-                                text = "Could not load student roster",
+                                text = stringResource(R.string.att_could_not_load),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 color = Color(0xFF0F172A)
@@ -629,7 +640,7 @@ fun AttendanceScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
                                 shape = RoundedCornerShape(999.dp)
                             ) {
-                                Text("Retry", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_retry), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -651,7 +662,7 @@ fun AttendanceScreen(
                                 modifier = Modifier.size(38.dp)
                             )
                             Text(
-                                text = "No students",
+                                text = stringResource(R.string.att_no_students),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
                                 color = Color(0xFF0F172A)
@@ -663,7 +674,7 @@ fun AttendanceScreen(
                                 textAlign = TextAlign.Center
                             )
                             TextButton(onClick = { reloadTick++ }) {
-                                Text("Refresh", fontWeight = FontWeight.Bold, color = Color(0xFFEA580C))
+                                Text(stringResource(R.string.hw_refresh), fontWeight = FontWeight.Bold, color = Color(0xFFEA580C))
                             }
                         }
                     }
@@ -676,7 +687,7 @@ fun AttendanceScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "No matching students",
+                                text = stringResource(R.string.att_no_matching_students),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 color = Color(0xFF0F172A)
@@ -687,7 +698,7 @@ fun AttendanceScreen(
                                     filterPresence = null
                                 }
                             ) {
-                                Text("Clear filters", color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.action_clear_filters), color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -828,7 +839,7 @@ fun AttendanceScreen(
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isSubmitting) "Syncing…" else "Submit Attendance",
+                        text = if (isSubmitting) stringResource(R.string.att_syncing) else stringResource(R.string.att_submit),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -851,7 +862,7 @@ fun AttendanceScreen(
                 onDismissRequest = { editingRemarksStudent = null },
                 title = {
                     Text(
-                        text = "Remarks for ${target.name}",
+                        text = stringResource(R.string.att_remarks_for, target.name),
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF0F172A)
                     )
@@ -859,7 +870,7 @@ fun AttendanceScreen(
                 text = {
                     Column {
                         Text(
-                            text = "Add optional note for parent notification or attendance record:",
+                            text = stringResource(R.string.att_remarks_prompt),
                             color = Color(0xFF64748B),
                             fontSize = 13.sp
                         )
@@ -867,7 +878,7 @@ fun AttendanceScreen(
                         OutlinedTextField(
                             value = remarksText,
                             onValueChange = { remarksText = it },
-                            placeholder = { Text("e.g. Medical leave, Bus delayed, Sports duty...") },
+                            placeholder = { Text(stringResource(R.string.att_remarks_placeholder)) },
                             modifier = Modifier.fillMaxWidth(),
                             maxLines = 3
                         )
@@ -884,12 +895,12 @@ fun AttendanceScreen(
                             editingRemarksStudent = null
                         }
                     ) {
-                        Text("Save Remark", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                        Text(stringResource(R.string.att_save_remark), fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { editingRemarksStudent = null }) {
-                        Text("Cancel", color = Color(0xFF64748B))
+                        Text(stringResource(R.string.cancel), color = Color(0xFF64748B))
                     }
                 },
                 containerColor = Color.White,
