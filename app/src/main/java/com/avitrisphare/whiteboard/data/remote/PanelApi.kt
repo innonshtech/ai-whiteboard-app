@@ -177,7 +177,10 @@ class PanelApi(
                 val roster = async { rosterPath?.let { authedJson(it, accessToken, licenseHeaders) } }
                 val homework = async { authedJson(homeworkPath, accessToken) }
                 val timetable = async { authedJson("/api/v1/timetable/teacher", accessToken) }
-                val doubts = async { authedJson("/api/v1/doubts", accessToken) }
+                val doubtsPath = validClassroomId
+                    ?.let { "/api/v1/doubts?classroomId=$it" }
+                    ?: "/api/v1/doubts"
+                val doubts = async { authedJson(doubtsPath, accessToken) }
                 val assessmentsPath = classroomId
                     ?.takeIf { it.isNotBlank() }
                     ?.let { "/api/v1/assessments?classroomId=$it" }
@@ -390,12 +393,14 @@ class PanelApi(
         accessToken: String,
         status: String = "ALL",
         subject: String = "ALL",
-        search: String = ""
+        search: String = "",
+        classroomId: String? = null
     ): ApiCall<List<RemoteDoubtThread>> {
         val params = buildList {
             if (status != "ALL") add("status=${java.net.URLEncoder.encode(status, "UTF-8")}")
             if (subject != "ALL") add("subject=${java.net.URLEncoder.encode(subject, "UTF-8")}")
             if (search.isNotBlank()) add("search=${java.net.URLEncoder.encode(search, "UTF-8")}")
+            if (!classroomId.isNullOrBlank()) add("classroomId=${java.net.URLEncoder.encode(classroomId, "UTF-8")}")
         }
         val path = if (params.isEmpty()) "/api/v1/doubts" else "/api/v1/doubts?${params.joinToString("&")}"
         return when (val http = get(path, accessToken)) {

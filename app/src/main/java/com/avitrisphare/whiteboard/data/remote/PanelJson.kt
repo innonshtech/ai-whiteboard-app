@@ -875,6 +875,15 @@ data class RemoteAssessmentDetail(
     val students: List<RemoteStudentMark>
 )
 
+data class RemoteDoubtMessage(
+    val id: String,
+    val senderRole: String,
+    val senderName: String,
+    val text: String,
+    val imageUrls: List<String> = emptyList(),
+    val createdAt: String = ""
+)
+
 data class RemoteDoubtThread(
     val id: String,
     val studentName: String,
@@ -887,7 +896,8 @@ data class RemoteDoubtThread(
     val timeAgo: String,
     val isResolved: Boolean,
     val isOverdue: Boolean,
-    val teacherReply: String?
+    val teacherReply: String?,
+    val messages: List<RemoteDoubtMessage> = emptyList()
 )
 
 fun parseAttendanceRoster(json: String): ApiCall<RemoteAttendanceRoster> {
@@ -1049,9 +1059,36 @@ fun parseDoubtMutation(json: String): ApiCall<RemoteDoubtThread> {
 private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
     val id = o.str("id") ?: return null
     val messages = o.getAsJsonArray("messages")
-    val teacherReply = messages
+    val messageObjects = messages
         ?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }
-        ?.lastOrNull { m ->
+        ?: emptyList()
+    val parsedMessages = messageObjects.mapIndexed { idx, m ->
+        val rawAtt = m.get("attachments")
+        val urls = when {
+            rawAtt != null && rawAtt.isJsonArray -> rawAtt.asJsonArray.mapNotNull { el ->
+                when {
+                    el.isJsonPrimitive -> el.asString.trim().takeIf { it.isNotEmpty() }
+                    el.isJsonObject -> el.asJsonObject.str("url")?.trim()?.takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+            }
+            rawAtt != null && rawAtt.isJsonObject -> listOfNotNull(
+                rawAtt.asJsonObject.str("imageUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: rawAtt.asJsonObject.str("url")?.trim()?.takeIf { it.isNotEmpty() }
+            )
+            else -> emptyList()
+        }
+        RemoteDoubtMessage(
+            id = m.str("id") ?: "$id-msg-$idx",
+            senderRole = m.str("senderRole").orEmpty(),
+            senderName = m.str("senderName") ?: "User",
+            text = m.str("text").orEmpty(),
+            imageUrls = urls,
+            createdAt = m.str("createdAt").orEmpty()
+        )
+    }
+    val teacherReply = messageObjects
+        .lastOrNull { m ->
             m.str("senderRole").equals("teacher", ignoreCase = true) ||
                 m.str("senderRole").equals("TEACHER", ignoreCase = true)
         }
@@ -1061,7 +1098,7 @@ private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
         ?.firstOrNull()
         ?.takeIf { it.isJsonObject }
         ?.asJsonObject
-        ?.let { it.str("name") ?: it.str("url") }
+        ?.let { it.str("url") ?: it.str("name") }
     val status = o.str("status") ?: "OPEN"
     return RemoteDoubtThread(
         id = id,
@@ -1075,7 +1112,8 @@ private fun parseSingleDoubtObject(o: JsonObject): RemoteDoubtThread? {
         timeAgo = o.str("timeAgo") ?: o.str("createdAt").orEmpty(),
         isResolved = status.equals("RESOLVED", ignoreCase = true),
         isOverdue = o.bool("isOverdue") ?: false,
-        teacherReply = teacherReply
+        teacherReply = teacherReply,
+        messages = parsedMessages
     )
 }
 
