@@ -45,16 +45,15 @@ import com.avitrisphare.whiteboard.data.remote.AiQuiz
 import com.avitrisphare.whiteboard.data.remote.AiQuizQuestion
 import com.avitrisphare.whiteboard.data.remote.AiStandard
 import com.avitrisphare.whiteboard.data.remote.AiSubject
+import com.avitrisphare.whiteboard.data.remote.AiSummarizerApi
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.FormulaSolveResult
-import com.avitrisphare.whiteboard.data.remote.AiSummarizerApi
 import com.avitrisphare.whiteboard.data.remote.FormulaSolverApi
-import com.avitrisphare.whiteboard.data.remote.PptGenerateResult
+import com.avitrisphare.whiteboard.data.remote.PanelApi
+import com.avitrisphare.whiteboard.data.remote.PptGenerationResult
 import com.avitrisphare.whiteboard.data.remote.PptGeneratorApi
 import com.avitrisphare.whiteboard.data.remote.PptStyle
 import com.avitrisphare.whiteboard.data.remote.SummarizerResult
-import com.avitrisphare.whiteboard.data.remote.SummarizerStatus
-import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.domain.model.isPlacedMedia
 import com.avitrisphare.whiteboard.domain.repository.NoteRepository
 import com.avitrisphare.whiteboard.presentation.canvas.export.ExportDestination
@@ -375,8 +374,8 @@ class CanvasViewModel @Inject constructor(
     private val aiTeacherApi: AiTeacherApi,
     private val aiCanvasApi: AiCanvasApi,
     private val formulaSolverApi: FormulaSolverApi,
-    private val aiSummarizerApi: AiSummarizerApi,
-    private val pptGeneratorApi: PptGeneratorApi
+    private val pptGeneratorApi: PptGeneratorApi,
+    private val aiSummarizerApi: AiSummarizerApi
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CanvasState())
@@ -5989,7 +5988,16 @@ class CanvasViewModel @Inject constructor(
 
     // ── AI Teacher: picker reads, generation calls, and board placement ──────
 
-    suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> = aiTeacherApi.getStandards()
+    suspend fun aiTeacherStandards(): ApiCall<List<AiStandard>> {
+        val result = aiTeacherApi.getStandards()
+        if (result !is ApiCall.Ok) return result
+        val assigned = PanelSessionStore(context).snapshot().teacher?.assignedStandards.orEmpty()
+        val assignedGrades = assigned
+            .mapNotNull { Regex("\\d+").find(it)?.value?.toIntOrNull() }
+            .toSet()
+        if (assignedGrades.isEmpty()) return result
+        return ApiCall.Ok(result.value.filter { it.value in assignedGrades })
+    }
 
     suspend fun aiTeacherMediums(): ApiCall<List<AiMedium>> = aiTeacherApi.getMediums()
 
@@ -6083,217 +6091,104 @@ class CanvasViewModel @Inject constructor(
         )
     }
 
-    suspend fun captureSummarizerImage(useSelectedArea: Boolean): ApiCall<Pair<ByteArray, String>> =
-        withContext(Dispatchers.Default) {
-            if (useSelectedArea) {
-                val clip = _snipClipboard.value
-                    ?: return@withContext ApiCall.Err("Capture a region with the Snip tool first.")
-                val file = java.io.File(clip.filePath)
-                if (!file.exists()) return@withContext ApiCall.Err("Snip image is missing — capture again.")
-                val bytes = file.readBytes()
-                return@withContext ApiCall.Ok(scaleImageForSummarizer(bytes, "image/png"))
-            }
-            val bitmap = buildCurrentBoardBitmap() ?: return@withContext ApiCall.Err("Nothing on the board to summarize.")
-            try {
-                val stream = java.io.ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.PNG, 92, stream)
-                ApiCall.Ok(scaleImageForSummarizer(stream.toByteArray(), "image/png"))
-            } finally {
-                bitmap.recycle()
-            }
-        }
-
-    suspend fun summarizeWhiteboard(
-        imageBytes: ByteArray,
-        imageMimeType: String,
-        className: String?
-    ): ApiCall<SummarizerResult> =
-        aiSummarizerApi.summarize(imageBytes, imageMimeType, className, aiTeacherBearerToken())
-
-    fun placeSummarizerOnBoard(result: SummarizerResult, outputLabel: String, worldPoint: Offset) {
-        if (result.status != SummarizerStatus.SUMMARIZED) return
-        val text = buildSummarizerBoardText(result, outputLabel)
-        if (text.isBlank()) return
-        addTextOrSticky(text, worldPoint, isSticky = false)
-    }
-
-    suspend fun generatePptDeck(
+    /** Topic -> title/content/summary slide deck, built server-side into .pptx + .pdf + previews. */
+    suspend fun generatePpt(
         topic: String,
         className: String,
         slideCount: Int,
         includeImages: Boolean,
         style: PptStyle
-    ): ApiCall<PptGenerateResult> =
+    ): ApiCall<PptGenerationResult> =
         pptGeneratorApi.generate(topic, className, slideCount, includeImages, style, aiTeacherBearerToken())
 
-    suspend fun openGeneratedPptxOnCanvas(pptxUrl: String, viewWidth: Float, viewHeight: Float): ApiCall<Unit> =
-        withContext(Dispatchers.IO) {
-            val localPath = storeImage(pptxUrl) ?: return@withContext ApiCall.Err("Could not download the presentation.")
-            val file = java.io.File(localPath)
-            val uri = Uri.fromFile(file)
-            withContext(Dispatchers.Main) {
-                openDocument(uri, viewWidth, viewHeight)
-            }
-            ApiCall.Ok(Unit)
-        }
-
-    suspend fun placePptSlidePreviews(urls: List<String>, center: Offset): List<String> {
-        if (urls.isEmpty()) return emptyList()
-        val ids = mutableListOf<String>()
-        var x = center.x
-        urls.forEach { url ->
-            val (stored, dimensions) = withContext(Dispatchers.IO) {
-                val path = storeImage(url) ?: url
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                if (path.startsWith("/")) {
-                    BitmapFactory.decodeFile(path, bounds)
+    /** Downloads a PPT Generator file (.pptx or .pdf) into Downloads/AvitriSphare. */
+    suspend fun downloadPptFile(url: String, filename: String, mimeType: String): ApiCall<Uri> {
+        return when (val bytes = pptGeneratorApi.downloadBytes(url)) {
+            is ApiCall.Err -> ApiCall.Err(bytes.message)
+            is ApiCall.Ok -> {
+                val uri = withContext(Dispatchers.IO) {
+                    savePptBytesToDownloads(bytes.value, filename, mimeType)
                 }
-                Pair(path, Pair(bounds.outWidth, bounds.outHeight))
+                if (uri != null) ApiCall.Ok(uri) else ApiCall.Err("Could not save the file to Downloads")
             }
-            val imgW = (dimensions.first.toFloat().coerceAtLeast(320f)).coerceAtMost(520f)
-            val imgH = imgW * 0.5625f
-            val stroke = Stroke(
-                points = listOf(Offset(x, center.y), Offset(x + imgW, center.y + imgH)),
-                strokeType = StrokeType.IMAGE,
-                imageUri = stored
-            )
-            commitStroke(stroke)
-            ids.add(stroke.id)
-            x += imgW + 24f
         }
-        return ids
     }
 
-    private fun buildCurrentBoardBitmap(): Bitmap? {
-        val strokes = _state.value.strokes
-        val contentBounds = CanvasTransform.calculateContentBounds(strokes)
-        var bitmapWidth = 2048
-        var bitmapHeight = 1536
-        var scaleFactor = 1f
-        var transX = 0f
-        var transY = 0f
-        if (contentBounds != null && contentBounds.width > 0 && contentBounds.height > 0) {
-            val padding = 100f
-            val paddedWidth = contentBounds.width + padding * 2
-            val paddedHeight = contentBounds.height + padding * 2
-            val maxDim = 3840f
-            val fitScale = kotlin.math.min(1f, maxDim / kotlin.math.max(paddedWidth, paddedHeight))
-            bitmapWidth = (paddedWidth * fitScale).toInt().coerceIn(800, 4096)
-            bitmapHeight = (paddedHeight * fitScale).toInt().coerceIn(600, 4096)
-            scaleFactor = bitmapWidth.toFloat() / paddedWidth
-            transX = -(contentBounds.left - padding) * scaleFactor
-            transY = -(contentBounds.top - padding) * scaleFactor
-        } else if (strokes.isEmpty()) {
-            return null
-        }
-        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bitmap)
-        val bgArgb = when (_state.value.canvasBackground) {
-            CanvasBackground.DARK -> 0xFF171717.toInt()
-            CanvasBackground.GRAPH -> 0xFFF7FBFF.toInt()
-            else -> 0xFFFFFFFF.toInt()
-        }
-        canvas.drawColor(bgArgb)
-        val paint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            style = android.graphics.Paint.Style.STROKE
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-        }
-        strokes.forEach { stroke ->
-            val pointsList = stroke.points
-            if (pointsList.size >= 2) {
-                paint.color = if (stroke.isHighlighter) {
-                    Color(stroke.colorValue).copy(alpha = 0.4f).toArgb()
-                } else {
-                    stroke.colorValue
-                }
-                paint.strokeWidth = stroke.strokeWidth * scaleFactor
-                val path = android.graphics.Path()
-                path.moveTo(pointsList[0].x * scaleFactor + transX, pointsList[0].y * scaleFactor + transY)
-                for (i in 1 until pointsList.size) {
-                    path.lineTo(pointsList[i].x * scaleFactor + transX, pointsList[i].y * scaleFactor + transY)
-                }
-                canvas.drawPath(path, paint)
+    private fun savePptBytesToDownloads(bytes: ByteArray, filename: String, mimeType: String): Uri? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AvitriSphare")
             }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            return uri
         }
-        return bitmap
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        val file = File(dir, filename)
+        file.writeBytes(bytes)
+        return Uri.fromFile(file)
     }
 
-    private fun scaleImageForSummarizer(bytes: ByteArray, mimeType: String, maxBytes: Int = 8 * 1024 * 1024): Pair<ByteArray, String> {
-        if (bytes.size <= maxBytes) return bytes to mimeType
-        var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes to mimeType
-        var w = bmp.width
-        var h = bmp.height
-        while (w > 400 && h > 400) {
-            w = (w * 0.85f).toInt()
-            h = (h * 0.85f).toInt()
-            val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
-            if (scaled !== bmp) bmp.recycle()
-            bmp = scaled
-            val stream = java.io.ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 88, stream)
-            val out = stream.toByteArray()
-            if (out.size <= maxBytes) {
-                bmp.recycle()
-                return out to "image/jpeg"
-            }
+    /**
+     * Opens a generated PPT Generator deck directly on the whiteboard: one page per slide, each
+     * with that slide's rendered preview as its custom background, ready for annotation —
+     * reuses the same per-page custom-background mechanism as the Background panel's "Image"
+     * option (see [setPageBackground]/[addPage]). Returns the number of slides actually placed.
+     */
+    suspend fun openPptOnWhiteboard(slideImageUrls: List<String>): Int {
+        if (slideImageUrls.isEmpty()) return 0
+        val localPaths = withContext(Dispatchers.IO) {
+            slideImageUrls.mapNotNull { storeImage(it) }
         }
-        val stream = java.io.ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 70, stream)
-        bmp.recycle()
-        return stream.toByteArray() to "image/jpeg"
+        localPaths.forEachIndexed { index, path ->
+            if (index > 0) addPage()
+            setPageBackground(CanvasBackground.CUSTOM, path)
+        }
+        return localPaths.size
     }
 
-    private fun buildSummarizerBoardText(result: SummarizerResult, outputLabel: String): String {
-        return when {
-            outputLabel.contains("Flash", ignoreCase = true) -> {
-                buildString {
-                    append("# Flash cards — ").append(result.topic.orEmpty()).append("\n\n")
-                    result.flashCards.orEmpty().forEachIndexed { i, card ->
-                        append("**Q").append(i + 1).append(":** ").append(card.front).append("\n")
-                        append("**A:** ").append(card.back).append("\n\n")
-                    }
-                }
-            }
-            outputLabel.contains("Formula", ignoreCase = true) -> {
-                buildString {
-                    append("# Formula sheet — ").append(result.topic.orEmpty()).append("\n\n")
-                    result.formulaSheet.orEmpty().forEach { entry ->
-                        append("**").append(entry.label).append(":** ").append(entry.formula).append("\n")
-                        entry.notes?.let { append(it).append("\n") }
-                        append("\n")
-                    }
-                }
-            }
-            outputLabel.contains("Exam", ignoreCase = true) -> {
-                val exam = result.examNotes ?: return ""
-                buildString {
-                    append("# Exam notes — ").append(result.topic.orEmpty()).append("\n\n")
-                    append("## Key points\n")
-                    exam.keyPoints.forEach { append("- ").append(it).append("\n") }
-                    if (exam.commonMistakes.isNotEmpty()) {
-                        append("\n## Common mistakes\n")
-                        exam.commonMistakes.forEach { append("- ").append(it).append("\n") }
-                    }
-                    if (exam.likelyQuestions.isNotEmpty()) {
-                        append("\n## Likely questions\n")
-                        exam.likelyQuestions.forEach { append("- ").append(it).append("\n") }
-                    }
-                }
-            }
-            else -> {
-                val notes = result.revisionNotes ?: return ""
-                buildString {
-                    append("# ").append(notes.title).append("\n\n")
-                    notes.sections.forEach { section ->
-                        append("## ").append(section.heading).append("\n")
-                        section.points.forEach { append("- ").append(it).append("\n") }
-                        append("\n")
-                    }
-                }
-            }
-        }.trim()
+    /**
+     * Captures a flat screenshot of the current whiteboard viewport for the AI Summarizer —
+     * reuses the same capture engine as the Crop/Snip tool ([executeUniversalSnip]), but
+     * returns just the file path rather than inserting a stroke onto the board.
+     */
+    fun captureWhiteboardScreenshot(viewport: Rect): String? {
+        val s = _state.value
+        val density = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density)
+        val docFrame = if (s.document != null) {
+            Triple(s.documentFrameX, s.documentFrameY, s.documentFrameScale)
+        } else null
+        val result = ImageSnipEngine.captureUniversalCanvas(
+            context = context,
+            cropRect = viewport,
+            freeformPoints = null,
+            mode = SnipMode.FULL_CANVAS,
+            strokes = s.strokes,
+            background = s.canvasBackground,
+            customBackgroundColor = s.customBackgroundColor,
+            customBackgroundBitmap = null,
+            documentBitmap = _pageBitmap.value,
+            documentFrame = docFrame,
+            showGrid = s.showGrid,
+            dark = s.isDarkCanvas,
+            density = density
+        ) ?: return null
+        return result.filePath
+    }
+
+    /**
+     * Reads a photo/screenshot of the taught whiteboard (or a teacher-selected region of it)
+     * and generates revision notes, flash cards, a formula sheet and exam notes.
+     */
+    suspend fun summarizeWhiteboard(
+        imageBytes: ByteArray,
+        imageMimeType: String = "image/png"
+    ): ApiCall<SummarizerResult> {
+        val className = currentClassroomLabel().takeIf { it.isNotBlank() }
+        return aiSummarizerApi.summarize(imageBytes, imageMimeType, className, aiTeacherBearerToken())
     }
 
     private fun aiTeacherBearerToken(): String =

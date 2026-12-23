@@ -10,7 +10,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** POST /api/v1/ai-summarizer/summarize — multimodal whiteboard → revision materials. */
+/**
+ * AI Summarizer: a photo or screenshot of the taught whiteboard (or a teacher-selected region
+ * of it) in, a full set of revision materials out — revision notes, flash cards, a formula
+ * sheet, and exam-focused notes. Gemini-vision-backed, single call; see
+ * avitrisphare.webapi's ai-summarizer module.
+ */
 class AiSummarizerApi(
     private val client: OkHttpClient,
     private val baseUrl: String
@@ -21,33 +26,32 @@ class AiSummarizerApi(
         className: String?,
         bearer: String
     ): ApiCall<SummarizerResult> {
-        val ext = imageMimeType.substringAfterLast('/', "png")
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             addFormDataPart(
                 "image",
-                "whiteboard.$ext",
+                "board.${imageMimeType.substringAfterLast('/', "png")}",
                 imageBytes.toRequestBody(imageMimeType.toMediaType())
             )
-            if (!className.isNullOrBlank()) {
-                addFormDataPart("className", className)
-            }
+            if (!className.isNullOrBlank()) addFormDataPart("className", className)
         }.build()
 
         return when (val http = postMultipart("/api/v1/ai-summarizer/summarize", body, bearer)) {
             is HttpResult.Failed -> ApiCall.Err(http.message)
-            is HttpResult.Body -> parseSummarizerResponse(http.json)
+            is HttpResult.Body -> parseSummarizerResult(http.json)
         }
     }
 
     private suspend fun postMultipart(path: String, body: MultipartBody, bearer: String?): HttpResult {
         val builder = Request.Builder().url(baseUrl + path).post(body)
         if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
-        val longClient = client.newBuilder()
+        // A single Gemini vision call reading a full-board photo can take a while — well past
+        // the default timeouts used for quick lookups elsewhere.
+        val longTimeoutClient = client.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .callTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
             .build()
-        return exchange(builder.build(), longClient)
+        return exchange(builder.build(), longTimeoutClient)
     }
 
     private suspend fun exchange(request: Request, httpClient: OkHttpClient): HttpResult =

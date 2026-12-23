@@ -1681,6 +1681,9 @@ fun CanvasScreen(
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
     var showFormulaSolver by remember { mutableStateOf(false) }
     var formulaSolverPrefill by remember { mutableStateOf("") }
+    var showPptGenerator by remember { mutableStateOf(false) }
+    var showSummarizer by remember { mutableStateOf(false) }
+    var summarizerScreenshotPath by remember { mutableStateOf<String?>(null) }
     var activeVirtualLabId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeVirtualLabTeacherMode by rememberSaveable { mutableStateOf(false) }
     var imageQuery by remember { mutableStateOf("") }
@@ -4769,6 +4772,21 @@ fun CanvasScreen(
                 formulaSolverPrefill = ""
                 showFormulaSolver = true
             },
+            onOpenPptGenerator = { showPptGenerator = true },
+            onOpenSummarizer = {
+                val viewport = CanvasTransform.calculateViewportWorldBounds(
+                    viewportSize = canvasSize,
+                    scale = canvasScale,
+                    offset = Offset(canvasOffsetX, canvasOffsetY)
+                )
+                val path = viewModel.captureWhiteboardScreenshot(viewport)
+                if (path != null) {
+                    summarizerScreenshotPath = path
+                    showSummarizer = true
+                } else {
+                    Toast.makeText(context, "Couldn't capture the whiteboard.", Toast.LENGTH_SHORT).show()
+                }
+            },
             onYouTube = {
                 youtubeQuery = ""
                 youtubeSearchTerm = ""
@@ -5097,6 +5115,27 @@ fun CanvasScreen(
                     viewModel.placeFormulaSolutionOnBoard(result, center)
                 }
             )
+        }
+
+        if (showPptGenerator) {
+            PptGeneratorDialog(
+                viewModel = viewModel,
+                onDismiss = { showPptGenerator = false }
+            )
+        }
+
+        if (showSummarizer) {
+            val path = summarizerScreenshotPath
+            if (path != null) {
+                AiSummarizerDialog(
+                    viewModel = viewModel,
+                    screenshotPath = path,
+                    onDismiss = {
+                        showSummarizer = false
+                        summarizerScreenshotPath = null
+                    }
+                )
+            }
         }
 
         activeVirtualLabId?.let { labId ->
