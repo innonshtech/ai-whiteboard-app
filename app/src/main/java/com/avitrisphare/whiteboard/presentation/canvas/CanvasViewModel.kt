@@ -366,6 +366,23 @@ private const val SMART_WRITE_KEY = "smart_write"
 private const val SMART_WRITE_LANG_KEY = "smart_write_lang"
 private const val SMART_WRITE_INTERVAL_KEY = "smart_write_interval"
 
+object PendingDoubtBoardPayload {
+    data class Payload(val chapter: String, val question: String, val attachmentUrl: String?)
+
+    @Volatile
+    private var current: Payload? = null
+
+    fun set(chapter: String, question: String, attachmentUrl: String?) {
+        current = Payload(chapter, question, attachmentUrl)
+    }
+
+    fun consume(): Payload? {
+        val item = current
+        current = null
+        return item
+    }
+}
+
 @HiltViewModel
 class CanvasViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -4691,7 +4708,41 @@ class CanvasViewModel @Inject constructor(
                 renderDocumentPage(activePage)
             }
             restoreSplit(loaded)
+            applyPendingDoubtIfAny()
             ensureAutoSave()
+        }
+    }
+
+    private fun applyPendingDoubtIfAny() {
+        val pending = PendingDoubtBoardPayload.consume() ?: return
+        val label = buildString {
+            if (pending.chapter.isNotBlank()) append("Doubt (${pending.chapter}): ")
+            append(pending.question)
+        }.trim()
+        if (label.isNotEmpty()) {
+            addTextOrSticky(label, Offset(120f, 120f), isSticky = true)
+        }
+        val url = pending.attachmentUrl
+        val isImageUrl = !url.isNullOrBlank() &&
+            (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
+            listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp").any {
+                url.substringBefore('?').lowercase().endsWith(it)
+            }
+        if (isImageUrl && url != null) {
+            viewModelScope.launch {
+                val localUri = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val outFile = File(context.cacheDir, "doubt_${System.currentTimeMillis()}.png")
+                        java.net.URL(url).openStream().use { input ->
+                            outFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        Uri.fromFile(outFile).toString()
+                    }.getOrNull()
+                }
+                if (localUri != null) {
+                    addImage(localUri, Offset(120f, 280f))
+                }
+            }
         }
     }
 
