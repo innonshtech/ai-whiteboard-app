@@ -1216,26 +1216,40 @@ data class PanelHomeworkItem(
     val attachments: List<PanelHomeworkAttachment>
 )
 
+data class PanelHomeworkSubmission(
+    val id: String,
+    val studentId: String,
+    val studentName: String,
+    val rollNumber: String,
+    val submittedAt: String,
+    val status: String,
+    val studentNote: String,
+    val attachments: List<PanelHomeworkAttachment>
+)
+
+private fun parseHomeworkAttachments(array: com.google.gson.JsonArray?): List<PanelHomeworkAttachment> {
+    return array
+        ?.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            val a = el.asJsonObject
+            val url = a.str("url") ?: a.str("fileUrl") ?: return@mapNotNull null
+            val name = a.str("name")
+                ?: a.str("fileName")
+                ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "Attachment" }
+            PanelHomeworkAttachment(
+                url = url,
+                name = name,
+                mimeType = a.str("mimeType") ?: a.str("contentType") ?: "",
+                size = a.str("size") ?: a.str("fileSize") ?: ""
+            )
+        }
+        .orEmpty()
+}
+
 fun parseHomeworkList(json: String): ApiCall<List<PanelHomeworkItem>> {
     val rows = jsonObjects(json, "data", "items")
     val list = rows.mapNotNull { o ->
         val id = o.str("id") ?: return@mapNotNull null
-        val attachments = o.getAsJsonArray("attachments")
-            ?.mapNotNull { el ->
-                if (!el.isJsonObject) return@mapNotNull null
-                val a = el.asJsonObject
-                val url = a.str("url") ?: a.str("fileUrl") ?: return@mapNotNull null
-                val name = a.str("name")
-                    ?: a.str("fileName")
-                    ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "Attachment" }
-                PanelHomeworkAttachment(
-                    url = url,
-                    name = name,
-                    mimeType = a.str("mimeType") ?: a.str("contentType") ?: "",
-                    size = a.str("size") ?: a.str("fileSize") ?: ""
-                )
-            }
-            .orEmpty()
         PanelHomeworkItem(
             id = id,
             classroomId = o.str("classroomId").orEmpty(),
@@ -1248,8 +1262,34 @@ fun parseHomeworkList(json: String): ApiCall<List<PanelHomeworkItem>> {
             totalStudents = o.int("totalStudents") ?: 0,
             submittedCount = o.int("submittedCount") ?: 0,
             pendingReviewCount = o.int("pendingReviewCount") ?: 0,
-            attachments = attachments
+            attachments = parseHomeworkAttachments(o.getAsJsonArray("attachments"))
         )
     }
     return ApiCall.Ok(list)
+}
+
+fun parseHomeworkSubmissions(json: String): ApiCall<List<PanelHomeworkSubmission>> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val data = root.obj("data") ?: root
+        val rows = data.getAsJsonArray("submissions")
+            ?.mapNotNull { el -> if (el.isJsonObject) el.asJsonObject else null }
+            .orEmpty()
+        val list = rows.mapNotNull { s ->
+            val id = s.str("id") ?: return@mapNotNull null
+            PanelHomeworkSubmission(
+                id = id,
+                studentId = s.str("studentId").orEmpty(),
+                studentName = s.str("studentName") ?: "Student",
+                rollNumber = s.str("rollNumber").orEmpty(),
+                submittedAt = s.str("submittedAt").orEmpty(),
+                status = (s.str("status") ?: "PENDING").uppercase(java.util.Locale.ROOT),
+                studentNote = s.str("studentNote") ?: s.str("textResponse") ?: "",
+                attachments = parseHomeworkAttachments(s.getAsJsonArray("attachments"))
+            )
+        }
+        ApiCall.Ok(list)
+    } catch (_: Exception) {
+        ApiCall.Err("Could not load student submissions")
+    }
 }

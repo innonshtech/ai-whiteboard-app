@@ -4,7 +4,9 @@ import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelHomeworkAttachment
 import com.avitrisphare.whiteboard.data.remote.PanelHomeworkItem
 import com.avitrisphare.whiteboard.data.remote.parseHomeworkList
+import com.avitrisphare.whiteboard.data.remote.parseHomeworkSubmissions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,5 +92,50 @@ class HomeworkFilterAndPreviewTest {
         assertEquals(AttachmentKind.TEXT, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.txt", "a.txt", "text/plain", "")))
         assertEquals(AttachmentKind.DOCX, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.docx", "a.docx", "", "")))
         assertEquals(AttachmentKind.UNSUPPORTED, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.zip", "a.zip", "application/zip", "")))
+    }
+
+    @Test
+    fun `parseHomeworkSubmissions parses submitted and pending students with note fallback`() {
+        val json = """
+            {
+              "data": {
+                "id": "hw-1",
+                "submissions": [
+                  {
+                    "id": "sub-1",
+                    "studentId": "stu-1",
+                    "studentName": "Aarav Sharma",
+                    "rollNumber": "01",
+                    "submittedAt": "2026-12-24T10:00:00.000Z",
+                    "status": "SUBMITTED",
+                    "textResponse": "Done Q1 to Q5",
+                    "attachments": [
+                      { "url": "https://cdn.example/ans.pdf", "name": "ans.pdf", "mimeType": "application/pdf", "size": "200 KB" }
+                    ]
+                  },
+                  {
+                    "id": "pending-stu-2",
+                    "studentId": "stu-2",
+                    "studentName": "Diya Patel",
+                    "rollNumber": "02",
+                    "submittedAt": null,
+                    "status": "PENDING",
+                    "textResponse": null,
+                    "attachments": []
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = parseHomeworkSubmissions(json)
+        assertTrue(result is ApiCall.Ok)
+        val list = (result as ApiCall.Ok).value
+        assertEquals(2, list.size)
+        assertEquals("Aarav Sharma", list[0].studentName)
+        assertEquals("Done Q1 to Q5", list[0].studentNote)
+        assertEquals(1, list[0].attachments.size)
+        assertTrue(isSubmissionSubmitted(list[0].status))
+        assertFalse(isSubmissionSubmitted(list[1].status))
     }
 }
