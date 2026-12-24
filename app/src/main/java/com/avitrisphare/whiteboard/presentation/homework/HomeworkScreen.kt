@@ -66,9 +66,18 @@ internal fun filterHomeworkForPanel(
     items: List<PanelHomeworkItem>,
     classroomId: String?,
     classroomName: String,
-    subject: String
+    subject: String,
+    allowedSubjects: List<String> = emptyList()
 ): List<PanelHomeworkItem> {
-    val cleanSubject = subject.trim()
+    val cleanAllowed = allowedSubjects
+        .map { it.trim() }
+        .filter { it.isNotBlank() && !it.equals("Class", ignoreCase = true) }
+    val cleanSubject = subject.trim().takeIf { it.isNotBlank() && !it.equals("Class", ignoreCase = true) }
+    val effectiveSubjects = when {
+        cleanAllowed.isNotEmpty() -> cleanAllowed
+        cleanSubject != null -> listOf(cleanSubject)
+        else -> emptyList()
+    }
     return items.filter { item ->
         val classMatches = when {
             !classroomId.isNullOrBlank() && item.classroomId.isNotBlank() ->
@@ -77,8 +86,8 @@ internal fun filterHomeworkForPanel(
                 item.classroomName.equals(classroomName, ignoreCase = true)
             else -> true
         }
-        val subjectMatches = cleanSubject.isBlank() ||
-            item.subject.equals(cleanSubject, ignoreCase = true)
+        val subjectMatches = effectiveSubjects.isEmpty() ||
+            effectiveSubjects.any { item.subject.equals(it, ignoreCase = true) }
         val notDraft = !item.status.equals("DRAFT", ignoreCase = true)
         classMatches && subjectMatches && notDraft
     }
@@ -136,13 +145,17 @@ fun HomeworkScreen(
             preferredClassroomId = classroomId,
             classroomName = classroomName
         )
+        val liveSubjects = panelApi.getUserSubjects(teacher.accessToken)
+            ?.takeIf { it.isNotEmpty() }
+            ?: teacher.subjects
         when (val res = panelApi.getHomeworkList(teacher.accessToken, resolvedClassId)) {
             is ApiCall.Ok -> {
                 homeworkList = filterHomeworkForPanel(
                     items = res.value,
                     classroomId = resolvedClassId ?: classroomId,
                     classroomName = classroomName,
-                    subject = subject
+                    subject = subject,
+                    allowedSubjects = liveSubjects
                 )
             }
             is ApiCall.Err -> {

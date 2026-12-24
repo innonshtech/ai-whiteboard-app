@@ -58,6 +58,32 @@ class HomeworkFilterAndPreviewTest {
     }
 
     @Test
+    fun `filterHomeworkForPanel matches any of teacher assigned subjects and ignores Class placeholder`() {
+        val items = listOf(
+            PanelHomeworkItem("1", "cls-10a", "10-A", "Math", "Algebra", "", "", "ACTIVE", 30, 5, 2, emptyList()),
+            PanelHomeworkItem("2", "cls-10a", "10-A", "Physical Education", "Track", "", "", "ACTIVE", 30, 5, 2, emptyList()),
+            PanelHomeworkItem("3", "cls-10a", "10-A", "Science", "Other", "", "", "ACTIVE", 30, 5, 2, emptyList())
+        )
+
+        val multiSubject = filterHomeworkForPanel(
+            items = items,
+            classroomId = "cls-10a",
+            classroomName = "10-A",
+            subject = "Physical Education",
+            allowedSubjects = listOf("Physical Education", "Math")
+        )
+        assertEquals(listOf("1", "2"), multiSubject.map { it.id })
+
+        val placeholderSubject = filterHomeworkForPanel(
+            items = items,
+            classroomId = "cls-10a",
+            classroomName = "10-A",
+            subject = "Class"
+        )
+        assertEquals(listOf("1", "2", "3"), placeholderSubject.map { it.id })
+    }
+
+    @Test
     fun `detectAttachmentKind classifies image, pdf, text, docx, and unsupported`() {
         assertEquals(AttachmentKind.IMAGE, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.png", "a.png", "image/png", "")))
         assertEquals(AttachmentKind.PDF, detectAttachmentKind(PanelHomeworkAttachment("https://x/a.pdf", "a.pdf", "application/pdf", "")))

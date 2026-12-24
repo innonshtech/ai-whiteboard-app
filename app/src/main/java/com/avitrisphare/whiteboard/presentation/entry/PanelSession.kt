@@ -99,7 +99,12 @@ class PanelSessionStore(context: Context) {
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
                     ?: emptyList(),
-                schoolId = prefs.getString(KEY_TEACHER_SCHOOL_ID, null)
+                schoolId = prefs.getString(KEY_TEACHER_SCHOOL_ID, null),
+                subjects = prefs.getString(KEY_SUBJECTS, null)
+                    ?.split(SUBJECTS_SEPARATOR)
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: emptyList()
             )
         }
     )
@@ -154,6 +159,7 @@ class PanelSessionStore(context: Context) {
             .putString(KEY_SCHOOL_BOARD, teacher.schoolBoard)
             .putString(KEY_ASSIGNED_STANDARDS, teacher.assignedStandards.joinToString(","))
             .putString(KEY_TEACHER_SCHOOL_ID, teacher.schoolId)
+            .putString(KEY_SUBJECTS, teacher.subjects.joinToString(SUBJECTS_SEPARATOR))
             .apply()
     }
 
@@ -180,6 +186,7 @@ class PanelSessionStore(context: Context) {
             .remove(KEY_SCHOOL_BOARD)
             .remove(KEY_ASSIGNED_STANDARDS)
             .remove(KEY_TEACHER_SCHOOL_ID)
+            .remove(KEY_SUBJECTS)
             .apply()
     }
 
@@ -210,6 +217,8 @@ class PanelSessionStore(context: Context) {
         private const val KEY_NAME = "teacher_name"
         private const val KEY_EMAIL = "teacher_email"
         private const val KEY_SUBJECT = "teacher_subject"
+        private const val KEY_SUBJECTS = "teacher_subjects"
+        private const val SUBJECTS_SEPARATOR = "\u001F"
         private const val KEY_ACCESS = "access_token"
         private const val KEY_REFRESH = "refresh_token"
         private const val KEY_SCHOOL_BOARD = "school_board"

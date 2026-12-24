@@ -48,7 +48,8 @@ data class PanelTeacher(
     val schoolBoard: String? = null,
     val assignedStandards: List<String> = emptyList(),
     val schoolId: String? = null,
-    val classroomIds: List<String> = emptyList()
+    val classroomIds: List<String> = emptyList(),
+    val subjects: List<String> = emptyList()
 )
 
 data class TeacherSelfProfile(
@@ -232,13 +233,13 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
     } else {
         root.str("accessToken").orEmpty()
     }
-    val subjects = user?.getAsJsonArray("subjects")
-    val subject = subjects
-        ?.takeIf { it.size() > 0 }
-        ?.get(0)
-        ?.asString
-        ?.takeIf { it.isNotBlank() }
-        ?: "Class"
+    val subjectList = user?.getAsJsonArray("subjects")
+        ?.mapNotNull { el ->
+            el.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        ?.distinct()
+        ?: emptyList()
+    val subject = subjectList.firstOrNull() ?: "Class"
     val assignedStandards = user?.getAsJsonArray("classrooms")
         ?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("standard")?.takeIf { it.isNotBlank() } }
         ?.distinct()
@@ -253,7 +254,8 @@ private fun teacherFrom(root: JsonObject, nestedToken: Boolean): PanelTeacher {
         schoolBoard = user?.str("schoolBoard"),
         assignedStandards = assignedStandards,
         schoolId = user?.str("schoolId"),
-        classroomIds = user?.let { classroomIdsFrom(it) } ?: emptyList()
+        classroomIds = user?.let { classroomIdsFrom(it) } ?: emptyList(),
+        subjects = subjectList
     )
 }
 
@@ -271,6 +273,21 @@ fun parseUserClassroomIds(json: String): List<String> {
     return try {
         val root = JsonParser.parseString(json).asJsonObject
         classroomIdsFrom(root.obj("user") ?: root)
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+fun parseUserSubjects(json: String): List<String> {
+    return try {
+        val root = JsonParser.parseString(json).asJsonObject
+        val user = root.obj("user") ?: root
+        user.getAsJsonArray("subjects")
+            ?.mapNotNull { el ->
+                el.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            ?.distinct()
+            ?: emptyList()
     } catch (_: Exception) {
         emptyList()
     }
@@ -410,22 +427,28 @@ fun buildClassBriefing(
         }
 
     val homeworkItems = jsonObjects(homeworkJson, "data", "items")
-    val toReview = homeworkItems
-        .filter { item ->
-            val id = item.str("classroomId")
-            val name = item.str("classroomName")
-            when {
-                classroomId != null && id == classroomId -> true
-                name.equals(classroomName, ignoreCase = true) -> true
-                classroomId == null && name.isNullOrBlank() && id.isNullOrBlank() -> true
-                else -> false
-            }
+    val matchingHomework = homeworkItems.filter { item ->
+        val id = item.str("classroomId")
+        val name = item.str("classroomName")
+        when {
+            classroomId != null && id == classroomId -> true
+            name.equals(classroomName, ignoreCase = true) -> true
+            classroomId == null && name.isNullOrBlank() && id.isNullOrBlank() -> true
+            else -> false
         }
-        .sumOf { it.int("pendingReviewCount") ?: 0 }
-    val homeworkLabel = when (toReview) {
-        0 -> "Nothing to review"
-        1 -> "1 to review"
-        else -> "$toReview to review"
+    }
+    val toReview = matchingHomework.sumOf { it.int("pendingReviewCount") ?: 0 }
+    val activeCount = matchingHomework.count { item ->
+        val status = item.str("status")
+        !status.equals("DRAFT", ignoreCase = true) &&
+            !status.equals("CLOSED", ignoreCase = true) &&
+            !status.equals("ARCHIVED", ignoreCase = true)
+    }
+    val homeworkLabel = when {
+        toReview == 1 -> "1 to review"
+        toReview > 1 -> "$toReview to review"
+        activeCount > 0 -> "$activeCount active"
+        else -> "Nothing to review"
     }
 
     val todayName = java.text.SimpleDateFormat("EEEE", java.util.Locale.ENGLISH)
