@@ -88,13 +88,25 @@ class PanelApi(
     }
 
     private suspend fun enrichTeacherFromMe(teacher: PanelTeacher): PanelTeacher {
-        if (!teacher.schoolId.isNullOrBlank() && teacher.classroomIds.isNotEmpty()) return teacher
+        if (!teacher.schoolId.isNullOrBlank() && teacher.classroomIds.isNotEmpty() && teacher.subjects.isNotEmpty()) {
+            return teacher
+        }
         return when (val me = get("/api/v1/users/me", teacher.accessToken)) {
             is HttpResult.Failed -> teacher
-            is HttpResult.Body -> teacher.copy(
-                schoolId = teacher.schoolId ?: parseUserSchoolId(me.json),
-                classroomIds = teacher.classroomIds.ifEmpty { parseUserClassroomIds(me.json) }
-            )
+            is HttpResult.Body -> {
+                val meSubjects = teacher.subjects.ifEmpty { parseUserSubjects(me.json) }
+                val primarySubject = if (teacher.subject.isBlank() || teacher.subject.equals("Class", ignoreCase = true)) {
+                    meSubjects.firstOrNull() ?: teacher.subject
+                } else {
+                    teacher.subject
+                }
+                teacher.copy(
+                    schoolId = teacher.schoolId ?: parseUserSchoolId(me.json),
+                    classroomIds = teacher.classroomIds.ifEmpty { parseUserClassroomIds(me.json) },
+                    subjects = meSubjects,
+                    subject = primarySubject
+                )
+            }
         }
     }
 
@@ -223,6 +235,14 @@ class PanelApi(
             is ApiCall.Ok -> res.value.firstOrNull { it.name.equals(classroomName, ignoreCase = true) }?.id
                 ?: res.value.firstOrNull()?.id
             is ApiCall.Err -> null
+        }
+    }
+
+    suspend fun getUserSubjects(accessToken: String): List<String>? {
+        if (accessToken.isBlank()) return null
+        return when (val me = get("/api/v1/users/me", accessToken)) {
+            is HttpResult.Failed -> null
+            is HttpResult.Body -> parseUserSubjects(me.json)
         }
     }
 

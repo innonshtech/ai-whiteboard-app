@@ -2,6 +2,8 @@ package com.avitrisphare.whiteboard.presentation.canvas
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -142,11 +144,11 @@ fun AiSummarizerDialog(
             contentAlignment = Alignment.Center
         ) {
             AiSplitWorkspace(
-                title = "Summarize",
+                title = stringResource(R.string.util_summarize),
                 subtitle = when (mode) {
                     SummarizerMode.CAPTURE -> "Review the whiteboard capture"
-                    SummarizerMode.LOADING -> "Reading the board..."
-                    SummarizerMode.RESULT -> result?.topic ?: "Review & export"
+                    SummarizerMode.LOADING -> stringResource(R.string.ai_sum_reading_board)
+                    SummarizerMode.RESULT -> result?.topic ?: stringResource(R.string.ai_ws_review_export)
                 },
                 isDark = isDark,
                 onBack = null,
@@ -172,8 +174,8 @@ fun AiSummarizerDialog(
                     when (mode) {
                         SummarizerMode.CAPTURE -> AiDashedPreviewBox(isDark = isDark) {
                             AiEmptyPreviewState(
-                                title = "Revision materials will appear here",
-                                subtitle = "Confirm the capture on the left, then tap Summarize.",
+                                title = stringResource(R.string.ai_sum_rev_empty_title),
+                                subtitle = stringResource(R.string.ai_sum_rev_empty_sub),
                                 isDark = isDark
                             )
                         }
@@ -183,7 +185,7 @@ fun AiSummarizerDialog(
                         ) {
                             AiLoadingState(
                                 isDark = isDark,
-                                label = "Reading the whiteboard...",
+                                label = stringResource(R.string.ai_sum_reading_board),
                                 subtitle = "Generating revision notes, flash cards, a formula sheet and exam notes."
                             )
                         }

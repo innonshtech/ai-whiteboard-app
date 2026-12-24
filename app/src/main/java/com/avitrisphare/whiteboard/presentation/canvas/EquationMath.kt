@@ -308,6 +308,18 @@ fun strokeSelectionBounds(stroke: Stroke): Rect {
     if (stroke.strokeType == StrokeType.TEXT) {
         return stroke.bounds
     }
+    if (stroke.strokeType == StrokeType.STICKER && stroke.points.isNotEmpty()) {
+        val p1 = stroke.points.first()
+        val p2 = stroke.points.last()
+        val left = minOf(p1.x, p2.x)
+        val top = minOf(p1.y, p2.y)
+        val size = if (stroke.points.size >= 2) {
+            maxOf(kotlin.math.abs(p2.x - p1.x), kotlin.math.abs(p2.y - p1.y)).coerceIn(44f, 800f)
+        } else {
+            (stroke.strokeWidth * 12f).coerceIn(48f, 160f)
+        }
+        return Rect(left, top, left + size, top + size)
+    }
     if (stroke.strokeType == StrokeType.EQUATION && stroke.points.isNotEmpty()) {
         val origin = stroke.points.first()
         val size = stroke.strokeWidth.coerceAtLeast(28f)

@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
@@ -193,7 +195,7 @@ fun TimetableScreen(
         ) {
             // 1. TOP HEADER
             IFPScreenHeader(
-                title = "Weekly Timetable",
+                title = stringResource(R.string.weekly_timetable),
                 subtitle = todayDate,
                 onBack = onBack,
                 teacher = teacher,
@@ -228,7 +230,7 @@ fun TimetableScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Daily Schedule",
+                            text = stringResource(R.string.tt_daily_schedule),
                             color = if (selectedView == "TODAY") Color(0xFF2563EB) else Color(0xFF64748B),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -242,7 +244,7 @@ fun TimetableScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Weekly Matrix",
+                            text = stringResource(R.string.tt_weekly_matrix),
                             color = if (selectedView == "WEEKLY") Color(0xFF2563EB) else Color(0xFF64748B),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -277,7 +279,7 @@ fun TimetableScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = day,
+                                    text = localizedDayName(day),
                                     color = if (isSelected) Color(0xFF1D4ED8) else Color(0xFF475569),
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 12.sp
@@ -297,7 +299,7 @@ fun TimetableScreen(
                 } else {
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "6-Day Master Matrix · Synced with School Admin",
+                        text = stringResource(R.string.tt_weekly_matrix_sub),
                         color = Color(0xFF64748B),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -311,7 +313,7 @@ fun TimetableScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Color(0xFF7C3AED))
                         Spacer(Modifier.height(10.dp))
-                        Text("Loading weekly timetable from school server…", color = Color(0xFF64748B), fontSize = 13.sp)
+                        Text(stringResource(R.string.tt_loading), color = Color(0xFF64748B), fontSize = 13.sp)
                     }
                 }
             } else if (loadError != null && allPeriods.isEmpty()) {
@@ -320,7 +322,7 @@ fun TimetableScreen(
                         Text(loadError!!, color = Color(0xFFDC2626), fontSize = 13.sp)
                         Spacer(Modifier.height(10.dp))
                         TextButton(onClick = { reloadNonce++ }) {
-                            Text("Retry", fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                            Text(stringResource(R.string.action_retry), fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
                         }
                     }
                 }
@@ -349,7 +351,7 @@ fun TimetableScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "No periods scheduled for $selectedDayTab. School Admin can publish timetable periods here.",
+                                    text = stringResource(R.string.tt_no_periods_fmt, localizedDayName(selectedDayTab)),
                                     color = Color(0xFF64748B),
                                     fontSize = 13.sp
                                 )
@@ -384,7 +386,7 @@ fun TimetableScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "$selectedDayTab Summary",
+                                    text = stringResource(R.string.tt_day_summary_fmt, localizedDayName(selectedDayTab)),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     color = Color(0xFF0F172A)
@@ -395,15 +397,15 @@ fun TimetableScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column {
-                                        Text("Total Periods", color = Color(0xFF64748B), fontSize = 11.sp)
+                                        Text(stringResource(R.string.tt_total_periods), color = Color(0xFF64748B), fontSize = 11.sp)
                                         Text("${dayPeriods.size}", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFF2563EB))
                                     }
                                     Column {
-                                        Text("Teaching Time", color = Color(0xFF64748B), fontSize = 11.sp)
-                                        Text("${dayPeriods.size * 45} mins", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFF059669))
+                                        Text(stringResource(R.string.tt_teaching_time), color = Color(0xFF64748B), fontSize = 11.sp)
+                                        Text(stringResource(R.string.tt_mins_fmt, dayPeriods.size * 45), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFF059669))
                                     }
                                     Column {
-                                        Text("Classes", color = Color(0xFF64748B), fontSize = 11.sp)
+                                        Text(stringResource(R.string.tt_classes), color = Color(0xFF64748B), fontSize = 11.sp)
                                         Text("${dayPeriods.map { it.className }.distinct().size}", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFF7C3AED))
                                     }
                                 }
@@ -429,7 +431,7 @@ fun TimetableScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Important Academic Dates",
+                                        text = stringResource(R.string.tt_important_dates),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
                                         color = Color(0xFF0F172A)
@@ -753,11 +755,22 @@ private fun DailyPeriodCard(
             )
             Spacer(Modifier.width(5.dp))
             Text(
-                text = if (isLive) "Launch Board Now" else "Start Board",
+                text = if (isLive) stringResource(R.string.tt_launch_board_now) else stringResource(R.string.tt_start_board),
                 color = if (isLive) Color.White else Color(0xFF2563EB),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
             )
         }
     }
+}
+
+@Composable
+private fun localizedDayName(day: String): String = when (day.lowercase(Locale.ENGLISH)) {
+    "monday" -> stringResource(R.string.day_monday)
+    "tuesday" -> stringResource(R.string.day_tuesday)
+    "wednesday" -> stringResource(R.string.day_wednesday)
+    "thursday" -> stringResource(R.string.day_thursday)
+    "friday" -> stringResource(R.string.day_friday)
+    "saturday" -> stringResource(R.string.day_saturday)
+    else -> day
 }

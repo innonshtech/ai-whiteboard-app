@@ -2,6 +2,8 @@ package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,12 +92,12 @@ fun DiagramPanel(
 
     val currentResult = result
     AiSplitWorkspace(
-        title = "Diagram",
-        subtitle = if (placed) "Added to board" else "Labelled visuals",
+        title = stringResource(R.string.ai_tool_diagram),
+        subtitle = if (placed) stringResource(R.string.ai_added_to_board) else stringResource(R.string.ai_diagram_sub),
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (isLoading) null else "Preview",
+        previewTitle = if (isLoading) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
             DiagramInputForm(
@@ -113,7 +115,7 @@ fun DiagramPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Drawing your diagram...",
+                        label = stringResource(R.string.ai_diagram_drawing),
                         subtitle = "Creating a diagram for \"${topic.trim()}\"."
                     )
                 }
@@ -158,8 +160,8 @@ fun DiagramPanel(
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your diagram will appear here",
-                        subtitle = "Describe what to illustrate on the left, then tap Generate.",
+                        title = stringResource(R.string.ai_diagram_empty_title),
+                        subtitle = stringResource(R.string.ai_diagram_empty_sub),
                         isDark = isDark
                     )
                 }
@@ -177,7 +179,7 @@ private fun DiagramInputForm(
 ) {
     Column {
         Text(
-            "COMPOSE",
+            stringResource(R.string.ai_compose),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
@@ -185,7 +187,7 @@ private fun DiagramInputForm(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Topic",
+            stringResource(R.string.ai_topic),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = aiSubColor(isDark)
@@ -194,7 +196,7 @@ private fun DiagramInputForm(
         OutlinedTextField(
             value = topic,
             onValueChange = onTopicChange,
-            placeholder = { Text("e.g. Plant cell, Water cycle…") },
+            placeholder = { Text(stringResource(R.string.ai_diagram_topic_hint)) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -203,13 +205,13 @@ private fun DiagramInputForm(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Generates an illustration of the topic using AI image generation.",
+            stringResource(R.string.ai_diagram_desc),
             fontSize = 11.sp,
             color = aiSubColor(isDark)
         )
         Spacer(Modifier.height(18.dp))
         AiPrimaryButton(
-            text = "Generate diagram",
+            text = stringResource(R.string.ai_diagram_generate),
             useSparkleLogo = true,
             enabled = topic.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
@@ -241,14 +243,14 @@ private fun DiagramPreview(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AiPrimaryButton(
-                text = if (isPlacing) "Adding…" else "Insert on board",
+                text = if (isPlacing) stringResource(R.string.ai_adding) else stringResource(R.string.ai_insert_on_board),
                 useSparkleLogo = true,
                 enabled = !isPlacing,
                 modifier = Modifier.weight(1.25f),
                 onClick = onPlace
             )
             AiSecondaryButton(
-                text = "Regenerate",
+                text = stringResource(R.string.ai_regenerate),
                 isDark = isDark,
                 icon = Icons.Default.Refresh,
                 enabled = !isPlacing,

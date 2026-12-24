@@ -2,6 +2,8 @@ package com.avitrisphare.whiteboard.presentation.virtuallab
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -195,7 +197,7 @@ private fun VirtualLabLibraryContent(
                 ) {
                     if (!isDialog) {
                         IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LibInk)
+                            Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back), tint = LibInk)
                         }
                         Spacer(Modifier.width(6.dp))
                     }
@@ -212,7 +214,7 @@ private fun VirtualLabLibraryContent(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Virtual Labs",
+                            text = stringResource(R.string.virtual_labs_title),
                             color = LibInk,
                             fontSize = if (compactHeader) 18.sp else 20.sp,
                             fontWeight = FontWeight.Bold,
@@ -220,7 +222,7 @@ private fun VirtualLabLibraryContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Interactive classroom simulations · ${labs.size} offline-ready",
+                            text = stringResource(R.string.vlab_subtitle_fmt, labs.size),
                             color = LibMuted,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -238,12 +240,12 @@ private fun VirtualLabLibraryContent(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             TabTogglePill(
-                                text = "Simulations (${labs.size})",
+                                text = stringResource(R.string.vlab_simulations_fmt, labs.size),
                                 selected = activeTab == 0,
                                 onClick = { activeTab = 0 }
                             )
                             TabTogglePill(
-                                text = "Saved Reports (${savedSessions.size})",
+                                text = stringResource(R.string.vlab_saved_reports_fmt, savedSessions.size),
                                 selected = activeTab == 1,
                                 onClick = { activeTab = 1 }
                             )
@@ -253,7 +255,7 @@ private fun VirtualLabLibraryContent(
                     if (isDialog) {
                         Spacer(Modifier.width(6.dp))
                         IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = LibMuted)
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = LibMuted)
                         }
                     }
                 }
@@ -268,13 +270,13 @@ private fun VirtualLabLibraryContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         TabTogglePill(
-                            text = "Simulations (${labs.size})",
+                            text = stringResource(R.string.vlab_simulations_fmt, labs.size),
                             selected = activeTab == 0,
                             onClick = { activeTab = 0 },
                             modifier = Modifier.weight(1f)
                         )
                         TabTogglePill(
-                            text = "Saved Reports (${savedSessions.size})",
+                            text = stringResource(R.string.vlab_saved_reports_fmt, savedSessions.size),
                             selected = activeTab == 1,
                             onClick = { activeTab = 1 },
                             modifier = Modifier.weight(1f)
@@ -314,7 +316,7 @@ private fun VirtualLabLibraryContent(
                         modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
                             if (searchQuery.isEmpty()) {
-                                Text("Search pendulum, titration, onion cell, logic gates, ohm's law…", color = LibMuted, fontSize = 12.5.sp)
+                                Text(stringResource(R.string.vlab_search_hint), color = LibMuted, fontSize = 12.5.sp)
                             }
                             inner()
                         }
@@ -322,7 +324,7 @@ private fun VirtualLabLibraryContent(
                     if (searchQuery.isNotEmpty()) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Clear",
+                            contentDescription = stringResource(R.string.action_clear),
                             tint = LibMuted,
                             modifier = Modifier.size(16.dp).clickable { viewModel.setSearchQuery("") }
                         )
@@ -340,7 +342,7 @@ private fun VirtualLabLibraryContent(
                     FilterChip(
                         selected = selectedSubject == null,
                         onClick = { viewModel.selectSubject(null) },
-                        label = { Text("All Subjects", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
+                        label = { Text(stringResource(R.string.vlab_all_subjects), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFFDBEAFE),
                             selectedLabelColor = Color(0xFF1E3A8A),
@@ -369,8 +371,8 @@ private fun VirtualLabLibraryContent(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.SearchOff, null, tint = LibMuted, modifier = Modifier.size(40.dp))
-                        Text("No matching virtual labs", color = LibInk, fontWeight = FontWeight.SemiBold)
-                        Text("Try clearing your search or switching subject filter.", color = LibMuted, fontSize = 12.sp)
+                        Text(stringResource(R.string.vlab_no_matching), color = LibInk, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.vlab_no_matching_sub), color = LibMuted, fontSize = 12.sp)
                     }
                 }
             } else {
@@ -396,8 +398,8 @@ private fun VirtualLabLibraryContent(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.TableChart, null, tint = LibMuted, modifier = Modifier.size(40.dp))
-                        Text("No saved lab reports yet", color = LibInk, fontWeight = FontWeight.SemiBold)
-                        Text("Open any lab, record observations, and tap Save to Notebook.", color = LibMuted, fontSize = 12.5.sp)
+                        Text(stringResource(R.string.vlab_no_reports), color = LibInk, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.vlab_no_reports_sub), color = LibMuted, fontSize = 12.5.sp)
                     }
                 }
             } else {
@@ -566,7 +568,7 @@ private fun VirtualLabCard(
                     ) {
                         Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Open Lab", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.vlab_open_lab), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onProject,
@@ -577,7 +579,7 @@ private fun VirtualLabCard(
                     ) {
                         Icon(Icons.Default.Fullscreen, null, tint = LibInk, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Project", color = LibInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.vlab_project), color = LibInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

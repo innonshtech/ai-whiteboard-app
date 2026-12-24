@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -107,24 +109,41 @@ fun SummarizerPanel(
     }
 
     AiSplitWorkspace(
-        title = "Summarizer",
-        subtitle = if (phase == SummarizerPhase.PLACED) "Added to the board" else "Notes · cards · exam",
+        title = stringResource(R.string.ai_tool_summarizer),
+        subtitle = if (phase == SummarizerPhase.PLACED) stringResource(R.string.ai_added_to_board) else stringResource(R.string.ai_tool_summarizer_sub),
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (phase == SummarizerPhase.LOADING) null else "Preview",
+        previewTitle = if (phase == SummarizerPhase.LOADING) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
+            val sourceLabels = listOf(
+                stringResource(R.string.ai_sum_whole_board),
+                stringResource(R.string.ai_sum_current_page),
+                stringResource(R.string.ai_sum_selected_area)
+            )
+            val outputLabels = listOf(
+                stringResource(R.string.ai_sum_revision_notes),
+                stringResource(R.string.ai_sum_flash_cards),
+                stringResource(R.string.ai_sum_formula_sheet),
+                stringResource(R.string.ai_sum_exam_notes)
+            )
+            val lengthLabels = listOf(
+                stringResource(R.string.ai_sum_short),
+                stringResource(R.string.ai_quiz_medium),
+                stringResource(R.string.ai_sum_detailed)
+            )
+            val sourceDisplay = sourceLabels.getOrElse(SOURCE_OPTIONS.indexOf(source)) { source }
             Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
                 Text(
-                    "COMPOSE",
+                    stringResource(R.string.ai_compose),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
                     color = aiSubColor(isDark)
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("Source", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Text(stringResource(R.string.ai_sum_source), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
                 Spacer(Modifier.height(6.dp))
                 Box {
                     Row(
@@ -141,13 +160,13 @@ fun SummarizerPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(source, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+                        Text(sourceDisplay, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = aiSubColor(isDark), modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = sourceExpanded, onDismissRequest = { sourceExpanded = false }) {
-                        SOURCE_OPTIONS.forEach { option ->
+                        SOURCE_OPTIONS.forEachIndexed { idx, option ->
                             DropdownMenuItem(
-                                text = { Text(option) },
+                                text = { Text(sourceLabels[idx]) },
                                 onClick = {
                                     source = option
                                     sourceExpanded = false
@@ -174,7 +193,7 @@ fun SummarizerPanel(
                 }
                 Spacer(Modifier.height(18.dp))
                 AiPrimaryButton(
-                    text = "Summarize",
+                    text = stringResource(R.string.util_summarize),
                     useSparkleLogo = true,
                     enabled = phase != SummarizerPhase.LOADING,
                     modifier = Modifier.fillMaxWidth(),
@@ -186,8 +205,8 @@ fun SummarizerPanel(
             when (phase) {
                 SummarizerPhase.INPUT -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your notes will appear here",
-                        subtitle = "Choose a source, then tap Summarize.",
+                        title = stringResource(R.string.ai_sum_empty_title),
+                        subtitle = stringResource(R.string.ai_fill_options_hint),
                         isDark = isDark
                     )
                 }
@@ -197,7 +216,7 @@ fun SummarizerPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Summarizing the board...",
+                        label = stringResource(R.string.ai_sum_summarizing),
                         subtitle = "Turning ${source.lowercase()} into revision materials."
                     )
                 }
@@ -212,7 +231,7 @@ fun SummarizerPanel(
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AiPrimaryButton(
-                                    text = "Insert on board",
+                                    text = stringResource(R.string.ai_insert_on_board),
                                     useSparkleLogo = true,
                                     modifier = Modifier.weight(1.25f),
                                     onClick = {
@@ -221,7 +240,7 @@ fun SummarizerPanel(
                                     }
                                 )
                                 AiSecondaryButton(
-                                    text = "Regenerate",
+                                    text = stringResource(R.string.ai_regenerate),
                                     isDark = isDark,
                                     icon = Icons.Default.Refresh,
                                     modifier = Modifier.weight(0.95f),
@@ -238,7 +257,7 @@ fun SummarizerPanel(
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AiPrimaryButton(
-                            text = "Add another",
+                            text = stringResource(R.string.ai_add_another),
                             useSparkleLogo = true,
                             modifier = Modifier.weight(1.2f),
                             onClick = {
@@ -247,7 +266,7 @@ fun SummarizerPanel(
                                 errorMessage = null
                             }
                         )
-                        AiSecondaryButton(text = "Done", isDark = isDark, modifier = Modifier.weight(0.8f), onClick = onDismiss)
+                        AiSecondaryButton(text = stringResource(R.string.ai_done), isDark = isDark, modifier = Modifier.weight(0.8f), onClick = onDismiss)
                     }
                 }
             }

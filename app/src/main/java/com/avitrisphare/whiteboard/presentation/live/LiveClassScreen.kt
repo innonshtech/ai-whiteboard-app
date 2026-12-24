@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -304,7 +305,7 @@ fun LiveClassScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Back to Class Home",
+                            text = stringResource(R.string.live_back_to_home),
                             color = Color(0xFF0F172A),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
@@ -312,7 +313,7 @@ fun LiveClassScreen(
                     }
 
                     Text(
-                        text = "Pre-Join Hardware & Session Lobby",
+                        text = stringResource(R.string.live_lobby_sub),
                         color = Color(0xFF64748B),
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.sp
@@ -1018,7 +1019,7 @@ private fun StartOrJoinSessionCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Start or Join Live Class",
+                text = stringResource(R.string.live_start_or_join),
                 color = Color(0xFF0F172A),
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp
@@ -1048,7 +1049,7 @@ private fun StartOrJoinSessionCard(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = subject.ifBlank { "Live Class" },
+                        text = subject.ifBlank { stringResource(R.string.live_class_title) },
                         color = Color(0xFF627188),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
@@ -1061,7 +1062,7 @@ private fun StartOrJoinSessionCard(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "Max ${state.seatCap} Seats",
+                        text = stringResource(R.string.home_max_seats_fmt, state.seatCap),
                         color = Color(0xFF2E2466),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
@@ -1156,7 +1157,7 @@ private fun StartOrJoinSessionCard(
             ) {
                 Divider(modifier = Modifier.weight(1f), color = Color(0xFFE2E8F0))
                 Text(
-                    text = "OR START FRESH",
+                    text = stringResource(R.string.live_or_start_fresh),
                     color = Color(0xFF627188),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
@@ -1184,7 +1185,7 @@ private fun StartOrJoinSessionCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (state.busy) "Starting session..." else "Create & Start New Live Class",
+                    text = if (state.busy) "Starting session..." else stringResource(R.string.live_create_start_new),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
@@ -1208,7 +1209,7 @@ private fun StartOrJoinSessionCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Start & Open Whiteboard",
+                    text = stringResource(R.string.live_start_open_board),
                     color = Color(0xFF0F172A),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp
@@ -1228,27 +1229,27 @@ private fun StartOrJoinSessionCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Hardware Readiness Checklist",
+                text = stringResource(R.string.live_hardware_checklist),
                 color = Color(0xFF0F172A),
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
             )
             ChecklistRow(
-                label = "Camera Permission",
+                label = stringResource(R.string.live_cam_permission),
                 granted = state.cameraGranted,
                 grantedText = "Granted",
                 pendingText = "Tap to Allow",
                 onAction = onRequestPermissions
             )
             ChecklistRow(
-                label = "Microphone & Bluetooth",
+                label = stringResource(R.string.live_mic_bluetooth),
                 granted = state.micGranted && state.bluetoothGranted,
                 grantedText = "Ready",
                 pendingText = "Tap to Allow",
                 onAction = onRequestPermissions
             )
             ChecklistRow(
-                label = "Screen Broadcast / MediaProjection",
+                label = stringResource(R.string.live_screen_broadcast),
                 granted = state.projectionReady,
                 grantedText = "Ready",
                 pendingText = "Grant Cast",

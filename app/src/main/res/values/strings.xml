@@ -496,6 +496,453 @@
     <string name="theme_light_short">Light</string>
     <string name="theme_dark_short">Dark</string>
 
+    <!-- Virtual Labs & Class Feature Screens -->
+    <string name="virtual_labs_title">Virtual Labs</string>
+    <string name="virtual_labs_sub">Interactive Physics, Chemistry, Biology &amp; CS simulations with observation tables</string>
+    <string name="virtual_labs_badge">5 Labs · Offline</string>
+    <string name="hw_title">Homework</string>
+    <string name="hw_subtitle_prefix">Assigned from Teacher App</string>
+    <string name="hw_refresh">Refresh</string>
+    <string name="hw_active_tab">Active Homework (%d)</string>
+    <string name="hw_past_tab">Past &amp; Closed (%d)</string>
+    <string name="hw_total_students">Total Students</string>
+    <string name="hw_submitted">Submitted</string>
+    <string name="hw_pending_review">Pending Review</string>
+    <string name="hw_due_date">Due Date</string>
+    <string name="hw_view">View</string>
+    <string name="hw_close">Close</string>
+    <string name="hw_preview">Preview</string>
+    <string name="grading_active_test">Active Test:</string>
+
+    <!-- Whiteboard Sidebar & Chrome -->
+    <string name="sidebar_account">ACCOUNT</string>
+    <string name="sidebar_board_files">BOARD &amp; FILES</string>
+    <string name="sidebar_canvas_tools">CANVAS &amp; TOOLS</string>
+    <string name="sidebar_layout_help">LAYOUT &amp; HELP</string>
+    <string name="menu_mind_map_templates">Mind Map Templates…</string>
+    <string name="tab_activities">Activities</string>
+    <string name="tool_smart_write">Smart Write</string>
+    <string name="tool_shape_rec">Shape Rec</string>
+    <string name="tool_mind_map">Mind Map</string>
+    <string name="tool_3d_model">3D model</string>
+    <string name="duplicate">Duplicate</string>
+    <string name="toast_toolbar_reset">Toolbar reset to default</string>
+    <string name="ink_drawing_mode">DRAWING MODE</string>
+    <string name="ink_drawing_utensils">DRAWING UTENSILS</string>
+    <string name="ink_preset_fmt">Preset: %1$s</string>
+    <string name="ink_intelligent_assist">Intelligent Canvas Assist</string>
+    <string name="ink_shape_snap">Shape Snap</string>
+    <string name="ink_auto_polygon">Auto-polygon</string>
+    <string name="ink_multi_touch">Multi Touch</string>
+    <string name="bg_library_images">Library images</string>
+    <string name="bg_loading_catalog">Loading catalog…</string>
+    <string name="bg_no_admin_backgrounds">No Super Admin backgrounds yet</string>
+    <string name="bg_locked">Locked</string>
+    <string name="bg_canvas_color">Canvas Background Color</string>
+    <string name="bg_custom_color">Custom Color</string>
+    <string name="bg_choose_image_file">Choose image file</string>
+    <string name="bg_color_label">Background Color</string>
+
+    <!-- AI Teacher Menu -->
+    <string name="ai_menu_prompt">What would you like to create?</string>
+    <string name="ai_menu_understanding">Understanding your request…</string>
+    <string name="ai_menu_search_hint">Search AI tool</string>
+    <string name="ai_menu_best_matches">BEST MATCHES</string>
+    <string name="ai_menu_tools">TOOLS</string>
+    <string name="ai_menu_opening_tool">Opening the %1$s tool…</string>
+    <string name="ai_menu_preparing">Preparing %1$s for you.</string>
+    <string name="ai_menu_no_match">No tools match “%1$s”</string>
+    <string name="ai_coming_soon">Coming soon</string>
+    <string name="ai_open_enter">Open ↵</string>
+    <string name="ai_tool_lesson_planner">Lesson Planner</string>
+    <string name="ai_tool_lesson_planner_sub">Full structured plan</string>
+    <string name="ai_tool_quiz_generator">Quiz Generator</string>
+    <string name="ai_tool_quiz_generator_sub">MCQ · T/F · HOTS</string>
+    <string name="ai_tool_explain">Explain</string>
+    <string name="ai_tool_explain_sub">3 levels + examples</string>
+    <string name="ai_tool_worksheet">Worksheet</string>
+    <string name="ai_tool_worksheet_sub">Paper + answer key</string>
+    <string name="ai_tool_mind_map">Mind Map</string>
+    <string name="ai_tool_mind_map_sub">Map · flow · timeline</string>
+    <string name="ai_tool_diagram">Diagram</string>
+    <string name="ai_tool_diagram_sub">Labeled editable SVG</string>
+    <string name="ai_tool_ppt_generator">PPT Generator</string>
+    <string name="ai_tool_ppt_generator_sub">Slides + .pptx</string>
+    <string name="ai_tool_formula_solver">Formula Solver</string>
+    <string name="ai_tool_formula_solver_sub">Steps + graph</string>
+    <string name="ai_tool_summarizer">Summarizer</string>
+    <string name="ai_tool_summarizer_sub">Notes · cards · exam</string>
+
+    <!-- Common Actions -->
+    <string name="action_retry">Retry</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_clear_filters">Clear filters</string>
+    <string name="filter_all">All</string>
+
+    <!-- Attendance Screen -->
+    <string name="att_live_lecture">Live Lecture</string>
+    <string name="att_class_register">Class Register</string>
+    <string name="att_no_live_lecture">No live lecture right now</string>
+    <string name="att_open_class_register">Open Class Register</string>
+    <string name="att_present">Present</string>
+    <string name="att_absent">Absent</string>
+    <string name="att_late_arrival">Late Arrival</string>
+    <string name="att_late">Late</string>
+    <string name="att_percentage">Attendance %</string>
+    <string name="att_search_hint">Search student name or roll…</string>
+    <string name="att_mark_all_present">Mark All Present</string>
+    <string name="att_submit">Submit Attendance</string>
+    <string name="att_syncing">Syncing…</string>
+    <string name="att_could_not_load">Could not load student roster</string>
+    <string name="att_no_students">No students</string>
+    <string name="att_no_matching_students">No matching students</string>
+    <string name="att_remarks">Remarks</string>
+    <string name="att_remarks_for">Remarks for %1$s</string>
+    <string name="att_remarks_prompt">Add optional note for parent notification or attendance record:</string>
+    <string name="att_remarks_placeholder">e.g. Medical leave, Bus delayed, Sports duty…</string>
+    <string name="att_save_remark">Save Remark</string>
+    <string name="att_roll_fmt">Roll: %1$s</string>
+
+    <!-- Timetable Screen -->
+    <string name="tt_daily_schedule">Daily Schedule</string>
+    <string name="tt_weekly_matrix">Weekly Matrix</string>
+    <string name="tt_loading">Loading weekly timetable from school server…</string>
+    <string name="tt_no_periods_fmt">No periods scheduled for %1$s. School Admin can publish timetable periods here.</string>
+    <string name="tt_total_periods">Total Periods</string>
+    <string name="tt_teaching_time">Teaching Time</string>
+    <string name="tt_classes">Classes</string>
+    <string name="tt_important_dates">Important Academic Dates</string>
+    <string name="tt_today">Today</string>
+    <string name="tt_substitute">Substitute</string>
+    <string name="tt_launch_board_now">Launch Board Now</string>
+    <string name="tt_start_board">Start Board</string>
+
+    <!-- Tests & Grading Screen -->
+    <string name="grading_class_avg">Class Average</string>
+    <string name="grading_highest_marks">Highest Marks</string>
+    <string name="grading_pass_rate">Pass Rate</string>
+    <string name="grading_assessments">Assessments</string>
+    <string name="grading_roll_no">Roll No</string>
+    <string name="grading_student_name">Student Name</string>
+    <string name="grading_marks_obtained">Marks Obtained</string>
+    <string name="grading_percentage">Percentage</string>
+    <string name="grading_grade">Grade</string>
+    <string name="grading_attendance">Attendance</string>
+    <string name="grading_no_assessments">No assessments scheduled yet. Create assessments from the Teacher App.</string>
+    <string name="grading_absent_upper">ABSENT</string>
+
+    <!-- Doubts Screen -->
+    <string name="doubts_filter_hint">Filter doubts…</string>
+    <string name="doubts_open">Open</string>
+    <string name="doubts_resolved">Resolved</string>
+    <string name="doubts_none_found">No student doubts found.</string>
+    <string name="doubts_needs_answer">Needs Answer</string>
+    <string name="doubts_explain_on_board">Explain this Doubt on Whiteboard</string>
+    <string name="doubts_explain_sub">Opens this query directly on canvas for live in-class solving</string>
+    <string name="doubts_send_to_board">Send to Board</string>
+    <string name="doubts_answered_by_fmt">Answered by %1$s</string>
+    <string name="doubts_reply_label">Teacher\'s Explanation / Reply</string>
+    <string name="doubts_reply_hint">Type written answer, hint, or formula explanation…</string>
+    <string name="doubts_send_resolve">Send Answer &amp; Resolve</string>
+
+    <!-- Virtual Labs Library -->
+    <string name="vlab_subtitle_fmt">Interactive classroom simulations · %1$d offline-ready</string>
+    <string name="vlab_simulations_fmt">Simulations (%1$d)</string>
+    <string name="vlab_saved_reports_fmt">Saved Reports (%1$d)</string>
+    <string name="vlab_search_hint">Search pendulum, titration, onion cell, logic gates, ohm\'s law…</string>
+    <string name="vlab_all_subjects">All Subjects</string>
+    <string name="vlab_no_matching">No matching virtual labs</string>
+    <string name="vlab_no_matching_sub">Try clearing your search or switching subject filter.</string>
+    <string name="vlab_no_reports">No saved lab reports yet</string>
+    <string name="vlab_no_reports_sub">Open any lab, record observations, and tap Save to Notebook.</string>
+    <string name="vlab_open_lab">Open Lab</string>
+    <string name="vlab_project">Project</string>
+    <string name="vlab_notebook">Notebook</string>
+
+    <!-- 3D Model Library -->
+    <string name="threed_library_title">3D Model Library</string>
+    <string name="threed_library_sub_fmt">Interactive models for the whiteboard · %1$d available</string>
+    <string name="threed_sync_catalog">Sync catalog</string>
+    <string name="threed_preparing">Preparing bundled models…</string>
+    <string name="threed_no_models">No models in this category yet</string>
+    <string name="threed_bundled">Bundled</string>
+    <string name="threed_cloud">Cloud</string>
+    <string name="threed_animated">Animated</string>
+    <string name="threed_downloaded">Downloaded</string>
+    <string name="threed_opening">Opening…</string>
+    <string name="threed_add_to_board">Add to board</string>
+    <string name="threed_ready_offline">Ready offline</string>
+
+    <!-- Homework Screen & Preview -->
+    <string name="hw_empty_sub">Homework assigned from the Teacher App appears here.</string>
+    <string name="hw_attachments_fmt">Attachments (%1$d) — Tap to Preview</string>
+    <string name="hw_due_fmt">Due: %1$s</string>
+    <string name="hw_status_active">ACTIVE</string>
+    <string name="hw_status_completed">COMPLETED</string>
+    <string name="hw_close_preview">Close preview</string>
+    <string name="hw_page_fmt">Page %1$d</string>
+    <string name="hw_page_of_fmt">Page %1$d of %2$d</string>
+
+    <!-- Class Home & Live Class -->
+    <string name="home_interactive_display">Interactive Classroom Display</string>
+    <string name="home_teacher">Teacher</string>
+    <string name="home_untitled_board">Untitled Board</string>
+    <string name="home_new_board">New Board</string>
+    <string name="home_edit_board">Edit board</string>
+    <string name="home_confirm_live_join">Join / Resume Live Class?</string>
+    <string name="home_confirm_live_details">Confirm Live Class Details</string>
+    <string name="home_start_mic_on">Start with Microphone On</string>
+    <string name="home_start_cam_on">Start with Camera On</string>
+    <string name="home_setup_lobby">Setup Lobby</string>
+    <string name="home_confirm_join">Confirm &amp; Join Live</string>
+    <string name="home_confirm_start">Confirm &amp; Start Live</string>
+    <string name="home_broadcasting_live">Broadcasting Live</string>
+    <string name="home_live_active_fmt">Live Session Active · %1$d Students</string>
+    <string name="home_ready_to_start">Ready to Start</string>
+    <string name="home_max_seats_fmt">Max %1$d Seats</string>
+    <string name="home_live_class_webrtc">Live Class (WebRTC)</string>
+    <string name="home_live_class_sub">Broadcast board, HD camera &amp; student audio</string>
+    <string name="home_join_resume_live">Join / Resume Live</string>
+    <string name="home_start_live_class">Start Live Class</string>
+    <string name="live_back_to_home">Back to Class Home</string>
+    <string name="live_lobby_sub">Pre-Join Hardware &amp; Session Lobby</string>
+    <string name="live_cam_audio_check">Camera &amp; Audio Check</string>
+    <string name="live_allow_cam_mic_prompt">Allow camera &amp; microphone to preview your board</string>
+    <string name="live_allow_cam_mic">Allow Camera &amp; Mic</string>
+    <string name="live_cam_turned_off">Camera is turned off</string>
+    <string name="live_mic_on">Mic On</string>
+    <string name="live_mic_off">Mic Off</string>
+    <string name="live_allow_mic">Allow Mic</string>
+    <string name="live_cam_on">Camera On</string>
+    <string name="live_cam_off">Camera Off</string>
+    <string name="live_allow_cam">Allow Cam</string>
+    <string name="live_flip_camera">Flip Camera</string>
+    <string name="live_bluetooth_mic">Bluetooth Mic</string>
+    <string name="live_panel_mic_speaker">Panel Mic &amp; Speaker</string>
+    <string name="live_start_or_join">Start or Join Live Class</string>
+    <string name="live_class_title">Live Class</string>
+    <string name="live_or_start_fresh">OR START FRESH</string>
+    <string name="live_create_start_new">Create &amp; Start New Live Class</string>
+    <string name="live_start_open_board">Start &amp; Open Whiteboard</string>
+    <string name="live_hardware_checklist">Hardware Readiness Checklist</string>
+    <string name="live_cam_permission">Camera Permission</string>
+    <string name="live_mic_bluetooth">Microphone &amp; Bluetooth</string>
+    <string name="live_screen_broadcast">Screen Broadcast / MediaProjection</string>
+    <string name="live_end_class_q">End Live Class?</string>
+    <string name="live_end_class">End Class</string>
+    <string name="live_open_whiteboard">Open Whiteboard</string>
+    <string name="live_share_board">Share Board</string>
+    <string name="live_sharing_board">Sharing Board</string>
+    <string name="live_people_fmt">People (%1$d)</string>
+    <string name="live_hands_fmt">Hands (%1$d)</string>
+    <string name="live_polls">Polls</string>
+    <string name="live_chat">Chat</string>
+    <string name="live_boards">Boards</string>
+    <string name="live_pick">Pick</string>
+    <string name="live_mute_all">Mute All</string>
+    <string name="live_no_students_yet">No students in the meeting yet</string>
+    <string name="live_launch_poll">Launch Live Poll</string>
+    <string name="live_send">Send</string>
+    <string name="live_pick_random">Pick Random Student</string>
+
+    <!-- Additional Whiteboard Chrome, Pen & Timetable Strings -->
+    <string name="util_ai_translator">AI Translator</string>
+    <string name="util_summarize">Summarize</string>
+    <string name="ink_stroke_width">STROKE WIDTH</string>
+    <string name="ink_dual_tone_switch">Dual-Tone Quick Switch</string>
+    <string name="ink_double_tap_switch">Double-tap pen to switch</string>
+    <string name="ink_tip_active_fmt">Tip %1$d (Active)</string>
+    <string name="ink_tip_fmt">Tip %1$d</string>
+    <string name="ink_swap">Swap</string>
+    <string name="ink_palette_matrix">Active Color Palette Matrix</string>
+    <string name="ink_hues_custom">20 Hues + Custom</string>
+    <string name="day_monday">Monday</string>
+    <string name="day_tuesday">Tuesday</string>
+    <string name="day_wednesday">Wednesday</string>
+    <string name="day_thursday">Thursday</string>
+    <string name="day_friday">Friday</string>
+    <string name="day_saturday">Saturday</string>
+    <string name="tt_day_summary_fmt">%1$s Summary</string>
+    <string name="tt_mins_fmt">%1$d mins</string>
+    <string name="tt_weekly_matrix_sub">6-Day Master Matrix · Synced with School Admin</string>
+
+    <!-- Activities & Split Panel -->
+    <string name="util_full">Full</string>
+    <string name="act_flash_cards">Flash Cards</string>
+    <string name="act_spin_wheel">Spin Wheel</string>
+    <string name="act_crossword">Crossword</string>
+    <string name="act_word_search">Word Search</string>
+    <string name="act_quiz">Quiz</string>
+    <string name="split_panel_ink_hint">Each split panel keeps its own ink.</string>
+
+    <!-- AI Teacher Shared & Picker -->
+    <string name="ai_close_fab">Close AI Teacher</string>
+    <string name="ai_choose_topic">Choose a topic</string>
+    <string name="ai_class_fmt">Class %1$d</string>
+    <string name="ai_chapter_fmt">Ch %1$d. %2$s</string>
+    <string name="ai_nothing_here">Nothing here yet</string>
+    <string name="ai_loading">Loading…</string>
+    <string name="ai_preview">Preview</string>
+    <string name="ai_compose">COMPOSE</string>
+    <string name="ai_tap_generate_preview">Tap Generate to preview.</string>
+    <string name="ai_added_to_board">Added to the board</string>
+    <string name="ai_insert_on_board">Insert on board</string>
+    <string name="ai_regenerate">Regenerate</string>
+    <string name="ai_add_another">Add another</string>
+    <string name="ai_done">Done</string>
+    <string name="ai_adding">Adding…</string>
+    <string name="ai_exporting">Exporting…</string>
+    <string name="ai_export_png">Export PNG</string>
+    <string name="ai_export_pdf">Export PDF</string>
+    <string name="ai_topic">Topic</string>
+    <string name="ai_length">Length</string>
+    <string name="ai_type">Type</string>
+    <string name="ai_class">Class</string>
+    <string name="ai_board">Board</string>
+    <string name="ai_fill_options_hint">Fill in the options on the left, then tap Generate.</string>
+
+    <!-- AI Teacher: Diagram -->
+    <string name="ai_diagram_sub">Labelled visuals</string>
+    <string name="ai_diagram_drawing">Drawing your diagram…</string>
+    <string name="ai_diagram_empty_title">Your diagram will appear here</string>
+    <string name="ai_diagram_empty_sub">Describe what to illustrate on the left, then tap Generate.</string>
+    <string name="ai_diagram_topic_hint">e.g. Plant cell, Water cycle…</string>
+    <string name="ai_diagram_desc">Generates an illustration of the topic using AI image generation.</string>
+    <string name="ai_diagram_generate">Generate diagram</string>
+    <string name="ai_diagram_placed">Placed on the whiteboard. Drag, resize, or delete it like any other image.</string>
+
+    <!-- AI Teacher: Explain -->
+    <string name="ai_explain_writing">Writing your explanation…</string>
+    <string name="ai_explain_empty_title">Your explanation will appear here</string>
+    <string name="ai_explain_empty_sub">Fill in the options on the left, then tap Explain.</string>
+    <string name="ai_explain_concept">Concept</string>
+    <string name="ai_explain_level">Level</string>
+    <string name="ai_explain_analogy">Add a real-world analogy</string>
+    <string name="ai_explain_simple">Simple</string>
+    <string name="ai_explain_standard">Standard</string>
+    <string name="ai_explain_indepth">In-depth</string>
+    <string name="ai_explain_analogy_heading">Think of it like…</string>
+
+    <!-- AI Teacher: Lesson Planner -->
+    <string name="ai_lp_grade_subject">Grade &amp; subject</string>
+    <string name="ai_lp_generate">Generate lesson</string>
+    <string name="ai_lp_regenerate">Regenerate lesson</string>
+    <string name="ai_lp_creating">Creating your lesson…</string>
+    <string name="ai_lp_empty_title">Your lesson will appear here</string>
+    <string name="ai_lp_duration">Duration:</string>
+    <string name="ai_lp_objectives">Learning Objectives</string>
+    <string name="ai_lp_teaching_flow">Teaching Flow</string>
+    <string name="ai_lp_teaching_flow_fmt">Teaching Flow (%1$d min)</string>
+    <string name="ai_lp_activities">Classroom Activities</string>
+    <string name="ai_lp_homework">Homework</string>
+    <string name="ai_lp_assessment">Assessment Ideas</string>
+    <string name="ai_lp_outcomes">Expected Learning Outcomes</string>
+    <string name="ai_lp_save_pdf">Save PDF</string>
+    <string name="ai_lp_saving">Saving…</string>
+    <string name="ai_lp_regen_short">Regen</string>
+    <string name="ai_lp_one_per_line">One point per line:</string>
+
+    <!-- AI Teacher: Mind Map -->
+    <string name="ai_mm_concept_map">Concept Map</string>
+    <string name="ai_mm_flowchart">Flowchart</string>
+    <string name="ai_mm_timeline">Timeline</string>
+    <string name="ai_mm_sub">Visual branches &amp; links</string>
+    <string name="ai_mm_mapping">Mapping your topic…</string>
+    <string name="ai_mm_empty_title">Your mind map will appear here</string>
+    <string name="ai_mm_empty_sub">Enter a topic and style on the left, then tap Generate.</string>
+    <string name="ai_mm_topic_hint">e.g. Photosynthesis, The Water Cycle…</string>
+    <string name="ai_mm_generate">Generate map</string>
+
+    <!-- AI Teacher: Quiz Generator -->
+    <string name="ai_quiz_title">Quiz</string>
+    <string name="ai_quiz_writing">Writing questions…</string>
+    <string name="ai_quiz_empty_title">Your quiz will appear here</string>
+    <string name="ai_quiz_empty_sub">Everything editable — tweak anything before you generate.</string>
+    <string name="ai_quiz_topic_upper">TOPIC</string>
+    <string name="ai_quiz_type_upper">QUESTION TYPE</string>
+    <string name="ai_quiz_questions_upper">QUESTIONS</string>
+    <string name="ai_quiz_difficulty_upper">DIFFICULTY</string>
+    <string name="ai_quiz_tf">True / False</string>
+    <string name="ai_quiz_fill_blanks">Fill in the Blanks</string>
+    <string name="ai_quiz_descriptive">Descriptive</string>
+    <string name="ai_quiz_mixed">Mixed</string>
+    <string name="ai_quiz_easy">Easy</string>
+    <string name="ai_quiz_medium">Medium</string>
+    <string name="ai_quiz_hard">Hard</string>
+    <string name="ai_quiz_expert">Expert</string>
+    <string name="ai_quiz_include_key">Include answer key</string>
+    <string name="ai_quiz_generate">Generate quiz</string>
+    <string name="ai_quiz_placing">Placing on board</string>
+
+    <!-- AI Teacher: Summarizer -->
+    <string name="ai_sum_source">Source</string>
+    <string name="ai_sum_output">Output</string>
+    <string name="ai_sum_whole_board">Whole board</string>
+    <string name="ai_sum_current_page">Current page</string>
+    <string name="ai_sum_selected_area">Selected area</string>
+    <string name="ai_sum_revision_notes">Revision notes</string>
+    <string name="ai_sum_flash_cards">Flash cards</string>
+    <string name="ai_sum_formula_sheet">Formula sheet</string>
+    <string name="ai_sum_exam_notes">Exam notes</string>
+    <string name="ai_sum_short">Short</string>
+    <string name="ai_sum_detailed">Detailed</string>
+    <string name="ai_sum_empty_title">Your notes will appear here</string>
+    <string name="ai_sum_summarizing">Summarizing the board…</string>
+    <string name="ai_sum_capture_upper">CAPTURE</string>
+    <string name="ai_sum_select_area">Select just an area</string>
+    <string name="ai_sum_new_capture">New capture</string>
+    <string name="ai_sum_notes_tab">Notes</string>
+    <string name="ai_sum_formulas_tab">Formulas</string>
+    <string name="ai_sum_exam_tab">Exam Notes</string>
+    <string name="ai_sum_rev_empty_title">Revision materials will appear here</string>
+    <string name="ai_sum_rev_empty_sub">Confirm the capture on the left, then tap Summarize.</string>
+    <string name="ai_sum_reading_board">Reading the whiteboard…</string>
+
+    <!-- AI Teacher: Worksheet -->
+    <string name="ai_ws_sub">Printable practice</string>
+    <string name="ai_ws_review_export">Review &amp; export</string>
+    <string name="ai_ws_building">Building your worksheet…</string>
+    <string name="ai_ws_empty_title">Your worksheet will appear here</string>
+    <string name="ai_ws_empty_sub">Fill in the details on the left, then tap Generate.</string>
+    <string name="ai_ws_question_types">Question types</string>
+    <string name="ai_ws_num_questions">Number of questions</string>
+    <string name="ai_ws_marks_per_q">Marks per question</string>
+    <string name="ai_ws_short_ans">Short Answer</string>
+    <string name="ai_ws_long_ans">Long Answer</string>
+    <string name="ai_ws_fill_blank">Fill in the Blank</string>
+
+    <!-- Formula Solver -->
+    <string name="ai_fs_sub">Write or type an equation</string>
+    <string name="ai_fs_handwriting">Handwriting</string>
+    <string name="ai_fs_empty_title">Your solution will appear here</string>
+    <string name="ai_fs_empty_sub">Type an equation on the left, then tap Solve.</string>
+    <string name="ai_fs_reading_solving">Reading &amp; solving…</string>
+    <string name="ai_fs_input_method">Input method</string>
+    <string name="ai_fs_write">Write</string>
+    <string name="ai_fs_type">Type</string>
+    <string name="ai_fs_equation">Equation</string>
+    <string name="ai_fs_recognised">Recognised equation</string>
+    <string name="ai_fs_show">Show</string>
+    <string name="ai_fs_steps">Steps</string>
+    <string name="ai_fs_answer_only">Answer only</string>
+    <string name="ai_fs_include_graph">Include graph</string>
+    <string name="ai_fs_solve">Solve</string>
+    <string name="ai_fs_draw_hint">Draw your equation</string>
+
+    <!-- PPT Generator -->
+    <string name="ai_ppt_sub">Topic to slide deck</string>
+    <string name="ai_ppt_empty_title">Your slide deck will appear here</string>
+    <string name="ai_ppt_building">Building your presentation…</string>
+    <string name="ai_ppt_slides_range">Number of slides (5-20)</string>
+    <string name="ai_ppt_style">Style</string>
+    <string name="ai_ppt_professional">Professional</string>
+    <string name="ai_ppt_colourful">Colourful</string>
+    <string name="ai_ppt_minimal">Minimal</string>
+    <string name="ai_ppt_include_images">Include images</string>
+    <string name="ai_ppt_generate">Generate presentation</string>
+    <string name="ai_ppt_download_pptx">Download .pptx</string>
+    <string name="ai_ppt_open_board">Open on Whiteboard</string>
+
     <!-- Usage plans (AI tokens &amp; live-class minutes) -->
     <string name="usage_quota_ai_title">AI features are paused</string>
     <string name="usage_quota_webrtc_title">Live class is unavailable</string>

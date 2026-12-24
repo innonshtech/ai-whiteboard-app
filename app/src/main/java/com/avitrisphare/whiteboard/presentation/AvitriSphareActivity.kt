@@ -75,6 +75,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -103,6 +104,7 @@ class AvitriSphareActivity : ComponentActivity() {
         Locale.setDefault(locale)
         val config = Configuration(newBase.resources.configuration)
         config.setLocale(locale)
+        config.setLocales(android.os.LocaleList(locale))
         config.setLayoutDirection(locale)
         val ctx = newBase.createConfigurationContext(config)
         super.attachBaseContext(ctx)
@@ -248,15 +250,20 @@ class AvitriSphareActivity : ComponentActivity() {
             val session = remember { PanelSessionStore(this@AvitriSphareActivity) }
             var currentLanguage by remember { mutableStateOf(AppLanguage.fromCode(session.uiLocaleTag())) }
             val onLanguageChange: (AppLanguage) -> Unit = { newLang ->
-                currentLanguage = newLang
-                session.setUiLocaleTag(newLang.code)
-                Locale.setDefault(Locale(newLang.code))
+                if (newLang != currentLanguage) {
+                    currentLanguage = newLang
+                    session.setUiLocaleTag(newLang.code)
+                    val nextLocale = Locale(newLang.code)
+                    Locale.setDefault(nextLocale)
+                    recreate()
+                }
             }
 
             val currentLocale = remember(currentLanguage) { Locale(currentLanguage.code) }
             val localizedConfiguration = remember(currentLanguage) {
                 Configuration(resources.configuration).apply {
                     setLocale(currentLocale)
+                    setLocales(android.os.LocaleList(currentLocale))
                     setLayoutDirection(currentLocale)
                 }
             }
@@ -705,7 +712,8 @@ class AvitriSphareActivity : ComponentActivity() {
                                         activeLicenseKey
                                     )
                                 }
-                                ClassHomeScreen(
+                                key(currentLanguage.code) {
+                                    ClassHomeScreen(
                                     teacher = signedIn,
                                     schoolName = schoolName,
                                     classroomName = classroomName,
@@ -773,6 +781,37 @@ class AvitriSphareActivity : ComponentActivity() {
                                             }
                                         }
                                     },
+                                    onToggleFavoriteBoard = { noteId ->
+                                        scope.launch(Dispatchers.IO) {
+                                            val existing = noteRepository.getNoteById(noteId) ?: return@launch
+                                            noteRepository.updateNote(existing.copy(isFavorite = !existing.isFavorite))
+                                        }
+                                    },
+                                    onDuplicateBoard = { noteId ->
+                                        scope.launch(Dispatchers.IO) {
+                                            val existing = noteRepository.getNoteById(noteId) ?: return@launch
+                                            val newId = UUID.randomUUID().toString()
+                                            val now = System.currentTimeMillis()
+                                            val baseTitle = existing.title.ifBlank { "Untitled" }
+                                            val copy = existing.copy(
+                                                id = newId,
+                                                title = "$baseTitle (copy)",
+                                                createdAt = now,
+                                                updatedAt = now
+                                            )
+                                            val srcFile = java.io.File(filesDir, "strokes_${existing.id}.json")
+                                            if (srcFile.exists()) {
+                                                srcFile.copyTo(java.io.File(filesDir, "strokes_${newId}.json"), overwrite = true)
+                                            }
+                                            noteRepository.insertNote(copy)
+                                        }
+                                    },
+                                    onDeleteBoard = { noteId ->
+                                        scope.launch(Dispatchers.IO) {
+                                            val existing = noteRepository.getNoteById(noteId) ?: return@launch
+                                            noteRepository.deleteNote(existing)
+                                        }
+                                    },
                                     onLogout = {
                                         val token = signedIn.accessToken
                                         scope.launch { panelApi.logout(token) }
@@ -782,8 +821,11 @@ class AvitriSphareActivity : ComponentActivity() {
                                         navController.navigate("qr") {
                                             popUpTo(0) { inclusive = true }
                                         }
-                                    }
+                                    },
+                                    currentLanguage = currentLanguage,
+                                    onLanguageChange = onLanguageChange
                                 )
+                                }
                             }
                         }
                         composable(
@@ -1022,7 +1064,8 @@ class AvitriSphareActivity : ComponentActivity() {
                         }
                         composable("dashboard") {
                             var showNewNoteDialog by remember { mutableStateOf(false) }
-                            
+                            val dashScope = rememberCoroutineScope()
+
                             DashboardScreen(
                                 onNoteClick = { noteId ->
                                     navController.navigate("canvas/$noteId")
@@ -1030,6 +1073,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                 onNewNote = {
                                     showNewNoteDialog = true
                                 },
+                                onBack = { navController.popBackStack() },
                                 onToggleTheme = { isDarkMode = !isDarkMode },
                                 currentLanguage = currentLanguage,
                                 onLanguageChange = onLanguageChange
@@ -1039,7 +1083,7 @@ class AvitriSphareActivity : ComponentActivity() {
                                 NewNoteDialog(
                                     onDismiss = { showNewNoteDialog = false },
                                     onCreate = { title ->
-                                        CoroutineScope(Dispatchers.Main).launch {
+                                        dashScope.launch {
                                             val note = Note(
                                                 id = UUID.randomUUID().toString(),
                                                 title = title.ifBlank { "Untitled" }

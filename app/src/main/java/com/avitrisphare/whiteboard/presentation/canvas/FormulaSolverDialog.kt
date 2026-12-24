@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas as PlatformCanvas
 import android.graphics.Color as PlatformColor
 import android.graphics.Paint as PlatformPaint
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -172,15 +174,15 @@ fun FormulaSolverDialog(
             contentAlignment = Alignment.Center
         ) {
             AiSplitWorkspace(
-                title = "Formula Solver",
-                subtitle = if (mode == FormulaSolverMode.PLACED) "Added to the board" else "Write or type an equation",
+                title = stringResource(R.string.ai_tool_formula_solver),
+                subtitle = if (mode == FormulaSolverMode.PLACED) stringResource(R.string.ai_added_to_board) else stringResource(R.string.ai_fs_sub),
                 isDark = isDark,
                 onBack = null,
                 onClose = onDismiss,
                 previewTitle = when (mode) {
                     FormulaSolverMode.LOADING -> null
-                    FormulaSolverMode.DRAWING -> if (inputMethod == FormulaInputMethod.WRITE) "Handwriting" else "Preview"
-                    FormulaSolverMode.RESULT, FormulaSolverMode.PLACED -> "Preview"
+                    FormulaSolverMode.DRAWING -> if (inputMethod == FormulaInputMethod.WRITE) stringResource(R.string.ai_fs_handwriting) else stringResource(R.string.ai_preview)
+                    FormulaSolverMode.RESULT, FormulaSolverMode.PLACED -> stringResource(R.string.ai_preview)
                 },
                 leftPane = {
                     FormulaComposePane(
@@ -225,8 +227,8 @@ fun FormulaSolverDialog(
                             } else {
                                 AiDashedPreviewBox(isDark = isDark) {
                                     AiEmptyPreviewState(
-                                        title = "Your solution will appear here",
-                                        subtitle = "Type an equation on the left, then tap Solve.",
+                                        title = stringResource(R.string.ai_fs_empty_title),
+                                        subtitle = stringResource(R.string.ai_fs_empty_sub),
                                         isDark = isDark
                                     )
                                 }
@@ -238,7 +240,7 @@ fun FormulaSolverDialog(
                         ) {
                             AiLoadingState(
                                 isDark = isDark,
-                                label = "Reading & solving...",
+                                label = stringResource(R.string.ai_fs_reading_solving),
                                 subtitle = if (inputMethod == FormulaInputMethod.WRITE) {
                                     "Recognising your handwriting, then solving step by step."
                                 } else {
@@ -273,13 +275,13 @@ fun FormulaSolverDialog(
                                     Spacer(Modifier.height(16.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         AiPrimaryButton(
-                                            text = "Add another",
+                                            text = stringResource(R.string.ai_add_another),
                                             useSparkleLogo = true,
                                             modifier = Modifier.weight(1.2f),
                                             onClick = { reset() }
                                         )
                                         AiSecondaryButton(
-                                            text = "Done",
+                                            text = stringResource(R.string.ai_done),
                                             isDark = isDark,
                                             modifier = Modifier.weight(0.8f),
                                             onClick = onDismiss
@@ -312,14 +314,14 @@ private fun FormulaComposePane(
 ) {
     Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
         Text(
-            "COMPOSE",
+            stringResource(R.string.ai_compose),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
             color = aiSubColor(isDark)
         )
         Spacer(Modifier.height(10.dp))
-        Text("Input method", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_fs_input_method), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
         Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier
@@ -330,7 +332,7 @@ private fun FormulaComposePane(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             InputMethodTab(
-                label = "Write",
+                label = stringResource(R.string.ai_fs_write),
                 icon = Icons.Default.Edit,
                 selected = inputMethod == FormulaInputMethod.WRITE,
                 isDark = isDark,
@@ -338,7 +340,7 @@ private fun FormulaComposePane(
                 onClick = { onInputMethodChange(FormulaInputMethod.WRITE) }
             )
             InputMethodTab(
-                label = "Type",
+                label = stringResource(R.string.ai_fs_type),
                 icon = Icons.Default.Keyboard,
                 selected = inputMethod == FormulaInputMethod.TYPE,
                 isDark = isDark,
@@ -348,7 +350,7 @@ private fun FormulaComposePane(
         }
         Spacer(Modifier.height(12.dp))
         if (inputMethod == FormulaInputMethod.TYPE) {
-            Text("Equation", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+            Text(stringResource(R.string.ai_fs_equation), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = typedText,
@@ -361,7 +363,7 @@ private fun FormulaComposePane(
                 modifier = Modifier.fillMaxWidth()
             )
         } else if (!recognizedText.isNullOrBlank()) {
-            Text("Recognised equation", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+            Text(stringResource(R.string.ai_fs_recognised), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier
@@ -397,11 +399,11 @@ private fun FormulaComposePane(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("Show", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_fs_show), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiChoiceChip("Steps", showSteps, isDark) { onShowStepsChange(true) }
-            AiChoiceChip("Answer only", !showSteps, isDark) { onShowStepsChange(false) }
+            AiChoiceChip(stringResource(R.string.ai_fs_steps), showSteps, isDark) { onShowStepsChange(true) }
+            AiChoiceChip(stringResource(R.string.ai_fs_answer_only), !showSteps, isDark) { onShowStepsChange(false) }
         }
         Spacer(Modifier.height(14.dp))
         Row(
@@ -413,12 +415,12 @@ private fun FormulaComposePane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Include graph", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            Text(stringResource(R.string.ai_fs_include_graph), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
             AiGradientSwitch(checked = includeGraph, isDark = isDark)
         }
         Spacer(Modifier.height(16.dp))
         AiPrimaryButton(
-            text = "Solve",
+            text = stringResource(R.string.ai_fs_solve),
             useSparkleLogo = true,
             enabled = canSubmit,
             modifier = Modifier.fillMaxWidth(),

@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -98,12 +100,12 @@ fun MindMapPanel(
 
     val currentResult = result
     AiSplitWorkspace(
-        title = "Mind Map",
-        subtitle = if (placed) "Added to board" else "Visual branches & links",
+        title = stringResource(R.string.ai_tool_mind_map),
+        subtitle = if (placed) stringResource(R.string.ai_added_to_board) else stringResource(R.string.ai_mm_sub),
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (isLoading) null else "Preview",
+        previewTitle = if (isLoading) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
             MindMapInputForm(
@@ -123,7 +125,7 @@ fun MindMapPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Mapping your topic...",
+                        label = stringResource(R.string.ai_mm_mapping),
                         subtitle = "Branching \"${topic.trim()}\" into key ideas."
                     )
                 }
@@ -163,8 +165,8 @@ fun MindMapPanel(
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your mind map will appear here",
-                        subtitle = "Enter a topic and style on the left, then tap Generate.",
+                        title = stringResource(R.string.ai_mm_empty_title),
+                        subtitle = stringResource(R.string.ai_mm_empty_sub),
                         isDark = isDark
                     )
                 }
@@ -185,7 +187,7 @@ private fun MindMapInputForm(
 ) {
     Column {
         Text(
-            "COMPOSE",
+            stringResource(R.string.ai_compose),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
@@ -193,7 +195,7 @@ private fun MindMapInputForm(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Topic",
+            stringResource(R.string.ai_topic),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = aiSubColor(isDark)
@@ -202,7 +204,7 @@ private fun MindMapInputForm(
         OutlinedTextField(
             value = topic,
             onValueChange = onTopicChange,
-            placeholder = { Text("e.g. Photosynthesis, The Water Cycle…") },
+            placeholder = { Text(stringResource(R.string.ai_mm_topic_hint)) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -211,7 +213,7 @@ private fun MindMapInputForm(
         )
         Spacer(Modifier.height(14.dp))
         Text(
-            "Type",
+            stringResource(R.string.ai_type),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = aiSubColor(isDark)
@@ -222,8 +224,14 @@ private fun MindMapInputForm(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AiMindMapType.entries.forEach { candidate ->
+                val label = when (candidate) {
+                    AiMindMapType.CONCEPT_MAP -> stringResource(R.string.ai_mm_concept_map)
+                    AiMindMapType.FLOWCHART -> stringResource(R.string.ai_mm_flowchart)
+                    AiMindMapType.TIMELINE -> stringResource(R.string.ai_mm_timeline)
+                    else -> candidate.displayName
+                }
                 AiChoiceChip(
-                    label = candidate.displayName,
+                    label = label,
                     selected = candidate == type,
                     isDark = isDark,
                     onClick = { onTypeChange(candidate) }
@@ -232,7 +240,7 @@ private fun MindMapInputForm(
         }
         Spacer(Modifier.height(18.dp))
         AiPrimaryButton(
-            text = "Generate map",
+            text = stringResource(R.string.ai_mm_generate),
             useSparkleLogo = true,
             enabled = topic.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),

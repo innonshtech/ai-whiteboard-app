@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,7 +138,7 @@ fun AiTeacherPickerSheet(
         Column(modifier = Modifier.padding(18.dp)) {
             AiPanelHeader(
                 title = toolTitle,
-                subtitle = breadcrumb.ifBlank { "Choose a topic" },
+                subtitle = breadcrumb.ifBlank { stringResource(R.string.ai_choose_topic) },
                 isDark = isDark,
                 onBack = { goBack() },
                 onClose = onDismiss
@@ -147,9 +149,12 @@ fun AiTeacherPickerSheet(
                     isLoading -> AiLoadingState(isDark)
                     errorMessage != null -> AiErrorState(errorMessage.orEmpty(), isDark, onRetry = ::retry)
                     else -> when (step) {
-                        PickerStep.STANDARD -> AiPickerList(standards.orEmpty(), isDark, label = { "Class ${it.value}" }) {
-                            selectedStandard = it
-                            step = PickerStep.MEDIUM
+                        PickerStep.STANDARD -> {
+                            val classFmt = stringResource(R.string.ai_class_fmt)
+                            AiPickerList(standards.orEmpty(), isDark, label = { String.format(classFmt, it.value) }) {
+                                selectedStandard = it
+                                step = PickerStep.MEDIUM
+                            }
                         }
                         PickerStep.MEDIUM -> AiPickerList(mediums.orEmpty(), isDark, label = { it.name }) {
                             selectedMedium = it
@@ -165,9 +170,12 @@ fun AiTeacherPickerSheet(
                             chapters = null
                             step = PickerStep.CHAPTER
                         }
-                        PickerStep.CHAPTER -> AiPickerList(chapters.orEmpty(), isDark, label = { "Ch ${it.chapterNumber}. ${it.name}" }) {
-                            selectedChapter = it
-                            step = PickerStep.TOPIC
+                        PickerStep.CHAPTER -> {
+                            val chFmt = stringResource(R.string.ai_chapter_fmt)
+                            AiPickerList(chapters.orEmpty(), isDark, label = { String.format(chFmt, it.chapterNumber, it.name) }) {
+                                selectedChapter = it
+                                step = PickerStep.TOPIC
+                            }
                         }
                         PickerStep.TOPIC -> AiPickerList(selectedChapter?.topics.orEmpty(), isDark, label = { it.name }) { topic ->
                             val std = selectedStandard
@@ -201,7 +209,7 @@ fun AiTeacherPickerSheet(
 private fun <T> AiPickerList(items: List<T>, isDark: Boolean, label: (T) -> String, onPick: (T) -> Unit) {
     if (items.isEmpty()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Nothing here yet", fontSize = 13.sp, color = aiSubColor(isDark))
+            Text(stringResource(R.string.ai_nothing_here), fontSize = 13.sp, color = aiSubColor(isDark))
         }
         return
     }

@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.canvas
 
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -167,12 +169,12 @@ fun PptGeneratorDialog(
             contentAlignment = Alignment.Center
         ) {
             AiSplitWorkspace(
-                title = "PPT Generator",
-                subtitle = if (mode == PptGeneratorMode.RESULT) "Review & export" else "Topic to slide deck",
+                title = stringResource(R.string.ai_tool_ppt_generator),
+                subtitle = if (mode == PptGeneratorMode.RESULT) stringResource(R.string.ai_ws_review_export) else stringResource(R.string.ai_ppt_sub),
                 isDark = isDark,
                 onBack = null,
                 onClose = onDismiss,
-                previewTitle = if (mode == PptGeneratorMode.LOADING) null else "Preview",
+                previewTitle = if (mode == PptGeneratorMode.LOADING) null else stringResource(R.string.ai_preview),
                 leftPane = {
                     PptGeneratorForm(
                         topic = topic,
@@ -194,8 +196,8 @@ fun PptGeneratorDialog(
                     when (mode) {
                         PptGeneratorMode.FORM -> AiDashedPreviewBox(isDark = isDark) {
                             AiEmptyPreviewState(
-                                title = "Your slide deck will appear here",
-                                subtitle = "Fill in the details on the left, then tap Generate.",
+                                title = stringResource(R.string.ai_ppt_empty_title),
+                                subtitle = stringResource(R.string.ai_ws_empty_sub),
                                 isDark = isDark
                             )
                         }
@@ -205,7 +207,7 @@ fun PptGeneratorDialog(
                         ) {
                             AiLoadingState(
                                 isDark = isDark,
-                                label = "Building your presentation...",
+                                label = stringResource(R.string.ai_ppt_building),
                                 subtitle = "Drafting $slideCount slides on \"${topic.trim()}\" and rendering the files."
                             )
                         }
@@ -270,14 +272,14 @@ private fun PptGeneratorForm(
 ) {
     Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
         Text(
-            "COMPOSE",
+            stringResource(R.string.ai_compose),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
             color = aiSubColor(isDark)
         )
         Spacer(Modifier.height(10.dp))
-        PptFieldLabel("Topic", isDark)
+        PptFieldLabel(stringResource(R.string.ai_topic), isDark)
         OutlinedTextField(
             value = topic,
             onValueChange = onTopicChange,
@@ -289,11 +291,11 @@ private fun PptGeneratorForm(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(14.dp))
-        PptFieldLabel("Class", isDark)
+        PptFieldLabel(stringResource(R.string.ai_class), isDark)
         OutlinedTextField(
             value = className,
             onValueChange = onClassNameChange,
-            placeholder = { Text("Class 6") },
+            placeholder = { Text(stringResource(R.string.ai_class_fmt, 6)) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -301,7 +303,7 @@ private fun PptGeneratorForm(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(14.dp))
-        PptFieldLabel("Number of slides (5-20)", isDark)
+        PptFieldLabel(stringResource(R.string.ai_ppt_slides_range), isDark)
         Spacer(Modifier.height(6.dp))
         PptNumberStepper(
             value = slideCount.toString(),
@@ -310,12 +312,17 @@ private fun PptGeneratorForm(
             onIncrease = { onSlideCountChange(slideCount + 1) }
         )
         Spacer(Modifier.height(14.dp))
-        PptFieldLabel("Style", isDark)
+        PptFieldLabel(stringResource(R.string.ai_ppt_style), isDark)
         Spacer(Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(PptStyle.entries) { candidate ->
+                val styleLabel = when (candidate) {
+                    PptStyle.PROFESSIONAL -> stringResource(R.string.ai_ppt_professional)
+                    PptStyle.COLOURFUL -> stringResource(R.string.ai_ppt_colourful)
+                    PptStyle.MINIMAL -> stringResource(R.string.ai_ppt_minimal)
+                }
                 AiChoiceChip(
-                    label = candidate.displayName,
+                    label = styleLabel,
                     selected = candidate == style,
                     isDark = isDark,
                     onClick = { onStyleChange(candidate) }
@@ -333,7 +340,7 @@ private fun PptGeneratorForm(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                "Include images",
+                stringResource(R.string.ai_ppt_include_images),
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = aiTitleColor(isDark)
@@ -342,7 +349,7 @@ private fun PptGeneratorForm(
         }
         Spacer(Modifier.height(16.dp))
         AiPrimaryButton(
-            text = "Generate presentation",
+            text = stringResource(R.string.ai_ppt_generate),
             useSparkleLogo = true,
             enabled = canGenerate,
             modifier = Modifier.fillMaxWidth(),

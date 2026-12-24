@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -134,18 +136,18 @@ fun LessonPlannerPanel(
 
     val currentPlan = plan
     AiSplitWorkspace(
-        title = "Lesson Planner",
-        subtitle = if (placed) "Added to board" else topic.topicName,
+        title = stringResource(R.string.ai_tool_lesson_planner),
+        subtitle = if (placed) stringResource(R.string.ai_added_to_board) else topic.topicName,
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (isLoading) null else "Preview",
+        previewTitle = if (isLoading) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
             Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
-                Text("COMPOSE", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
+                Text(stringResource(R.string.ai_compose), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
                 Spacer(Modifier.height(10.dp))
-                Text("Topic", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Text(stringResource(R.string.ai_topic), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
                 Spacer(Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
@@ -158,7 +160,7 @@ fun LessonPlannerPanel(
                     Text(topic.topicName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = aiTitleColor(isDark))
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Grade & subject", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Text(stringResource(R.string.ai_lp_grade_subject), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -181,7 +183,7 @@ fun LessonPlannerPanel(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Length", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Text(stringResource(R.string.ai_length), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
                 Spacer(Modifier.height(6.dp))
                 DurationSelectorRow(
                     selectedMinutes = durationMinutes,
@@ -191,7 +193,7 @@ fun LessonPlannerPanel(
                 )
                 Spacer(Modifier.height(16.dp))
                 AiPrimaryButton(
-                    text = if (currentPlan == null) "Generate lesson" else "Regenerate lesson",
+                    text = if (currentPlan == null) stringResource(R.string.ai_lp_generate) else stringResource(R.string.ai_lp_regenerate),
                     useSparkleLogo = true,
                     enabled = !isLoading && regeneratingSection == null && !isSavingRepo,
                     modifier = Modifier.fillMaxWidth(),
@@ -207,7 +209,7 @@ fun LessonPlannerPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Creating your lesson...",
+                        label = stringResource(R.string.ai_lp_creating),
                         subtitle = "Writing objectives, intro and key concepts on \"${topic.topicName}\"."
                     )
                 }
@@ -253,8 +255,8 @@ fun LessonPlannerPanel(
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your lesson will appear here",
-                        subtitle = "Fill in the options on the left, then tap Generate.",
+                        title = stringResource(R.string.ai_lp_empty_title),
+                        subtitle = stringResource(R.string.ai_fill_options_hint),
                         isDark = isDark
                     )
                 }

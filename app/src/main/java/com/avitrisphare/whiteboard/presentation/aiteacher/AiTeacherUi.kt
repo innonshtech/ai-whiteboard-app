@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -187,7 +189,7 @@ fun AiPanelHeader(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         if (onBack != null) {
-            AiHeaderIconButton(Icons.Default.ChevronLeft, isDark, "Back", onBack)
+            AiHeaderIconButton(Icons.Default.ChevronLeft, isDark, stringResource(R.string.back), onBack)
             Spacer(Modifier.width(10.dp))
         }
         if (showSparkleIcon) {
@@ -209,7 +211,7 @@ fun AiPanelHeader(
             }
         }
         Spacer(Modifier.width(8.dp))
-        AiHeaderIconButton(Icons.Default.Close, isDark, "Close", onClose)
+        AiHeaderIconButton(Icons.Default.Close, isDark, stringResource(R.string.close), onClose)
     }
 }
 
@@ -442,7 +444,7 @@ fun AiErrorState(message: String, isDark: Boolean, onRetry: () -> Unit) {
             modifier = Modifier.padding(horizontal = 12.dp)
         )
         Spacer(Modifier.height(12.dp))
-        AiSecondaryButton(text = "Retry", isDark = isDark, icon = Icons.Default.Refresh, onClick = onRetry)
+        AiSecondaryButton(text = stringResource(R.string.action_retry), isDark = isDark, icon = Icons.Default.Refresh, onClick = onRetry)
     }
 }
 
@@ -534,9 +536,10 @@ fun AiDashedPreviewBox(
 @Composable
 fun AiEmptyPreviewState(
     title: String,
-    subtitle: String = "Tap Generate to preview.",
+    subtitle: String = "",
     isDark: Boolean
 ) {
+    val resolvedSubtitle = subtitle.ifBlank { stringResource(R.string.ai_tap_generate_preview) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 16.dp)
@@ -555,7 +558,7 @@ fun AiEmptyPreviewState(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = subtitle,
+            text = resolvedSubtitle,
             fontSize = 12.sp,
             color = aiSubColor(isDark).copy(alpha = 0.75f),
             textAlign = TextAlign.Center
@@ -564,7 +567,8 @@ fun AiEmptyPreviewState(
 }
 
 @Composable
-fun AiAddedToBoardBadge(isDark: Boolean, label: String = "Added to the board") {
+fun AiAddedToBoardBadge(isDark: Boolean, label: String = "") {
+    val resolvedLabel = label.ifBlank { stringResource(R.string.ai_added_to_board) }
     Surface(
         shape = RoundedCornerShape(50),
         color = if (isDark) Color(0xFF0F172A) else Color.White,

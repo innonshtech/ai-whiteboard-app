@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -124,12 +126,12 @@ fun WorksheetPanel(
 
     val currentResult = result
     AiSplitWorkspace(
-        title = "Worksheet",
-        subtitle = if (currentResult != null) "Review & export" else "Printable practice",
+        title = stringResource(R.string.ai_tool_worksheet),
+        subtitle = if (currentResult != null) stringResource(R.string.ai_ws_review_export) else stringResource(R.string.ai_ws_sub),
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (isLoading) null else "Preview",
+        previewTitle = if (isLoading) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
             WorksheetInputForm(
@@ -166,7 +168,7 @@ fun WorksheetPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Building your worksheet...",
+                        label = stringResource(R.string.ai_ws_building),
                         subtitle = "Preparing $numberOfQuestions questions${if (includeAnswerKey) " with an answer key" else ""} on \"${topic.trim()}\"."
                     )
                 }
@@ -184,8 +186,8 @@ fun WorksheetPanel(
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your worksheet will appear here",
-                        subtitle = "Fill in the details on the left, then tap Generate.",
+                        title = stringResource(R.string.ai_ws_empty_title),
+                        subtitle = stringResource(R.string.ai_ws_empty_sub),
                         isDark = isDark
                     )
                 }
@@ -215,9 +217,9 @@ private fun WorksheetInputForm(
     onGenerate: () -> Unit
 ) {
     Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
-        Text("COMPOSE", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_compose), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = aiSubColor(isDark))
         Spacer(Modifier.height(10.dp))
-        FieldLabel("Topic", isDark)
+        FieldLabel(stringResource(R.string.ai_topic), isDark)
         OutlinedTextField(
             value = topic,
             onValueChange = onTopicChange,
@@ -231,11 +233,11 @@ private fun WorksheetInputForm(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(modifier = Modifier.weight(1f)) {
-                FieldLabel("Class", isDark)
+                FieldLabel(stringResource(R.string.ai_class), isDark)
                 OutlinedTextField(
                     value = className,
                     onValueChange = onClassNameChange,
-                    placeholder = { Text("Class 8") },
+                    placeholder = { Text(stringResource(R.string.ai_class_fmt, 8)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -244,7 +246,7 @@ private fun WorksheetInputForm(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                FieldLabel("Board", isDark)
+                FieldLabel(stringResource(R.string.ai_board), isDark)
                 OutlinedTextField(
                     value = board,
                     onValueChange = onBoardChange,
@@ -258,12 +260,19 @@ private fun WorksheetInputForm(
             }
         }
         Spacer(Modifier.height(14.dp))
-        FieldLabel("Question types", isDark)
+        FieldLabel(stringResource(R.string.ai_ws_question_types), isDark)
         Spacer(Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(AiWorksheetQuestionType.entries) { type ->
+                val typeLabel = when (type) {
+                    AiWorksheetQuestionType.TRUE_FALSE -> stringResource(R.string.ai_quiz_tf)
+                    AiWorksheetQuestionType.SHORT_ANSWER -> stringResource(R.string.ai_ws_short_ans)
+                    AiWorksheetQuestionType.LONG_ANSWER -> stringResource(R.string.ai_ws_long_ans)
+                    AiWorksheetQuestionType.FILL_IN_BLANK -> stringResource(R.string.ai_ws_fill_blank)
+                    else -> type.displayName
+                }
                 AiChoiceChip(
-                    label = type.displayName,
+                    label = typeLabel,
                     selected = type in selectedTypes,
                     isDark = isDark,
                     onClick = { onToggleType(type) }
@@ -273,7 +282,7 @@ private fun WorksheetInputForm(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(modifier = Modifier.weight(1f)) {
-                FieldLabel("Number of questions", isDark)
+                FieldLabel(stringResource(R.string.ai_ws_num_questions), isDark)
                 Spacer(Modifier.height(6.dp))
                 NumberStepper(
                     value = numberOfQuestions.toString(),
@@ -283,7 +292,7 @@ private fun WorksheetInputForm(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                FieldLabel("Marks per question", isDark)
+                FieldLabel(stringResource(R.string.ai_ws_marks_per_q), isDark)
                 Spacer(Modifier.height(6.dp))
                 NumberStepper(
                     value = if (marksPerQuestion == marksPerQuestion.toInt().toFloat()) {

@@ -1482,7 +1482,7 @@ fun AvitriSphareWhiteboardChrome(
             }
 
             pageToDeleteIndex?.let { idx ->
-                val pageTitle = state.pageTitles.getOrElse(idx) { "Page ${idx + 1}" }
+                val pageTitle = state.pageTitles.getOrElse(idx) { context.getString(R.string.hw_page_fmt, idx + 1) }
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { pageToDeleteIndex = null },
                     containerColor = if (state.isDarkTheme) Color(0xFF1E293B) else Color.White,
@@ -1515,12 +1515,12 @@ fun AvitriSphareWhiteboardChrome(
             pageMenuIndex?.let { idx ->
                 PageActionsDialog(
                     pageIndex = idx,
-                    title = state.pageTitles.getOrElse(idx) { "Page ${idx + 1}" },
+                    title = state.pageTitles.getOrElse(idx) { context.getString(R.string.hw_page_fmt, idx + 1) },
                     documentOpen = state.document != null,
                     pageCount = state.pageCount,
                     onDismiss = { pageMenuIndex = null },
                     onRename = { viewModel.renamePage(idx, it) },
-                    onDelete = { viewModel.deletePage(idx) },
+                    onDelete = { pageToDeleteIndex = idx },
                     onDuplicate = { viewModel.duplicatePage(idx) },
                     isDark = state.isDarkTheme
                 )
@@ -2415,7 +2415,7 @@ fun AvitriSphareWhiteboardChrome(
                         }
                         PopoverRow(Icons.Default.Image, "Image") { panel = null; onInsertImage() }
                         PopoverRow(Icons.Default.Code, "Web embed") { panel = null; onWebEmbed() }
-                        PopoverRow(Icons.Default.ViewInAr, "3D model") {
+                        PopoverRow(Icons.Default.ViewInAr, stringResource(R.string.tool_3d_model)) {
                             panel = null
                             onOpen3DLibrary()
                         }
@@ -2617,7 +2617,7 @@ fun AvitriSphareWhiteboardChrome(
                             OutlinedButton(
                                 onClick = {
                                     viewModel.resetToolbarTools()
-                                    Toast.makeText(context, "Toolbar reset to default", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.toast_toolbar_reset), Toast.LENGTH_SHORT).show()
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -2644,7 +2644,7 @@ fun AvitriSphareWhiteboardChrome(
                             stringResource(R.string.tab_utilities),
                             stringResource(R.string.tab_lesson),
                             stringResource(R.string.tab_view),
-                            "Activities"
+                            stringResource(R.string.tab_activities)
                         )
                         ToolCategoryTabs(tabs, toolTab) { toolTab = it }
                         Spacer(Modifier.height(8.dp))
@@ -2695,22 +2695,22 @@ fun AvitriSphareWhiteboardChrome(
                                 ToolTile(Icons.Default.Calculate, stringResource(R.string.util_calculator), Color(0xFF0EA5E9), isCalculatorVisible) {
                                     panel = null; onToggleCalculator()
                                 },
-                                ToolTile(Icons.Default.Language, "AI Translator", Color(0xFF6366F1), isTranslatorVisible) {
+                                ToolTile(Icons.Default.Language, stringResource(R.string.util_ai_translator), Color(0xFF6366F1), isTranslatorVisible) {
                                     panel = null; onToggleTranslator()
                                 },
                                 ToolTile(Icons.Default.Science, stringResource(R.string.util_periodic), Color(0xFF10B981), isPeriodicTableVisible) {
                                     panel = null; onTogglePeriodicTable()
                                 },
-                                ToolTile(Icons.Default.Science, "Virtual Labs", Color(0xFF2563EB)) {
+                                ToolTile(Icons.Default.Science, stringResource(R.string.virtual_labs_title), Color(0xFF2563EB)) {
                                     panel = null; onOpenVirtualLabs()
                                 },
-                                ToolTile(Icons.Default.Functions, "Formula Solver", Color(0xFF4F46E5)) {
+                                ToolTile(Icons.Default.Functions, stringResource(R.string.ai_tool_formula_solver), Color(0xFF4F46E5)) {
                                     panel = null; onOpenFormulaSolver()
                                 },
-                                ToolTile(Icons.Default.Slideshow, "PPT Generator", Color(0xFFDC2626)) {
+                                ToolTile(Icons.Default.Slideshow, stringResource(R.string.ai_tool_ppt_generator), Color(0xFFDC2626)) {
                                     panel = null; onOpenPptGenerator()
                                 },
-                                ToolTile(Icons.Default.Summarize, "Summarize", Color(0xFF0D9488)) {
+                                ToolTile(Icons.Default.Summarize, stringResource(R.string.util_summarize), Color(0xFF0D9488)) {
                                     panel = null; onOpenSummarizer()
                                 },
                                 ToolTile(Icons.Default.Curtains, stringResource(R.string.curtain_title), Color(0xFF8B5CF6), isCurtainVisible) {
@@ -2748,7 +2748,7 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                                 if (state.splitCount > 1) {
                                     add(
-                                        ToolTile(Icons.Default.CropFree, "Full", Color(0xFF1F2937)) {
+                                        ToolTile(Icons.Default.CropFree, stringResource(R.string.util_full), Color(0xFF1F2937)) {
                                             viewModel.requestCloseSplit()
                                             panel = null
                                         }
@@ -2756,19 +2756,19 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
                             else -> listOf(
-                                ToolTile(Icons.Default.Style, "Flash Cards", Color(0xFF8B5CF6)) {
+                                ToolTile(Icons.Default.Style, stringResource(R.string.act_flash_cards), Color(0xFF8B5CF6)) {
                                     panel = null; onOpenFlashCards()
                                 },
-                                ToolTile(Icons.Default.Casino, "Spin Wheel", Color(0xFFF59E0B)) {
+                                ToolTile(Icons.Default.Casino, stringResource(R.string.act_spin_wheel), Color(0xFFF59E0B)) {
                                     panel = null; onOpenSpinWheel()
                                 },
-                                ToolTile(Icons.Default.GridOn, "Crossword", Color(0xFF10B981)) {
+                                ToolTile(Icons.Default.GridOn, stringResource(R.string.act_crossword), Color(0xFF10B981)) {
                                     panel = null; onOpenCrossword()
                                 },
-                                ToolTile(Icons.Default.Search, "Word Search", Color(0xFF14B8A6)) {
+                                ToolTile(Icons.Default.Search, stringResource(R.string.act_word_search), Color(0xFF14B8A6)) {
                                     panel = null; onOpenWordSearch()
                                 },
-                                ToolTile(Icons.Default.EmojiEvents, "Quiz", Color(0xFF0EA5E9)) {
+                                ToolTile(Icons.Default.EmojiEvents, stringResource(R.string.act_quiz), Color(0xFF0EA5E9)) {
                                     panel = null; onOpenQuizLeaderboard()
                                 },
                             )
@@ -2790,7 +2790,7 @@ fun AvitriSphareWhiteboardChrome(
                             if (toolTab == 4) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "Each split panel keeps its own ink.",
+                                    stringResource(R.string.split_panel_ink_hint),
                                     fontSize = 11.sp,
                                     color = Color(0xFF6B7280)
                                 )
@@ -3676,7 +3676,7 @@ private fun ToolbarToolItemButton(
         "smart_write" -> {
             DockItem(
                 icon = Icons.Default.Draw,
-                label = "Smart Write",
+                label = stringResource(R.string.tool_smart_write),
                 active = state.smartWriteEnabled,
                 tint = BrandOrange,
                 fillWidth = fillWidth,
@@ -3690,7 +3690,7 @@ private fun ToolbarToolItemButton(
         "shape_rec" -> {
             DockItem(
                 icon = Icons.Default.AutoFixHigh,
-                label = "Shape Rec",
+                label = stringResource(R.string.tool_shape_rec),
                 active = state.isDrawToShapeEnabled,
                 tint = BrandOrange,
                 fillWidth = fillWidth,
@@ -3704,7 +3704,7 @@ private fun ToolbarToolItemButton(
         "flowchart" -> {
             DockItem(
                 icon = Icons.Default.Hub,
-                label = "Mind Map",
+                label = stringResource(R.string.tool_mind_map),
                 active = false,
                 tint = BrandOrange,
                 fillWidth = fillWidth,
@@ -4088,7 +4088,7 @@ private fun PagesThumbnailStrip(
                         val isPageDark = CanvasBackground.fromKey(pageBgKey) == CanvasBackground.DARK
                         PageThumbnail(
                             index = index,
-                            title = state.pageTitles.getOrElse(index) { "Page ${index + 1}" },
+                            title = state.pageTitles.getOrElse(index) { stringResource(R.string.hw_page_fmt, index + 1) },
                             strokes = strokes,
                             selected = index == state.pageIndex,
                             dark = isPageDark,
@@ -4712,13 +4712,13 @@ private fun PageActionsDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Delete",
+                                    contentDescription = stringResource(R.string.delete),
                                     modifier = Modifier.size(16.dp),
                                     tint = if (canDelete) Color(0xFFDC2626) else Color(0xFFDC2626).copy(alpha = 0.35f)
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Delete",
+                                    text = stringResource(R.string.delete),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -4744,13 +4744,13 @@ private fun PageActionsDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Duplicate",
+                                    contentDescription = stringResource(R.string.duplicate),
                                     modifier = Modifier.size(15.dp),
                                     tint = if (canDuplicate) (if (isDark) Color(0xFFF1F5F9) else Color(0xFF334155)) else (if (isDark) Color(0xFFF1F5F9) else Color(0xFF334155)).copy(alpha = 0.35f)
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Duplicate",
+                                    text = stringResource(R.string.duplicate),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -4770,7 +4770,7 @@ private fun PageActionsDialog(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = "Cancel",
+                                    text = stringResource(R.string.cancel),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -4790,7 +4790,7 @@ private fun PageActionsDialog(
                                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                             ) {
                                 Text(
-                                    text = "Save",
+                                    text = stringResource(R.string.save),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )

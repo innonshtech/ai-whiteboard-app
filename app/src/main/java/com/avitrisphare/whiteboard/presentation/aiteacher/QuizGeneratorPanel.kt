@@ -1,6 +1,8 @@
 package com.avitrisphare.whiteboard.presentation.aiteacher
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
+import com.avitrisphare.whiteboard.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -100,16 +102,16 @@ fun QuizGeneratorPanel(
     }
 
     AiSplitWorkspace(
-        title = "Quiz",
+        title = stringResource(R.string.ai_quiz_title),
         subtitle = when (phase) {
             QuizPhase.INPUT -> topic.topicName
             QuizPhase.REVIEW -> "Review & edit · ${questions.size} questions"
-            QuizPhase.PLACING -> "Placing on board"
+            QuizPhase.PLACING -> stringResource(R.string.ai_quiz_placing)
         },
         isDark = isDark,
         onBack = onBack,
         onClose = onDismiss,
-        previewTitle = if (isLoading) null else "Preview",
+        previewTitle = if (isLoading) null else stringResource(R.string.ai_preview),
         modifier = modifier,
         leftPane = {
             QuizInputForm(
@@ -135,7 +137,7 @@ fun QuizGeneratorPanel(
                 ) {
                     AiLoadingState(
                         isDark = isDark,
-                        label = "Writing questions…",
+                        label = stringResource(R.string.ai_quiz_writing),
                         subtitle = "Generating $count ${difficulty.lowercase()} questions on \"${topic.topicName}\"."
                     )
                 }
@@ -173,8 +175,8 @@ fun QuizGeneratorPanel(
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
                     AiEmptyPreviewState(
-                        title = "Your quiz will appear here",
-                        subtitle = "Everything editable — tweak anything before you generate.",
+                        title = stringResource(R.string.ai_quiz_empty_title),
+                        subtitle = stringResource(R.string.ai_quiz_empty_sub),
                         isDark = isDark
                     )
                 }
@@ -223,7 +225,7 @@ private fun QuizInputForm(
     onGenerate: () -> Unit
 ) {
     Column(modifier = Modifier.heightIn(max = AiPanelMaxHeight).verticalScroll(rememberScrollState())) {
-        Text("TOPIC", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_quiz_topic_upper), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = topicName,
@@ -234,24 +236,24 @@ private fun QuizInputForm(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(14.dp))
-        Text("QUESTION TYPE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_quiz_type_upper), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AiChoiceChip("MCQ", questionType == "MCQ", isDark) { onQuestionTypeChange("MCQ") }
-            AiChoiceChip("True / False", questionType == "TRUE_FALSE", isDark) { onQuestionTypeChange("TRUE_FALSE") }
+            AiChoiceChip(stringResource(R.string.ai_quiz_tf), questionType == "TRUE_FALSE", isDark) { onQuestionTypeChange("TRUE_FALSE") }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiChoiceChip("Fill in the Blanks", false, isDark, enabled = false) {}
+            AiChoiceChip(stringResource(R.string.ai_quiz_fill_blanks), false, isDark, enabled = false) {}
             AiChoiceChip("HOTS", false, isDark, enabled = false) {}
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiChoiceChip("Descriptive", false, isDark, enabled = false) {}
-            AiChoiceChip("Mixed", false, isDark, enabled = false) {}
+            AiChoiceChip(stringResource(R.string.ai_quiz_descriptive), false, isDark, enabled = false) {}
+            AiChoiceChip(stringResource(R.string.ai_quiz_mixed), false, isDark, enabled = false) {}
         }
         Spacer(Modifier.height(14.dp))
-        Text("QUESTIONS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_quiz_questions_upper), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             StepperButton("−", enabled = count > 1, isDark = isDark) { onCountChange((count - 1).coerceAtLeast(1)) }
@@ -268,16 +270,16 @@ private fun QuizInputForm(
             Text("1–3", fontSize = 12.sp, color = aiSubColor(isDark))
         }
         Spacer(Modifier.height(14.dp))
-        Text("DIFFICULTY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
+        Text(stringResource(R.string.ai_quiz_difficulty_upper), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = aiSubColor(isDark))
         Spacer(Modifier.height(8.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
-            AiChoiceChip("Easy", difficulty == "EASY", isDark) { onDifficultyChange("EASY") }
-            AiChoiceChip("Medium", difficulty == "MEDIUM", isDark) { onDifficultyChange("MEDIUM") }
-            AiChoiceChip("Hard", difficulty == "HARD", isDark) { onDifficultyChange("HARD") }
-            AiChoiceChip("Expert", false, isDark, enabled = false) {}
+            AiChoiceChip(stringResource(R.string.ai_quiz_easy), difficulty == "EASY", isDark) { onDifficultyChange("EASY") }
+            AiChoiceChip(stringResource(R.string.ai_quiz_medium), difficulty == "MEDIUM", isDark) { onDifficultyChange("MEDIUM") }
+            AiChoiceChip(stringResource(R.string.ai_quiz_hard), difficulty == "HARD", isDark) { onDifficultyChange("HARD") }
+            AiChoiceChip(stringResource(R.string.ai_quiz_expert), false, isDark, enabled = false) {}
         }
         Spacer(Modifier.height(14.dp))
         Row(
@@ -289,12 +291,12 @@ private fun QuizInputForm(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Include answer key", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
+            Text(stringResource(R.string.ai_quiz_include_key), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = aiTitleColor(isDark))
             AiGradientSwitch(checked = showAnswerKey, isDark = isDark)
         }
         Spacer(Modifier.height(16.dp))
         AiPrimaryButton(
-            text = "Generate quiz",
+            text = stringResource(R.string.ai_quiz_generate),
             useSparkleLogo = true,
             enabled = !isGenerating,
             modifier = Modifier.fillMaxWidth(),
@@ -302,7 +304,7 @@ private fun QuizInputForm(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Everything editable — tweak anything before you generate.",
+            stringResource(R.string.ai_quiz_empty_sub),
             fontSize = 11.sp,
             color = aiSubColor(isDark)
         )

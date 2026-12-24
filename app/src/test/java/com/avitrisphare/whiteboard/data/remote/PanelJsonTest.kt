@@ -237,6 +237,26 @@ class PanelJsonTest {
     }
 
     @Test
+    fun classBriefingShowsActiveHomeworkCountWhenZeroPendingReview() {
+        val brief = buildClassBriefing(
+            classroomId = "cls-1",
+            classroomName = "10-A",
+            classesJson = null,
+            lessonsJson = null,
+            attendanceJson = null,
+            homeworkJson = """
+                {
+                  "data": [
+                    { "id": "hw-1", "classroomId": "cls-1", "classroomName": "10-A", "status": "ACTIVE", "pendingReviewCount": 0 },
+                    { "id": "hw-2", "classroomId": "cls-1", "classroomName": "10-A", "status": "DRAFT", "pendingReviewCount": 0 }
+                  ]
+                }
+            """.trimIndent()
+        )
+        assertEquals("1 active", brief.homework)
+    }
+
+    @Test
     fun studentPasswordLoginIsRefused() {
         val result = parseUserLogin(
             """
