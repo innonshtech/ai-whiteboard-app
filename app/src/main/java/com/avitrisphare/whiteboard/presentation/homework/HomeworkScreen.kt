@@ -55,6 +55,7 @@ import com.avitrisphare.whiteboard.data.remote.ApiCall
 import com.avitrisphare.whiteboard.data.remote.PanelApi
 import com.avitrisphare.whiteboard.data.remote.PanelHomeworkAttachment
 import com.avitrisphare.whiteboard.data.remote.PanelHomeworkItem
+import com.avitrisphare.whiteboard.data.remote.PanelHomeworkSubmission
 import com.avitrisphare.whiteboard.data.remote.PanelTeacher
 import com.avitrisphare.whiteboard.presentation.common.IFPScreenHeader
 import java.text.SimpleDateFormat
@@ -92,6 +93,9 @@ internal fun filterHomeworkForPanel(
         classMatches && subjectMatches && notDraft
     }
 }
+
+internal fun isSubmissionSubmitted(status: String): Boolean =
+    !status.equals("PENDING", ignoreCase = true)
 
 private fun formatHomeworkDueDate(raw: String): String {
     if (raw.isBlank()) return "—"
@@ -135,6 +139,7 @@ fun HomeworkScreen(
     var reloadNonce by remember { mutableStateOf(0) }
     var homeworkList by remember { mutableStateOf<List<PanelHomeworkItem>>(emptyList()) }
     var viewingHomework by remember { mutableStateOf<PanelHomeworkItem?>(null) }
+    var viewingSubmission by remember { mutableStateOf<PanelHomeworkSubmission?>(null) }
     var previewingAttachment by remember { mutableStateOf<PanelHomeworkAttachment?>(null) }
 
     LaunchedEffect(teacher.accessToken, classroomId, classroomName, subject, reloadNonce) {
@@ -357,9 +362,32 @@ fun HomeworkScreen(
             }
         }
 
-        // 4. VIEW HOMEWORK DETAIL MODAL (Preview-only attachments)
+        // 4. VIEW HOMEWORK DETAIL MODAL (Preview-only attachments + view-only student submissions)
         val hw = viewingHomework
         if (hw != null) {
+            var submissions by remember(hw.id) { mutableStateOf<List<PanelHomeworkSubmission>>(emptyList()) }
+            var submissionsLoading by remember(hw.id) { mutableStateOf(true) }
+            var submissionsError by remember(hw.id) { mutableStateOf<String?>(null) }
+            var submissionFilter by remember(hw.id) { mutableStateOf("SUBMITTED") }
+
+            LaunchedEffect(hw.id) {
+                submissionsLoading = true
+                submissionsError = null
+                when (val res = panelApi.getHomeworkSubmissions(teacher.accessToken, hw.id)) {
+                    is ApiCall.Ok -> submissions = res.value
+                    is ApiCall.Err -> submissionsError = res.message
+                }
+                submissionsLoading = false
+            }
+
+            val submittedStudents = remember(submissions) {
+                submissions.filter { isSubmissionSubmitted(it.status) }
+            }
+            val notSubmittedStudents = remember(submissions) {
+                submissions.filter { !isSubmissionSubmitted(it.status) }
+            }
+            val visibleStudents = if (submissionFilter == "SUBMITTED") submittedStudents else notSubmittedStudents
+
             AlertDialog(
                 onDismissRequest = { viewingHomework = null },
                 title = {
@@ -495,6 +523,82 @@ fun HomeworkScreen(
                                 }
                             }
                         }
+
+                        // Student Submissions section (Submitted / Not Submitted)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Student Submissions",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = Color(0xFF0F172A)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SubmissionFilterChip(
+                                label = "Submitted (${submittedStudents.size})",
+                                selected = submissionFilter == "SUBMITTED",
+                                activeColor = Color(0xFF059669),
+                                onClick = { submissionFilter = "SUBMITTED" }
+                            )
+                            SubmissionFilterChip(
+                                label = "Not Submitted (${notSubmittedStudents.size})",
+                                selected = submissionFilter == "NOT_SUBMITTED",
+                                activeColor = Color(0xFFD97706),
+                                onClick = { submissionFilter = "NOT_SUBMITTED" }
+                            )
+                        }
+
+                        when {
+                            submissionsLoading -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFF059669)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Loading students...", fontSize = 12.sp, color = Color(0xFF64748B))
+                                }
+                            }
+                            submissionsError != null -> {
+                                Text(
+                                    text = submissionsError ?: "Unable to load submissions",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFDC2626)
+                                )
+                            }
+                            visibleStudents.isEmpty() -> {
+                                Text(
+                                    text = if (submissionFilter == "SUBMITTED") {
+                                        "No students have submitted yet."
+                                    } else {
+                                        "All students have submitted."
+                                    },
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF64748B),
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
+                            else -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    visibleStudents.forEach { sub ->
+                                        HomeworkSubmissionRow(
+                                            submission = sub,
+                                            onClick = {
+                                                if (isSubmissionSubmitted(sub.status)) {
+                                                    viewingSubmission = sub
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 },
                 confirmButton = {
@@ -504,6 +608,16 @@ fun HomeworkScreen(
                 },
                 containerColor = Color.White,
                 shape = RoundedCornerShape(18.dp)
+            )
+        }
+
+        // 4b. READ-ONLY STUDENT SUBMISSION DIALOG (Note + Previewable Files)
+        val activeSubmission = viewingSubmission
+        if (activeSubmission != null) {
+            HomeworkSubmissionDetailDialog(
+                submission = activeSubmission,
+                onPreviewAttachment = { previewingAttachment = it },
+                onDismiss = { viewingSubmission = null }
             )
         }
 
@@ -674,4 +788,254 @@ private fun HomeworkCard(
             )
         }
     }
+}
+
+@Composable
+private fun SubmissionFilterChip(
+    label: String,
+    selected: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) activeColor else Color(0xFFF1F5F9))
+            .border(
+                1.dp,
+                if (selected) activeColor else Color(0xFFE2E8F0),
+                RoundedCornerShape(999.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else Color(0xFF475569),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun HomeworkSubmissionRow(
+    submission: PanelHomeworkSubmission,
+    onClick: () -> Unit
+) {
+    val submitted = isSubmissionSubmitted(submission.status)
+    val badgeBg = when (submission.status) {
+        "REVIEWED" -> Color(0xFFECFDF5)
+        "LATE" -> Color(0xFFFEF3C7)
+        "SUBMITTED" -> Color(0xFFEFF6FF)
+        else -> Color(0xFFF1F5F9)
+    }
+    val badgeFg = when (submission.status) {
+        "REVIEWED" -> Color(0xFF047857)
+        "LATE" -> Color(0xFFB45309)
+        "SUBMITTED" -> Color(0xFF1D4ED8)
+        else -> Color(0xFF64748B)
+    }
+    val badgeLabel = when (submission.status) {
+        "REVIEWED" -> "Reviewed"
+        "LATE" -> "Late"
+        "SUBMITTED" -> "Submitted"
+        else -> "Not Submitted"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFF8FAFC))
+            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(10.dp))
+            .then(if (submitted) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = submission.studentName,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = Color(0xFF0F172A)
+            )
+            val meta = buildList {
+                if (submission.rollNumber.isNotBlank()) add("Roll ${submission.rollNumber}")
+                if (submitted && submission.submittedAt.isNotBlank()) {
+                    add(formatHomeworkDueDate(submission.submittedAt))
+                }
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(text = meta, fontSize = 11.sp, color = Color(0xFF64748B))
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = badgeLabel,
+                    color = badgeFg,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (submitted) {
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "View submission",
+                    tint = Color(0xFF2563EB),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeworkSubmissionDetailDialog(
+    submission: PanelHomeworkSubmission,
+    onPreviewAttachment: (PanelHomeworkAttachment) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = submission.studentName,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A),
+                    fontSize = 16.sp
+                )
+                val subMeta = buildList {
+                    if (submission.rollNumber.isNotBlank()) add("Roll ${submission.rollNumber}")
+                    if (submission.submittedAt.isNotBlank()) add("Submitted ${formatHomeworkDueDate(submission.submittedAt)}")
+                }.joinToString(" · ")
+                if (subMeta.isNotBlank()) {
+                    Text(text = subMeta, fontSize = 12.sp, color = Color(0xFF64748B))
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .width(480.dp)
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF8FAFC))
+                        .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Student Note",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color(0xFF0F172A)
+                    )
+                    Text(
+                        text = submission.studentNote.ifBlank { "No note added by student." },
+                        fontSize = 13.sp,
+                        color = if (submission.studentNote.isBlank()) Color(0xFF64748B) else Color(0xFF1E293B),
+                        lineHeight = 19.sp
+                    )
+                }
+
+                Text(
+                    text = "Uploaded Files / Answers (${submission.attachments.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = Color(0xFF0F172A)
+                )
+
+                if (submission.attachments.isEmpty()) {
+                    Text(
+                        text = "No files attached by student.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B)
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        submission.attachments.forEach { attachment ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF0FDF4))
+                                    .border(1.dp, Color(0xFFBBF7D0), RoundedCornerShape(10.dp))
+                                    .clickable { onPreviewAttachment(attachment) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AttachFile,
+                                        contentDescription = null,
+                                        tint = Color(0xFF059669),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = attachment.name,
+                                        color = Color(0xFF0F172A),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White)
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Visibility,
+                                        contentDescription = "Preview",
+                                        tint = Color(0xFF15803D),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.hw_preview),
+                                        color = Color(0xFF15803D),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.hw_close), fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+            }
+        },
+        containerColor = Color.White,
+        shape = RoundedCornerShape(18.dp)
+    )
 }

@@ -260,6 +260,18 @@ class PanelApi(
         }
     }
 
+    suspend fun getHomeworkSubmissions(
+        accessToken: String,
+        homeworkId: String
+    ): ApiCall<List<PanelHomeworkSubmission>> {
+        if (accessToken.isBlank()) return ApiCall.Err("Teacher session expired. Please sign in again.")
+        if (homeworkId.isBlank()) return ApiCall.Err("Invalid homework id")
+        return when (val http = get("/api/v1/homework/$homeworkId", accessToken)) {
+            is HttpResult.Failed -> http.err
+            is HttpResult.Body -> parseHomeworkSubmissions(http.json)
+        }
+    }
+
     suspend fun fetchBytes(url: String, accessToken: String): ApiCall<ByteArray> = withContext(Dispatchers.IO) {
         val rawUrl = when {
             url.startsWith("http://") || url.startsWith("https://") -> url
