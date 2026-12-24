@@ -17,6 +17,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.util.Log
+import com.avitrisphare.whiteboard.BuildConfig
+import com.avitrisphare.whiteboard.data.livekit.LiveKitTokenProvider
+import com.avitrisphare.whiteboard.data.livekit.LiveKitWhiteboardManager
+import com.avitrisphare.whiteboard.data.livekit.WebApiLiveKitTokenProvider
+import com.avitrisphare.whiteboard.data.livekit.model.ClearPagePayload
+import com.avitrisphare.whiteboard.data.livekit.model.CommitStrokePayload
+import com.avitrisphare.whiteboard.data.livekit.model.EraseStrokesPayload
+import com.avitrisphare.whiteboard.data.livekit.model.InitSyncPayload
+import com.avitrisphare.whiteboard.data.livekit.model.PageNavPayload
+import com.avitrisphare.whiteboard.data.livekit.model.WhiteboardEnvelope
+import okhttp3.OkHttpClient
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.util.UUID
@@ -281,7 +293,22 @@ data class CanvasState(
     val showShapeDimensions: Boolean = false,
     val shapeStyleMode: ShapeStyleMode = ShapeStyleMode.BORDER,
     val shapeBorderColor: Int = 0xFF1B1F2A.toInt(),
-    val shapeFillColor: Int = 0
+    val shapeFillColor: Int = 0,
+    val activePoll: com.avitrisphare.whiteboard.data.livekit.model.PollData? = null,
+    val showPollDialog: Boolean = false,
+    val showPollResults: Boolean = false,
+    val raisedHandsQueue: List<com.avitrisphare.whiteboard.data.livekit.model.RaisedHandStudent> = emptyList(),
+    val showRaisedHandsPane: Boolean = false,
+    val showLivePanel: Boolean = false,
+    val liveComments: List<com.avitrisphare.whiteboard.data.livekit.model.LiveCommentPayload> = emptyList(),
+    val showLiveComments: Boolean = false,
+    val unreadCommentsCount: Int = 0,
+    val joinedStudents: List<com.avitrisphare.whiteboard.data.livekit.model.StudentParticipant> = emptyList(),
+    val showStudentsPane: Boolean = false,
+    val raiseHandCenterPopup: com.avitrisphare.whiteboard.data.livekit.model.RaisedHandStudent? = null,
+    val availableLiveClasses: List<com.avitrisphare.whiteboard.data.remote.LiveClassTarget> = emptyList(),
+    val selectedLiveClass: com.avitrisphare.whiteboard.data.remote.LiveClassTarget? = null,
+    val isMicEnabled: Boolean = false
 )
 
 fun CanvasState.boardImages(): List<Stroke> {
@@ -394,8 +421,17 @@ class CanvasViewModel @Inject constructor(
     private val aiCanvasApi: AiCanvasApi,
     private val formulaSolverApi: FormulaSolverApi,
     private val pptGeneratorApi: PptGeneratorApi,
-    private val aiSummarizerApi: AiSummarizerApi
+    private val aiSummarizerApi: AiSummarizerApi,
+    val liveKitManager: LiveKitWhiteboardManager = LiveKitWhiteboardManager(context),
+    val liveKitTokenProvider: LiveKitTokenProvider = WebApiLiveKitTokenProvider(
+        client = OkHttpClient(),
+        sessionStore = PanelSessionStore(context),
+        baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+    )
 ) : ViewModel() {
+
+    private var liveKitSyncJob: Job? = null
+    private var studentJoinedJob: Job? = null
 
     private val _state = MutableStateFlow(CanvasState())
     val state: StateFlow<CanvasState> = _state.asStateFlow()
@@ -2165,8 +2201,8 @@ class CanvasViewModel @Inject constructor(
             return Rect(16f, 16f, doc.pageWidth - 16f, doc.pageHeight - 16f)
         }
         val safeScale = _state.value.scale.coerceAtLeast(0.01f)
-        val left = (-_state.value.offsetX / safeScale).coerceAtLeast(0f) + 16f
-        val top = (-_state.value.offsetY / safeScale).coerceAtLeast(0f) + 16f
+        val left = (-_state.value.offsetX / safeScale) + 16f
+        val top = (-_state.value.offsetY / safeScale) + 16f
         val right = ((vpW - _state.value.offsetX) / safeScale) - 16f
         val bottom = ((vpH - _state.value.offsetY) / safeScale) - 16f
         return Rect(left, top, maxOf(left + 200f, right), maxOf(top + 200f, bottom))
@@ -2345,12 +2381,19 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
-    fun addTextOrSticky(text: String, worldPoint: Offset, isSticky: Boolean, color: Int = 0xFFFFFFFF.toInt(), fill: Int = 0) {
+    fun addTextOrSticky(
+        text: String,
+        worldPoint: Offset,
+        isSticky: Boolean,
+        color: Int = 0xFFFFFFFF.toInt(),
+        fill: Int = 0,
+        textSizeOverride: Float? = null
+    ) {
         if (text.isBlank()) return
         saveToUndoStack()
         val stickyFill = if (isSticky && fill == 0) 0xFFFFF9C4.toInt() else fill
         val textColor = if (isSticky) 0xFF171717.toInt() else color
-        val size = _state.value.strokeWidth.coerceIn(12f, 72f)
+        val size = (textSizeOverride ?: _state.value.strokeWidth).coerceIn(12f, 72f)
         val newStroke = Stroke(
             points = listOf(worldPoint),
             colorValue = textColor,
@@ -4349,6 +4392,9 @@ class CanvasViewModel @Inject constructor(
         val first = viewportWidth <= 1f
         viewportWidth = width
         viewportHeight = height
+        if (width > 1f && height > 1f) {
+            applyPendingDoubtIfAny()
+        }
         val document = _state.value.document ?: return
         if (first && document.pageWidth > 1f) {
             val fitted = fitDocument(document.pageWidth, document.pageHeight)
@@ -4578,6 +4624,15 @@ class CanvasViewModel @Inject constructor(
                 offsetY = if (shouldReset) 0f else it.offsetY
             )
         }
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_PAGE_NAV,
+                    pageIndex = index,
+                    payloadJson = gson.toJson(PageNavPayload(index))
+                )
+            }
+        }
     }
 
     private fun syncPageMetadataLists() {
@@ -4623,7 +4678,10 @@ class CanvasViewModel @Inject constructor(
         _state.update { it.copy(mathTools = tools) }
     }
 
+    private var isNoteLoaded = false
+
     fun loadNote(noteId: String) {
+        isNoteLoaded = false
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, noteId = noteId) }
             val loaded = withContext(Dispatchers.IO) { readBoard(noteId) }
@@ -4725,20 +4783,63 @@ class CanvasViewModel @Inject constructor(
                 renderDocumentPage(activePage)
             }
             restoreSplit(loaded)
+            isNoteLoaded = true
             applyPendingDoubtIfAny()
             ensureAutoSave()
         }
     }
 
+    private fun wrapDoubtText(raw: String, maxCharsPerLine: Int = 52): String {
+        val lines = mutableListOf<String>()
+        for (paragraph in raw.split('\n')) {
+            val words = paragraph.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (words.isEmpty()) continue
+            var current = StringBuilder()
+            for (word in words) {
+                if (current.isEmpty()) {
+                    current.append(word)
+                } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+                    current.append(' ').append(word)
+                } else {
+                    lines.add(current.toString())
+                    current = StringBuilder(word)
+                }
+            }
+            if (current.isNotEmpty()) lines.add(current.toString())
+        }
+        return lines.joinToString("\n")
+    }
+
     private fun applyPendingDoubtIfAny() {
+        if (!isNoteLoaded || viewportWidth <= 1f || viewportHeight <= 1f) return
         val pending = PendingDoubtBoardPayload.consume() ?: return
         val label = buildString {
             if (pending.chapter.isNotBlank()) append("Doubt (${pending.chapter}): ")
             append(pending.question)
         }.trim()
-        if (label.isNotEmpty()) {
-            addTextOrSticky(label, Offset(120f, 120f), isSticky = true)
+        val wrapped = wrapDoubtText(label)
+        val s = _state.value
+        val centerWorld = CanvasTransform.screenToWorld(
+            Offset(viewportWidth * 0.5f, viewportHeight * 0.34f),
+            s.scale,
+            Offset(s.offsetX, s.offsetY)
+        )
+        val textSize = maxOf(s.strokeWidth, 28f).coerceIn(12f, 72f)
+        if (wrapped.isNotEmpty()) {
+            val maxLineChars = wrapped.lines().maxOfOrNull { it.length } ?: 10
+            val estWidth = maxLineChars * textSize * 0.52f
+            val textColor = if (s.isDarkCanvas) 0xFFFFFFFF.toInt() else 0xFF0F172A.toInt()
+            addTextOrSticky(
+                wrapped,
+                Offset((centerWorld.x - estWidth / 2f).coerceAtLeast(80f), centerWorld.y),
+                isSticky = false,
+                color = textColor,
+                textSizeOverride = textSize
+            )
         }
+        val lineCount = wrapped.lines().size.coerceAtLeast(1)
+        val imageY = centerWorld.y + lineCount * (textSize * 1.35f) + 36f
+        val imageX = (centerWorld.x - 160f).coerceAtLeast(80f)
         val url = pending.attachmentUrl
         val isImageUrl = !url.isNullOrBlank() &&
             (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
@@ -4757,7 +4858,7 @@ class CanvasViewModel @Inject constructor(
                     }.getOrNull()
                 }
                 if (localUri != null) {
-                    addImage(localUri, Offset(120f, 280f))
+                    addImage(localUri, Offset(imageX, imageY))
                 }
             }
         }
@@ -4856,6 +4957,15 @@ class CanvasViewModel @Inject constructor(
             mathPenSessionStrokeIds.add(finalStroke.id)
             scheduleMathPen()
         }
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_COMMIT_STROKE,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(CommitStrokePayload(finalStroke.toDto()))
+                )
+            }
+        }
     }
 
     fun commitStrokes(newStrokes: List<Stroke>) {
@@ -4889,6 +4999,17 @@ class CanvasViewModel @Inject constructor(
             if (finalStroke.strokeType in HANDWRITING_TYPES && _state.value.inkTool == WhiteboardTool.MATH_PEN) {
                 mathPenSessionStrokeIds.add(finalStroke.id)
                 scheduleMathPen()
+            }
+        }
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                for (stroke in finalStrokes) {
+                    liveKitManager.publishEvent(
+                        type = WhiteboardEnvelope.TYPE_COMMIT_STROKE,
+                        pageIndex = activePage,
+                        payloadJson = gson.toJson(CommitStrokePayload(stroke.toDto()))
+                    )
+                }
             }
         }
     }
@@ -5250,6 +5371,15 @@ class CanvasViewModel @Inject constructor(
         mathPenSessionStrokeIds.clear()
         redoStack.clear()
         scheduleSave()
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_CLEAR_PAGE,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(ClearPagePayload(activePage))
+                )
+            }
+        }
     }
 
     /**
@@ -5265,6 +5395,8 @@ class CanvasViewModel @Inject constructor(
      */
     fun commitErasedStrokes(updated: List<Stroke>) {
         if (updated === _state.value.strokes) return
+        val previousStrokes = _state.value.strokes
+        val removedIds = previousStrokes.map { it.id }.toSet() - updated.map { it.id }.toSet()
         saveToUndoStack()
         _state.update { s ->
             s.copy(
@@ -5276,6 +5408,15 @@ class CanvasViewModel @Inject constructor(
         }
         redoStack.clear()
         scheduleSave()
+        if (removedIds.isNotEmpty() && _state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_ERASE_STROKE,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(EraseStrokesPayload(removedIds.toList()))
+                )
+            }
+        }
     }
 
     fun updateTitleAndSubtitle(newTitle: String, newSubtitle: String) {
@@ -5480,6 +5621,7 @@ class CanvasViewModel @Inject constructor(
         }
         activeDocumentSession?.close()
         activeDocumentSession = null
+        stopLiveSession()
         super.onCleared()
     }
 
@@ -5719,24 +5861,592 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
-    fun startLiveSession() {
-        val roomId = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
-        _state.update {
-            it.copy(
-                isLiveCollabActive = true,
-                collabRoomId = roomId,
-                connectedCollaborators = listOf(it.userName + " (You)")
+    fun startLiveSession(targetSessionId: String? = null) {
+        viewModelScope.launch {
+            val sessionStore = PanelSessionStore(context)
+            val snapshot = sessionStore.snapshot()
+            val selectedTarget = _state.value.selectedLiveClass
+            val resolvedClassId = selectedTarget?.id?.ifBlank { null }
+                ?: snapshot.classroomId?.ifBlank { null }
+                ?: targetSessionId?.ifBlank { null }
+
+            if (resolvedClassId == null) {
+                Log.w("CanvasViewModel", "Cannot start Live session without a classroomId")
+                _state.update {
+                    it.copy(errorMessage = "Select a class before starting Live.")
+                }
+                return@launch
+            }
+
+            val resolvedSessionId = targetSessionId?.ifBlank { null } ?: resolvedClassId
+            val resolvedSubject = selectedTarget?.subject?.ifBlank { null }
+                ?: snapshot.teacher?.subject?.ifBlank { null }
+
+            _state.update {
+                it.copy(
+                    isLiveCollabActive = true,
+                    collabRoomId = resolvedSessionId,
+                    connectedCollaborators = listOf(snapshot.teacher?.name ?: (it.userName + " (You)"))
+                )
+            }
+
+            if (liveKitTokenProvider is WebApiLiveKitTokenProvider) {
+                liveKitTokenProvider.startLiveClassSession(
+                    sessionId = resolvedSessionId,
+                    classId = resolvedClassId,
+                    subject = resolvedSubject
+                ).onFailure { err ->
+                    Log.w("CanvasViewModel", "Backend session/start failed for $resolvedSessionId: ${err.message}")
+                }
+            }
+
+            val tokenResult = liveKitTokenProvider.getSessionToken(
+                sessionId = resolvedSessionId,
+                identity = "teacher-${snapshot.teacher?.id ?: "board"}:board",
+                isHost = true
             )
+
+            val sessionInfo = tokenResult.getOrElse { error ->
+                Log.e("CanvasViewModel", "Failed to obtain LiveKit token for $resolvedSessionId: ${error.message}")
+                _state.update {
+                    it.copy(
+                        errorMessage = "LiveKit token failure: ${error.message}"
+                    )
+                }
+                return@launch
+            }
+
+            val connectResult = liveKitManager.connect(sessionInfo)
+            if (connectResult.isFailure) {
+                val err = connectResult.exceptionOrNull()?.message ?: "Unknown error"
+                Log.e("CanvasViewModel", "LiveKit connection failed: $err")
+                _state.update {
+                    it.copy(
+                        isLiveCollabActive = false,
+                        collabRoomId = "",
+                        errorMessage = "LiveKit connection failed: $err"
+                    )
+                }
+                return@launch
+            }
+
+            observeLiveKitSyncEvents()
+            observeStudentJoinedEvents()
+
+            // Automatically turn on the teacher's microphone for Whiteboard Live audio
+            val micResult = liveKitManager.setMicrophoneEnabled(true)
+            _state.update { it.copy(isMicEnabled = micResult.getOrDefault(false)) }
+            if (micResult.isFailure) {
+                Log.w("CanvasViewModel", "Microphone could not auto-enable: ${micResult.exceptionOrNull()?.message}")
+            }
+
+            // Transmit initial board snapshot so newly joined participants synchronize
+            commitActivePage()
+            val initSnapshot = buildCurrentSnapshot()
+            liveKitManager.publishSnapshot(initSnapshot)
+        }
+    }
+
+    fun toggleMicrophone() {
+        setMicrophoneEnabled(!_state.value.isMicEnabled)
+    }
+
+    fun setMicrophoneEnabled(enabled: Boolean) {
+        if (!_state.value.isLiveCollabActive) return
+        viewModelScope.launch {
+            val result = liveKitManager.setMicrophoneEnabled(enabled)
+            _state.update {
+                it.copy(isMicEnabled = result.getOrDefault(false))
+            }
         }
     }
 
     fun stopLiveSession() {
+        val activeRoomId = _state.value.collabRoomId
+        liveKitSyncJob?.cancel()
+        liveKitSyncJob = null
+        studentJoinedJob?.cancel()
+        studentJoinedJob = null
+
+        liveKitManager.disconnect()
+
+        if (activeRoomId.isNotBlank() && liveKitTokenProvider is WebApiLiveKitTokenProvider) {
+            viewModelScope.launch {
+                liveKitTokenProvider.endLiveClassSession(activeRoomId)
+            }
+        }
+
         _state.update {
             it.copy(
                 isLiveCollabActive = false,
                 collabRoomId = "",
-                connectedCollaborators = emptyList()
+                connectedCollaborators = emptyList(),
+                joinedStudents = emptyList(),
+                raisedHandsQueue = emptyList(),
+                liveComments = emptyList(),
+                unreadCommentsCount = 0,
+                showRaisedHandsPane = false,
+                showLiveComments = false,
+                showStudentsPane = false,
+                raiseHandCenterPopup = null,
+                activePoll = null,
+                showPollResults = false,
+                isMicEnabled = false
             )
+        }
+    }
+
+    private fun buildCurrentSnapshot(): InitSyncPayload {
+        commitActivePage()
+        return InitSyncPayload(
+            activePage = activePage,
+            pages = pages.map { page -> page.map { it.toDto() } },
+            pageTitles = pageTitles.toList(),
+            backgroundKeys = pageBackgroundKeys.toList(),
+            scale = _state.value.scale,
+            offsetX = _state.value.offsetX,
+            offsetY = _state.value.offsetY
+        )
+    }
+
+    private fun observeStudentJoinedEvents() {
+        studentJoinedJob?.cancel()
+        studentJoinedJob = viewModelScope.launch {
+            liveKitManager.studentJoinedEvents.collect { studentIdentity ->
+                Log.i("CanvasViewModel", "Participant joined: $studentIdentity, transmitting recovery snapshot")
+                val hostId = liveKitManager.currentSession.value?.actualIdentity
+                if (studentIdentity != hostId && !liveKitManager.isStudentRemoved(studentIdentity)) {
+                    _state.update { s ->
+                        if (s.joinedStudents.any { it.studentId == studentIdentity }) s
+                        else s.copy(
+                            joinedStudents = s.joinedStudents + com.avitrisphare.whiteboard.data.livekit.model.StudentParticipant(
+                                studentId = studentIdentity,
+                                studentName = studentIdentity.removePrefix("student-").ifBlank { studentIdentity }
+                            )
+                        )
+                    }
+                }
+                val snapshot = buildCurrentSnapshot()
+                liveKitManager.publishSnapshot(snapshot, targetIdentity = studentIdentity)
+            }
+        }
+    }
+
+    private fun observeLiveKitSyncEvents() {
+        liveKitSyncJob?.cancel()
+        liveKitSyncJob = viewModelScope.launch {
+            liveKitManager.syncEvents.collect { envelope ->
+                handleRemoteSyncEvent(envelope)
+            }
+        }
+    }
+
+    private fun handleRemoteSyncEvent(envelope: WhiteboardEnvelope) {
+        when (envelope.type) {
+            WhiteboardEnvelope.TYPE_COMMIT_STROKE -> {
+                val payload = try {
+                    gson.fromJson(envelope.payload, CommitStrokePayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                val stroke = payload.stroke.toDomain()
+                val targetPage = envelope.pageIndex
+                if (targetPage == activePage) {
+                    _state.update { s ->
+                        val updated = s.strokes + stroke
+                        if (activePage in pages.indices) pages[activePage] = updated
+                        s.copy(strokes = updated)
+                    }
+                } else if (targetPage in pages.indices) {
+                    pages[targetPage] = pages[targetPage] + stroke
+                }
+            }
+            WhiteboardEnvelope.TYPE_ERASE_STROKE -> {
+                val payload = try {
+                    gson.fromJson(envelope.payload, EraseStrokesPayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                val idsToRemove = payload.strokeIds.toSet()
+                val targetPage = envelope.pageIndex
+                if (targetPage == activePage) {
+                    _state.update { s ->
+                        val updated = s.strokes.filterNot { it.id in idsToRemove }
+                        if (activePage in pages.indices) pages[activePage] = updated
+                        s.copy(strokes = updated)
+                    }
+                } else if (targetPage in pages.indices) {
+                    pages[targetPage] = pages[targetPage].filterNot { it.id in idsToRemove }
+                }
+            }
+            WhiteboardEnvelope.TYPE_CLEAR_PAGE -> {
+                val targetPage = envelope.pageIndex
+                if (targetPage == activePage) {
+                    _state.update { s ->
+                        if (activePage in pages.indices) pages[activePage] = emptyList()
+                        s.copy(strokes = emptyList())
+                    }
+                } else if (targetPage in pages.indices) {
+                    pages[targetPage] = emptyList()
+                }
+            }
+            WhiteboardEnvelope.TYPE_PAGE_NAV -> {
+                val targetPage = envelope.pageIndex
+                if (targetPage in pages.indices && targetPage != activePage) {
+                    switchTo(targetPage, clearPageUndo = false)
+                }
+            }
+            WhiteboardEnvelope.TYPE_INIT_SYNC -> {
+                val snapshot = try {
+                    gson.fromJson(envelope.payload, InitSyncPayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                applyRemoteSnapshot(snapshot)
+            }
+            WhiteboardEnvelope.TYPE_POLL_VOTE -> {
+                val payload = try {
+                    gson.fromJson(envelope.payload, com.avitrisphare.whiteboard.data.livekit.model.VotePayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                handleIncomingVote(payload)
+            }
+            WhiteboardEnvelope.TYPE_RAISE_HAND -> {
+                val payload = try {
+                    gson.fromJson(envelope.payload, com.avitrisphare.whiteboard.data.livekit.model.RaiseHandPayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                handleIncomingRaiseHand(payload)
+            }
+            WhiteboardEnvelope.TYPE_LIVE_COMMENT -> {
+                val payload = try {
+                    gson.fromJson(envelope.payload, com.avitrisphare.whiteboard.data.livekit.model.LiveCommentPayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                handleIncomingComment(payload)
+            }
+            WhiteboardEnvelope.TYPE_STUDENT_HELLO -> {
+                val payload = try {
+                    gson.fromJson(envelope.payload, com.avitrisphare.whiteboard.data.livekit.model.StudentHelloPayload::class.java)
+                } catch (_: Exception) {
+                    null
+                } ?: return
+                handleStudentHello(payload)
+            }
+        }
+    }
+
+    private fun applyRemoteSnapshot(snapshot: InitSyncPayload) {
+        pages.clear()
+        for (pageDtos in snapshot.pages) {
+            pages.add(pageDtos.map { it.toDomain() })
+        }
+        if (pages.isEmpty()) pages.add(emptyList())
+
+        pageTitles.clear()
+        pageTitles.addAll(snapshot.pageTitles.ifEmpty { listOf("Page 1") })
+        pageBackgroundKeys.clear()
+        pageBackgroundKeys.addAll(snapshot.backgroundKeys.ifEmpty { listOf(CanvasBackground.DOTTED.key) })
+
+        val targetPage = snapshot.activePage.coerceIn(0, pages.size - 1)
+        activePage = targetPage
+        val currentStrokes = pages.getOrElse(targetPage) { emptyList() }
+
+        _state.update { s ->
+            s.copy(
+                strokes = currentStrokes,
+                currentStroke = null,
+                pageIndex = targetPage,
+                pageCount = pages.size,
+                scale = snapshot.scale,
+                offsetX = snapshot.offsetX,
+                offsetY = snapshot.offsetY
+            )
+        }
+    }
+
+    fun setPollDialogVisible(visible: Boolean) {
+        _state.update { it.copy(showPollDialog = visible) }
+    }
+
+    fun setPollResultsVisible(visible: Boolean) {
+        _state.update { it.copy(showPollResults = visible) }
+    }
+
+    fun setRaisedHandsPaneVisible(visible: Boolean) {
+        _state.update { it.copy(showRaisedHandsPane = visible) }
+    }
+
+    fun createAndBroadcastPoll(
+        question: String,
+        options: List<String>,
+        correctOptionIndex: Int? = null
+    ) {
+        if (question.isBlank() || options.size < 2) return
+        val pollOptions = options.filter { it.isNotBlank() }.map { text ->
+            com.avitrisphare.whiteboard.data.livekit.model.PollOption(
+                id = UUID.randomUUID().toString(),
+                text = text.trim(),
+                voteCount = 0
+            )
+        }
+        val correctId = correctOptionIndex?.let { pollOptions.getOrNull(it)?.id }
+        val newPoll = com.avitrisphare.whiteboard.data.livekit.model.PollData(
+            id = UUID.randomUUID().toString(),
+            question = question.trim(),
+            options = pollOptions,
+            correctOptionId = correctId,
+            isClosed = false,
+            totalVotes = 0
+        )
+        _state.update {
+            it.copy(
+                activePoll = newPoll,
+                showPollDialog = false,
+                showPollResults = true
+            )
+        }
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_POLL_CREATE,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(com.avitrisphare.whiteboard.data.livekit.model.CreatePollPayload(newPoll))
+                )
+            }
+        }
+    }
+
+    fun closeActivePoll() {
+        val currentPoll = _state.value.activePoll ?: return
+        val closedPoll = currentPoll.copy(isClosed = true)
+        _state.update { it.copy(activePoll = closedPoll) }
+
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_POLL_CLOSE,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(com.avitrisphare.whiteboard.data.livekit.model.ClosePollPayload(closedPoll.id))
+                )
+            }
+        }
+    }
+
+    private val studentVotesRecorded = mutableMapOf<String, String>() // studentId -> optionId
+
+    private fun handleIncomingVote(vote: com.avitrisphare.whiteboard.data.livekit.model.VotePayload) {
+        val currentPoll = _state.value.activePoll ?: return
+        if (currentPoll.id != vote.pollId || currentPoll.isClosed) return
+
+        // Ensure 1 vote per student
+        if (studentVotesRecorded.containsKey(vote.studentId)) return
+        studentVotesRecorded[vote.studentId] = vote.optionId
+
+        val updatedOptions = currentPoll.options.map { option ->
+            if (option.id == vote.optionId) {
+                option.copy(voteCount = option.voteCount + 1)
+            } else {
+                option
+            }
+        }
+        val updatedPoll = currentPoll.copy(
+            options = updatedOptions,
+            totalVotes = currentPoll.totalVotes + 1
+        )
+        _state.update { it.copy(activePoll = updatedPoll) }
+    }
+
+    private var raiseHandPopupJob: Job? = null
+    private val lastCommentAtByStudent = mutableMapOf<String, Long>()
+
+    fun setLivePanelVisible(visible: Boolean) {
+        _state.update { it.copy(showLivePanel = visible) }
+        if (visible && _state.value.availableLiveClasses.isEmpty()) {
+            loadAvailableLiveClasses()
+        }
+    }
+
+    fun selectLiveClass(target: com.avitrisphare.whiteboard.data.remote.LiveClassTarget) {
+        if (_state.value.isLiveCollabActive) return
+        _state.update { it.copy(selectedLiveClass = target) }
+    }
+
+    private fun loadAvailableLiveClasses() {
+        viewModelScope.launch {
+            val snapshot = PanelSessionStore(context).snapshot()
+            val token = snapshot.teacher?.accessToken.orEmpty()
+            val remoteClasses = panelApi.loadTeacherClasses(token)
+            val panelBound = snapshot.classroomId?.takeIf { it.isNotBlank() }?.let { cid ->
+                com.avitrisphare.whiteboard.data.remote.LiveClassTarget(
+                    id = cid,
+                    name = snapshot.classroomName,
+                    subject = snapshot.teacher?.subject.orEmpty()
+                )
+            }
+            val combined = buildList {
+                if (panelBound != null && remoteClasses.none { it.id == panelBound.id }) {
+                    add(panelBound)
+                }
+                addAll(remoteClasses)
+            }
+            _state.update { s ->
+                s.copy(
+                    availableLiveClasses = combined,
+                    selectedLiveClass = s.selectedLiveClass ?: panelBound ?: combined.firstOrNull()
+                )
+            }
+        }
+    }
+
+    fun toggleLiveComments() {
+        _state.update { s ->
+            val next = !s.showLiveComments
+            s.copy(
+                showLiveComments = next,
+                unreadCommentsCount = if (next) 0 else s.unreadCommentsCount
+            )
+        }
+    }
+
+    fun toggleStudentsPane() {
+        _state.update { it.copy(showStudentsPane = !it.showStudentsPane) }
+    }
+
+    fun clearLiveComments() {
+        _state.update { it.copy(liveComments = emptyList(), unreadCommentsCount = 0) }
+    }
+
+    fun dismissRaiseHandPopup() {
+        raiseHandPopupJob?.cancel()
+        _state.update { it.copy(raiseHandCenterPopup = null) }
+    }
+
+    fun removeStudentFromClass(studentId: String) {
+        liveKitManager.blockAndRemoveStudent(studentId)
+        _state.update { s ->
+            s.copy(
+                joinedStudents = s.joinedStudents.filterNot { it.studentId == studentId },
+                raisedHandsQueue = s.raisedHandsQueue.filterNot { it.studentId == studentId },
+                raiseHandCenterPopup = if (s.raiseHandCenterPopup?.studentId == studentId) null else s.raiseHandCenterPopup
+            )
+        }
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_REMOVE_STUDENT,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(
+                        com.avitrisphare.whiteboard.data.livekit.model.RemoveStudentPayload(
+                            studentId = studentId,
+                            reason = "Removed from class by teacher"
+                        )
+                    ),
+                    targetIdentity = studentId
+                )
+            }
+        }
+    }
+
+    private fun handleIncomingComment(comment: com.avitrisphare.whiteboard.data.livekit.model.LiveCommentPayload) {
+        if (comment.text.isBlank()) return
+        val now = System.currentTimeMillis()
+        val lastAt = lastCommentAtByStudent[comment.studentId] ?: 0L
+        if (now - lastAt < 1500L) return
+        lastCommentAtByStudent[comment.studentId] = now
+
+        _state.update { s ->
+            val updated = (s.liveComments + comment).takeLast(100)
+            s.copy(
+                liveComments = updated,
+                unreadCommentsCount = if (s.showLiveComments) 0 else s.unreadCommentsCount + 1
+            )
+        }
+    }
+
+    private fun handleStudentHello(hello: com.avitrisphare.whiteboard.data.livekit.model.StudentHelloPayload) {
+        if (liveKitManager.isStudentRemoved(hello.studentId)) return
+        _state.update { s ->
+            val existing = s.joinedStudents.indexOfFirst { it.studentId == hello.studentId }
+            val updated = if (existing >= 0) {
+                s.joinedStudents.toMutableList().apply {
+                    this[existing] = this[existing].copy(studentName = hello.studentName.ifBlank { this[existing].studentName })
+                }
+            } else {
+                s.joinedStudents + com.avitrisphare.whiteboard.data.livekit.model.StudentParticipant(
+                    studentId = hello.studentId,
+                    studentName = hello.studentName.ifBlank { hello.studentId }
+                )
+            }
+            s.copy(joinedStudents = updated)
+        }
+    }
+
+    private fun handleIncomingRaiseHand(payload: com.avitrisphare.whiteboard.data.livekit.model.RaiseHandPayload) {
+        val queue = _state.value.raisedHandsQueue.toMutableList()
+        var newPopupStudent: com.avitrisphare.whiteboard.data.livekit.model.RaisedHandStudent? = null
+        if (payload.isRaised) {
+            val studentEntry = com.avitrisphare.whiteboard.data.livekit.model.RaisedHandStudent(
+                studentId = payload.studentId,
+                studentName = payload.studentName.ifBlank { "Student" },
+                raisedAt = System.currentTimeMillis()
+            )
+            if (queue.none { it.studentId == payload.studentId }) {
+                queue.add(studentEntry)
+            }
+            newPopupStudent = studentEntry
+        } else {
+            queue.removeAll { it.studentId == payload.studentId }
+        }
+        _state.update { s ->
+            s.copy(
+                raisedHandsQueue = queue,
+                raiseHandCenterPopup = newPopupStudent ?: s.raiseHandCenterPopup
+            )
+        }
+        if (newPopupStudent != null) {
+            raiseHandPopupJob?.cancel()
+            raiseHandPopupJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(3500L)
+                _state.update { s ->
+                    if (s.raiseHandCenterPopup?.studentId == newPopupStudent.studentId) {
+                        s.copy(raiseHandCenterPopup = null)
+                    } else s
+                }
+            }
+        }
+    }
+
+    fun callOnStudent(studentId: String) {
+        val queue = _state.value.raisedHandsQueue.filterNot { it.studentId == studentId }
+        _state.update { it.copy(raisedHandsQueue = queue) }
+
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_CALL_STUDENT,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(com.avitrisphare.whiteboard.data.livekit.model.CallStudentPayload(studentId))
+                )
+            }
+        }
+    }
+
+    fun dismissStudentHand(studentId: String, reason: String = "Not now") {
+        val queue = _state.value.raisedHandsQueue.filterNot { it.studentId == studentId }
+        _state.update { it.copy(raisedHandsQueue = queue) }
+
+        if (_state.value.isLiveCollabActive) {
+            viewModelScope.launch {
+                liveKitManager.publishEvent(
+                    type = WhiteboardEnvelope.TYPE_DISMISS_HAND,
+                    pageIndex = activePage,
+                    payloadJson = gson.toJson(com.avitrisphare.whiteboard.data.livekit.model.DismissHandPayload(studentId, reason))
+                )
+            }
         }
     }
 
