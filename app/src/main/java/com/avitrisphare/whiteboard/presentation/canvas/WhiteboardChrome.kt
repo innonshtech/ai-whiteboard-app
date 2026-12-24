@@ -32,6 +32,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -409,7 +411,8 @@ fun AvitriSphareWhiteboardChrome(
     onOpenStickerEmoji: () -> Unit = {},
     onSelectSticker: (String, String) -> Unit = { _, _ -> },
     onOpenMindmapTemplates: () -> Unit = {},
-    onEditNodeText: (String, String) -> Unit = { _, _ -> }
+    onEditNodeText: (String, String) -> Unit = { _, _ -> },
+    onToggleLiveSession: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var panel by remember { mutableStateOf<String?>(null) }
@@ -641,20 +644,13 @@ fun AvitriSphareWhiteboardChrome(
                         shadowElevation = 6.dp,
                         modifier = Modifier
                             .offset { IntOffset(selectionToolbarOffset.x.roundToInt(), selectionToolbarOffset.y.roundToInt()) }
+                            .padding(horizontal = 56.dp)
+                            .widthIn(max = 560.dp)
                             .wrapContentWidth()
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        selectionToolbarOffset = Offset(
-                                            (selectionToolbarOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
-                                            (selectionToolbarOffset.y + dragAmount.y).coerceIn(-1800f, 300f)
-                                        )
-                                    }
-                                },
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -662,8 +658,26 @@ fun AvitriSphareWhiteboardChrome(
                                 imageVector = Icons.Default.DragHandle,
                                 contentDescription = "Drag toolbar",
                                 tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            selectionToolbarOffset = Offset(
+                                                (selectionToolbarOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
+                                                (selectionToolbarOffset.y + dragAmount.y).coerceIn(-1800f, 300f)
+                                            )
+                                        }
+                                    }
                             )
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
 
                             if (selectedStrokes.size > 1) {
                                 Text(
@@ -710,30 +724,35 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
 
-                            val hasDimsOnSelection = remember(selectedStrokes) {
-                                selectedStrokes.any { it.showDimensions }
+                            val showDimsButton = remember(selectedStrokes) {
+                                selectedStrokes.any { it.strokeType != StrokeType.TEXT }
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
-                                    .clickable { viewModel.toggleSelectedStrokesDimensions() }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Straighten,
-                                    contentDescription = "Dimensions",
-                                    tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    text = "Dims",
-                                    color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                            if (showDimsButton) {
+                                val hasDimsOnSelection = remember(selectedStrokes) {
+                                    selectedStrokes.any { it.showDimensions }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
+                                        .clickable { viewModel.toggleSelectedStrokesDimensions() }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Straighten,
+                                        contentDescription = "Dimensions",
+                                        tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Dims",
+                                        color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
 
                             Row(
@@ -784,6 +803,8 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
 
+                            }
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -803,7 +824,9 @@ fun AvitriSphareWhiteboardChrome(
                                     text = "Remove",
                                     color = Color(0xFFDC2626),
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
 
@@ -826,6 +849,9 @@ fun AvitriSphareWhiteboardChrome(
                 } else {
                     val hasFillableShape = remember(selectedStrokes) {
                         selectedStrokes.any { isFillableShape(it.strokeType) }
+                    }
+                    val showBorderFillTabs = remember(selectedStrokes, hasFillableShape) {
+                        hasFillableShape && selectedStrokes.any { it.strokeType != StrokeType.TEXT }
                     }
                     val activeShape = selectedStrokes.firstOrNull { isFillableShape(it.strokeType) }
                     val currentBorderColor = activeShape?.colorValue ?: state.selectedColor
@@ -859,20 +885,13 @@ fun AvitriSphareWhiteboardChrome(
                         shadowElevation = 6.dp,
                         modifier = Modifier
                             .offset { IntOffset(selectionToolbarOffset.x.roundToInt(), selectionToolbarOffset.y.roundToInt()) }
+                            .padding(horizontal = 56.dp)
+                            .widthIn(max = 560.dp)
                             .wrapContentWidth()
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        selectionToolbarOffset = Offset(
-                                            (selectionToolbarOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
-                                            (selectionToolbarOffset.y + dragAmount.y).coerceIn(-1800f, 300f)
-                                        )
-                                    }
-                                },
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -880,8 +899,26 @@ fun AvitriSphareWhiteboardChrome(
                                 imageVector = Icons.Default.DragHandle,
                                 contentDescription = "Drag toolbar",
                                 tint = if (state.isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            selectionToolbarOffset = Offset(
+                                                (selectionToolbarOffset.x + dragAmount.x).coerceIn(-1800f, 1800f),
+                                                (selectionToolbarOffset.y + dragAmount.y).coerceIn(-1800f, 300f)
+                                            )
+                                        }
+                                    }
                             )
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
 
                             if (selectedStrokes.size > 1) {
                                 Text(
@@ -892,7 +929,7 @@ fun AvitriSphareWhiteboardChrome(
                                 )
                             }
 
-                            if (hasFillableShape) {
+                            if (showBorderFillTabs) {
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -954,7 +991,7 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
 
-                            if (!hasFillableShape || selectionColorTarget == "border") {
+                            if (!showBorderFillTabs || selectionColorTarget == "border") {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -1026,6 +1063,8 @@ fun AvitriSphareWhiteboardChrome(
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(BrandOrange)
@@ -1063,7 +1102,9 @@ fun AvitriSphareWhiteboardChrome(
                                         text = "Translate",
                                         color = Color.White,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -1082,30 +1123,35 @@ fun AvitriSphareWhiteboardChrome(
                                 )
                             }
 
-                            val hasDimsOnSelection = remember(selectedStrokes) {
-                                selectedStrokes.any { it.showDimensions }
+                            val showDimsButton = remember(selectedStrokes) {
+                                selectedStrokes.any { it.strokeType != StrokeType.TEXT }
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
-                                    .clickable { viewModel.toggleSelectedStrokesDimensions() }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Straighten,
-                                    contentDescription = "Dimensions",
-                                    tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    text = "Dims",
-                                    color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                            if (showDimsButton) {
+                                val hasDimsOnSelection = remember(selectedStrokes) {
+                                    selectedStrokes.any { it.showDimensions }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (hasDimsOnSelection) (if (state.isDarkTheme) Color(0xFF431407) else Color(0xFFFFF7ED)) else (if (state.isDarkTheme) Color(0xFF334155) else Color(0xFFF1F5F9)))
+                                        .clickable { viewModel.toggleSelectedStrokesDimensions() }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Straighten,
+                                        contentDescription = "Dimensions",
+                                        tint = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Dims",
+                                        color = if (hasDimsOnSelection) BrandOrange else (if (state.isDarkTheme) Color(0xFFF1F5F9) else Color(0xFF334155)),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
 
                             Row(
@@ -1156,6 +1202,8 @@ fun AvitriSphareWhiteboardChrome(
                                 }
                             }
 
+                            }
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -1175,7 +1223,9 @@ fun AvitriSphareWhiteboardChrome(
                                     text = "Remove",
                                     color = Color(0xFFDC2626),
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
 
@@ -2550,6 +2600,7 @@ fun AvitriSphareWhiteboardChrome(
                                                         "undo" -> viewModel.undo()
                                                         "redo" -> viewModel.redo()
                                                         "save" -> { onSave(); Toast.makeText(context, context.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show() }
+                                                        "live" -> onToggleLiveSession()
                                                     }
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -3313,6 +3364,7 @@ fun getToolDisplayInfo(id: String): ToolDisplayInfo {
         "undo" -> ToolDisplayInfo(id, stringResource(R.string.tool_undo), Icons.Default.Undo, Color(0xFFF59E0B))
         "redo" -> ToolDisplayInfo(id, stringResource(R.string.tool_redo), Icons.Default.Redo, Color(0xFFF97316))
         "save" -> ToolDisplayInfo(id, stringResource(R.string.tool_save), Icons.Default.Save, Color(0xFF10B981))
+        "live" -> ToolDisplayInfo(id, "Live Class", Icons.Default.Videocam, Color(0xFFEF4444))
         "text" -> ToolDisplayInfo(id, stringResource(R.string.util_text), Icons.Default.TextFields, Color(0xFF2563EB))
         "image" -> ToolDisplayInfo(id, stringResource(R.string.util_image), Icons.Default.Image, Color(0xFF10B981))
         "clear" -> ToolDisplayInfo(id, stringResource(R.string.clear_all), Icons.Default.LayersClear, Color(0xFFEF4444))
@@ -3337,6 +3389,7 @@ fun getToolName(context: android.content.Context, id: String): String {
         "undo" -> context.getString(R.string.tool_undo)
         "redo" -> context.getString(R.string.tool_redo)
         "save" -> context.getString(R.string.tool_save)
+        "live" -> "Live Class"
         "text" -> context.getString(R.string.util_text)
         "image" -> context.getString(R.string.util_image)
         "clear" -> context.getString(R.string.clear_all)
