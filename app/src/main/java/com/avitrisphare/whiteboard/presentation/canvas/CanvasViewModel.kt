@@ -2384,12 +2384,19 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
-    fun addTextOrSticky(text: String, worldPoint: Offset, isSticky: Boolean, color: Int = 0xFFFFFFFF.toInt(), fill: Int = 0) {
+    fun addTextOrSticky(
+        text: String,
+        worldPoint: Offset,
+        isSticky: Boolean,
+        color: Int = 0xFFFFFFFF.toInt(),
+        fill: Int = 0,
+        textSizeOverride: Float? = null
+    ) {
         if (text.isBlank()) return
         saveToUndoStack()
         val stickyFill = if (isSticky && fill == 0) 0xFFFFF9C4.toInt() else fill
         val textColor = if (isSticky) 0xFF171717.toInt() else color
-        val size = maxOf(_state.value.strokeWidth * 4f, TextStrokeConfig.DEFAULT_FONT_SIZE)
+        val size = (textSizeOverride ?: maxOf(_state.value.strokeWidth * 4f, TextStrokeConfig.DEFAULT_FONT_SIZE))
             .coerceIn(28f, TextStrokeConfig.MAX_FONT_SIZE)
         val newStroke = Stroke(
             points = listOf(worldPoint),
@@ -4398,6 +4405,9 @@ class CanvasViewModel @Inject constructor(
         val first = viewportWidth <= 1f
         viewportWidth = width
         viewportHeight = height
+        if (width > 1f && height > 1f) {
+            applyPendingDoubtIfAny()
+        }
         val document = _state.value.document ?: return
         if (first && document.pageWidth > 1f) {
             val fitted = fitDocument(document.pageWidth, document.pageHeight)
@@ -4672,7 +4682,10 @@ class CanvasViewModel @Inject constructor(
         _state.update { it.copy(mathTools = tools) }
     }
 
+    private var isNoteLoaded = false
+
     fun loadNote(noteId: String) {
+        isNoteLoaded = false
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, noteId = noteId) }
             val loaded = withContext(Dispatchers.IO) { readBoard(noteId) }
@@ -4774,19 +4787,56 @@ class CanvasViewModel @Inject constructor(
                 renderDocumentPage(activePage)
             }
             restoreSplit(loaded)
+            isNoteLoaded = true
             applyPendingDoubtIfAny()
             ensureAutoSave()
         }
     }
 
+    private fun wrapDoubtText(raw: String, maxCharsPerLine: Int = 52): String {
+        val words = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return ""
+        val lines = mutableListOf<String>()
+        val current = StringBuilder()
+        for (word in words) {
+            if (current.isEmpty()) {
+                current.append(word)
+            } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+                current.append(' ').append(word)
+            } else {
+                lines.add(current.toString())
+                current.clear()
+                current.append(word)
+            }
+        }
+        if (current.isNotEmpty()) lines.add(current.toString())
+        return lines.joinToString("\n")
+    }
+
     private fun applyPendingDoubtIfAny() {
+        if (!isNoteLoaded || viewportWidth <= 1f || viewportHeight <= 1f) return
         val pending = PendingDoubtBoardPayload.consume() ?: return
+        val s = _state.value
+        val centerScreen = Offset(viewportWidth * 0.5f, viewportHeight * 0.34f)
+        val centerWorld = CanvasTransform.screenToWorld(centerScreen, s.scale, Offset(s.offsetX, s.offsetY))
+        val textSize = maxOf(s.strokeWidth, 28f).coerceIn(12f, 72f)
+        val textColor = if (s.isDarkCanvas) 0xFFFFFFFF.toInt() else 0xFF171717.toInt()
+
         val label = buildString {
             if (pending.chapter.isNotBlank()) append("Doubt (${pending.chapter}): ")
             append(pending.question)
         }.trim()
-        if (label.isNotEmpty()) {
-            addTextOrSticky(label, Offset(120f, 120f), isSticky = true)
+        val wrapped = wrapDoubtText(label)
+        if (wrapped.isNotEmpty()) {
+            val estWidth = (wrapped.lines().maxOfOrNull { it.length } ?: 1) * textSize * 0.55f
+            val textOrigin = Offset(centerWorld.x - estWidth * 0.5f, centerWorld.y)
+            addTextOrSticky(
+                text = wrapped,
+                worldPoint = textOrigin,
+                isSticky = false,
+                color = textColor,
+                textSizeOverride = textSize
+            )
         }
         val url = pending.attachmentUrl
         val isImageUrl = !url.isNullOrBlank() &&
@@ -4795,6 +4845,9 @@ class CanvasViewModel @Inject constructor(
                 url.substringBefore('?').lowercase().endsWith(it)
             }
         if (isImageUrl && url != null) {
+            val lineCount = if (wrapped.isEmpty()) 0 else wrapped.lines().size
+            val imageX = centerWorld.x - 160f / s.scale
+            val imageY = centerWorld.y + (lineCount * textSize * 1.4f) + 32f / s.scale
             viewModelScope.launch {
                 val localUri = withContext(Dispatchers.IO) {
                     runCatching {
@@ -4806,7 +4859,7 @@ class CanvasViewModel @Inject constructor(
                     }.getOrNull()
                 }
                 if (localUri != null) {
-                    addImage(localUri, Offset(120f, 280f))
+                    addImage(localUri, Offset(imageX, imageY))
                 }
             }
         }
