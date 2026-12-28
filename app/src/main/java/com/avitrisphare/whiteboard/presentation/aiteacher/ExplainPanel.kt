@@ -145,7 +145,7 @@ fun ExplainPanel(
                     onRegenerate = { requestNonce++ },
                     onPlace = {
                         viewModel.placeExplanationOnBoard(currentExplanation, topic.topicName, worldPoint())
-                        placed = true
+                        onDismiss()
                     }
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {

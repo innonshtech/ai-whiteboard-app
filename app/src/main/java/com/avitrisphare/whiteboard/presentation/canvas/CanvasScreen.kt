@@ -814,13 +814,17 @@ fun DrawScope.renderStroke(
                     size = Size(width, height)
                 )
                 drawRect(
-                    color = Color(0xFF6B7280),
+                    color = if (stroke.text.isNotBlank()) Color(0xFFD1D5DB) else Color(0xFF6B7280),
                     topLeft = Offset(left, top),
                     size = Size(width, height),
-                    style = DrawStroke(
-                        width = 1.5f / safeScale,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f / safeScale, 6f / safeScale))
-                    )
+                    style = if (stroke.text.isNotBlank()) {
+                        DrawStroke(width = 1.5f / safeScale)
+                    } else {
+                        DrawStroke(
+                            width = 1.5f / safeScale,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f / safeScale, 6f / safeScale))
+                        )
+                    }
                 )
                 if (stroke.text.isNotBlank()) {
                     drawFrameRichContent(drawContext.canvas.nativeCanvas, stroke.text, left, top, width, height)
@@ -1684,6 +1688,7 @@ fun CanvasScreen(
     var showVirtualLabsLibrary by remember { mutableStateOf(false) }
     var showFormulaSolver by remember { mutableStateOf(false) }
     var formulaSolverPrefill by remember { mutableStateOf("") }
+    var aiTeacherMenuTrigger by remember { mutableIntStateOf(0) }
     var showPptGenerator by remember { mutableStateOf(false) }
     var showSummarizer by remember { mutableStateOf(false) }
     var summarizerScreenshotPath by remember { mutableStateOf<String?>(null) }
@@ -4791,6 +4796,7 @@ fun CanvasScreen(
                 formulaSolverPrefill = ""
                 showFormulaSolver = true
             },
+            aiTeacherMenuTrigger = aiTeacherMenuTrigger,
             onOpenPptGenerator = { showPptGenerator = true },
             onOpenSummarizer = {
                 val viewport = CanvasTransform.calculateViewportWorldBounds(
@@ -5135,11 +5141,16 @@ fun CanvasScreen(
             FormulaSolverDialog(
                 viewModel = viewModel,
                 initialText = formulaSolverPrefill,
+                onBack = {
+                    showFormulaSolver = false
+                    formulaSolverPrefill = ""
+                    aiTeacherMenuTrigger++
+                },
                 onDismiss = {
                     showFormulaSolver = false
                     formulaSolverPrefill = ""
                 },
-                onInsertToBoard = { result ->
+                onInsertToBoard = { result, showSteps ->
                     val screenCenter = if (canvasSize.width > 0f && canvasSize.height > 0f) {
                         Offset(canvasSize.width / 2f, canvasSize.height / 2f)
                     } else {
@@ -5150,7 +5161,7 @@ fun CanvasScreen(
                         scale = canvasScale,
                         offset = Offset(canvasOffsetX, canvasOffsetY)
                     )
-                    viewModel.placeFormulaSolutionOnBoard(result, center)
+                    viewModel.placeFormulaSolutionOnBoard(result, center, showSteps)
                 }
             )
         }
@@ -5570,11 +5581,19 @@ fun CanvasScreen(
                     scale = canvasScale,
                     offset = Offset(canvasOffsetX, canvasOffsetY)
                 )
+                val inkColor = when {
+                    state.selectedColor != 0 && state.selectedColor != 0xFFFFFFFF.toInt() -> state.selectedColor
+                    state.isDarkCanvas -> 0xFFFFFFFF.toInt()
+                    else -> 0xFF1B1F2A.toInt()
+                }
                 viewModel.addTextOrSticky(
                     text = translatedText,
                     worldPoint = centerWorld,
-                    isSticky = false
+                    isSticky = false,
+                    color = inkColor
                 )
+                translatorState = translatorState.copy(isMinimized = true)
+                Toast.makeText(context, "Added to board", Toast.LENGTH_SHORT).show()
                 val latest = viewModel.state.value
                 boardStage?.syncPage(
                     strokes = latest.strokes,

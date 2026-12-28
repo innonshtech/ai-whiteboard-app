@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -74,23 +77,33 @@ fun LessonPlannerPanel(
     modifier: Modifier = Modifier
 ) {
     var durationMinutes by remember { mutableStateOf(40) }
+    var selectedLevel by remember { mutableStateOf("Intermediate") }
     var plan by remember { mutableStateOf<AiLessonPlan?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var regeneratingSection by remember { mutableStateOf<String?>(null) }
     var editingSection by remember { mutableStateOf<String?>(null) }
     var isSavingRepo by remember { mutableStateOf(false) }
     var savedRepoMessage by remember { mutableStateOf<String?>(null) }
+    var saveErrorMessage by remember { mutableStateOf<String?>(null) }
     var placed by remember { mutableStateOf(false) }
     var retryNonce by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(topic.topicId, durationMinutes, retryNonce) {
+    LaunchedEffect(retryNonce) {
+        if (retryNonce <= 0) return@LaunchedEffect
         isLoading = true
         errorMessage = null
         savedRepoMessage = null
+        saveErrorMessage = null
         editingSection = null
-        when (val result = viewModel.generateLessonPlan(topic.topicId, durationMinutes)) {
+        when (
+            val result = viewModel.generateLessonPlan(
+                topic.topicId,
+                durationMinutes,
+                selectedLevel.lowercase(java.util.Locale.ROOT)
+            )
+        ) {
             is ApiCall.Ok -> plan = result.value
             is ApiCall.Err -> errorMessage = result.message
         }
@@ -103,7 +116,16 @@ fun LessonPlannerPanel(
             regeneratingSection = section
             editingSection = null
             savedRepoMessage = null
-            when (val result = viewModel.regenerateLessonPlanSection(topic.topicId, durationMinutes, section, current)) {
+            saveErrorMessage = null
+            when (
+                val result = viewModel.regenerateLessonPlanSection(
+                    topic.topicId,
+                    durationMinutes,
+                    section,
+                    current,
+                    selectedLevel.lowercase(java.util.Locale.ROOT)
+                )
+            ) {
                 is ApiCall.Ok -> plan = result.value
                 is ApiCall.Err -> errorMessage = result.message
             }
@@ -115,6 +137,7 @@ fun LessonPlannerPanel(
         scope.launch {
             isSavingRepo = true
             savedRepoMessage = null
+            saveErrorMessage = null
             val pdfBase64 = withContext(Dispatchers.Default) {
                 LessonPlanPdfGenerator.generateBase64(current, topic, durationMinutes)
             }
@@ -128,7 +151,7 @@ fun LessonPlannerPanel(
                 )
             ) {
                 is ApiCall.Ok -> savedRepoMessage = "Saved PDF & summary to Content Repository"
-                is ApiCall.Err -> errorMessage = res.message
+                is ApiCall.Err -> saveErrorMessage = res.message
             }
             isSavingRepo = false
         }
@@ -183,7 +206,38 @@ fun LessonPlannerPanel(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.ai_length), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Text("Level", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Basic", "Intermediate", "Advanced").forEach { level ->
+                        val active = selectedLevel == level
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) Color(0xFF4F46E5) else aiCardBg(isDark))
+                                .border(
+                                    1.dp,
+                                    if (active) Color(0xFF4F46E5) else aiBorderColor(isDark),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable(enabled = !isLoading && regeneratingSection == null && !isSavingRepo) {
+                                    selectedLevel = level
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = level,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) Color.White else aiTitleColor(isDark)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.ai_lp_duration).trimEnd(':'), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = aiSubColor(isDark))
                 Spacer(Modifier.height(6.dp))
                 DurationSelectorRow(
                     selectedMinutes = durationMinutes,
@@ -233,12 +287,14 @@ fun LessonPlannerPanel(
                     editingSection = editingSection,
                     isSavingRepo = isSavingRepo,
                     savedRepoMessage = savedRepoMessage,
+                    saveErrorMessage = saveErrorMessage,
                     onStartEdit = { editingSection = it },
                     onCancelEdit = { editingSection = null },
                     onUpdatePlan = {
                         plan = it
                         editingSection = null
                         savedRepoMessage = null
+                        saveErrorMessage = null
                     },
                     onRegenerate = ::regenerateSection,
                     onSaveRepo = { saveToRepository(currentPlan) },
@@ -250,7 +306,7 @@ fun LessonPlannerPanel(
                             topic.subjectLabel,
                             worldPoint()
                         )
-                        placed = true
+                        onDismiss()
                     }
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {
@@ -265,6 +321,7 @@ fun LessonPlannerPanel(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DurationSelectorRow(
     selectedMinutes: Int,
@@ -272,17 +329,11 @@ private fun DurationSelectorRow(
     enabled: Boolean,
     onSelect: (Int) -> Unit
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            "Duration:",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = aiSubColor(isDark)
-        )
         DURATION_OPTIONS.forEach { mins ->
             val selected = mins == selectedMinutes
             Box(
@@ -301,7 +352,9 @@ private fun DurationSelectorRow(
                     "$mins min",
                     fontSize = 11.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) Color.White else aiTitleColor(isDark)
+                    color = if (selected) Color.White else aiTitleColor(isDark),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -318,6 +371,7 @@ private fun LessonPlanReview(
     editingSection: String?,
     isSavingRepo: Boolean,
     savedRepoMessage: String?,
+    saveErrorMessage: String?,
     onStartEdit: (String) -> Unit,
     onCancelEdit: () -> Unit,
     onUpdatePlan: (AiLessonPlan) -> Unit,
@@ -453,6 +507,31 @@ private fun LessonPlanReview(
                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(savedRepoMessage, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF166534))
+            }
+        }
+        if (saveErrorMessage != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isDark) Color(0xFF451A1A) else Color(0xFFFEE2E2))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    saveErrorMessage,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B)
+                )
             }
         }
         Spacer(Modifier.height(12.dp))

@@ -6154,16 +6154,21 @@ class CanvasViewModel @Inject constructor(
     suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
         aiTeacherApi.getTopicTree(bookId)
 
-    suspend fun generateLessonPlan(topicId: String, durationMinutes: Int = 40): ApiCall<AiLessonPlan> =
-        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken()).withQuotaTracking()
+    suspend fun generateLessonPlan(
+        topicId: String,
+        durationMinutes: Int = 40,
+        level: String = "intermediate"
+    ): ApiCall<AiLessonPlan> =
+        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken(), level).withQuotaTracking()
 
     suspend fun regenerateLessonPlanSection(
         topicId: String,
         durationMinutes: Int,
         section: String,
-        current: AiLessonPlan
+        current: AiLessonPlan,
+        level: String = "intermediate"
     ): ApiCall<AiLessonPlan> =
-        aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken())
+        aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken(), level)
             .withQuotaTracking()
 
     suspend fun saveLessonPlan(
@@ -6206,15 +6211,19 @@ class CanvasViewModel @Inject constructor(
     ): ApiCall<FormulaSolveResult> =
         formulaSolverApi.solve(text, imageBytes, imageMimeType, aiTeacherBearerToken()).withQuotaTracking()
 
-    /** Places the Formula Solver's answer and steps as a single resizable FRAME card. */
-    fun placeFormulaSolutionOnBoard(result: FormulaSolveResult, worldPoint: Offset) {
+    /** Places the Formula Solver's answer (and optionally steps) as a single resizable FRAME card. */
+    fun placeFormulaSolutionOnBoard(
+        result: FormulaSolveResult,
+        worldPoint: Offset,
+        showSteps: Boolean = true
+    ) {
         val text = buildString {
             append("# Formula Solver\n\n")
-            append("**Problem:** ").append(result.recognizedInput).append("\n\n")
+            append("Problem: ").append(result.recognizedInput).append("\n\n")
             (result.math?.finalAnswer ?: result.chemistry?.finalAnswer)?.let {
-                append("**Answer:** ").append(it).append("\n\n")
+                append("* Answer: ").append(it).append("\n\n")
             }
-            if (result.steps.isNotEmpty()) {
+            if (showSteps && result.steps.isNotEmpty()) {
                 append("## Steps\n")
                 result.steps.forEach { step ->
                     append(step.order).append(". ")
@@ -6223,14 +6232,15 @@ class CanvasViewModel @Inject constructor(
                 }
             }
             val formulas = result.math?.formulas.orEmpty()
-            if (formulas.isNotEmpty()) {
+            if (showSteps && formulas.isNotEmpty()) {
                 append("\n## Formulas used\n")
                 formulas.forEach { append("- ").append(it).append("\n") }
             }
         }.trimEnd()
+        val cardHeight = if (showSteps) 760f else 320f
         commitStroke(
             Stroke(
-                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + cardHeight)),
                 strokeType = StrokeType.FRAME,
                 text = text
             )
@@ -6281,18 +6291,29 @@ class CanvasViewModel @Inject constructor(
 
     /**
      * Opens a generated PPT Generator deck directly on the whiteboard: one page per slide, each
-     * with that slide's rendered preview as its custom background, ready for annotation —
-     * reuses the same per-page custom-background mechanism as the Background panel's "Image"
-     * option (see [setPageBackground]/[addPage]). Returns the number of slides actually placed.
+     * placed as a movable, resizable, and deletable 16:9 slide image ready for annotation.
+     * Returns the number of slides actually placed.
      */
     suspend fun openPptOnWhiteboard(slideImageUrls: List<String>): Int {
         if (slideImageUrls.isEmpty()) return 0
         val localPaths = withContext(Dispatchers.IO) {
-            slideImageUrls.mapNotNull { storeImage(it) }
+            slideImageUrls.mapNotNull { path ->
+                storeImage(path)?.also { stored ->
+                    BitmapCache.decodeSampledBitmap(context, stored, 2048)
+                }
+            }
         }
+        val slideW = 960f
+        val slideH = 540f
         localPaths.forEachIndexed { index, path ->
             if (index > 0) addPage()
-            setPageBackground(CanvasBackground.CUSTOM, path)
+            val s = _state.value
+            val safeScale = s.scale.coerceAtLeast(0.05f)
+            val centerWorld = Offset(
+                ((viewportWidth / 2f) - s.offsetX) / safeScale,
+                ((viewportHeight / 2f) - s.offsetY) / safeScale
+            )
+            placeMedia(StrokeType.IMAGE, centerWorld, slideW, slideH, imageUri = path)
         }
         return localPaths.size
     }

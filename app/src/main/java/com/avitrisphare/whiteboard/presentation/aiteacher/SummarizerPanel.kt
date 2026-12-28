@@ -236,7 +236,7 @@ fun SummarizerPanel(
                                     modifier = Modifier.weight(1.25f),
                                     onClick = {
                                         viewModel.placeSummarizerOnBoard(preview, output, worldPoint())
-                                        phase = SummarizerPhase.PLACED
+                                        onDismiss()
                                     }
                                 )
                                 AiSecondaryButton(

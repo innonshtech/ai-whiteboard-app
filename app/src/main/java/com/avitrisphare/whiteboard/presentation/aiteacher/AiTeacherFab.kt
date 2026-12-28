@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.avitrisphare.whiteboard.presentation.canvas.CanvasViewModel
 
 private sealed class AiTeacherScreen {
@@ -60,13 +61,19 @@ fun AiTeacherEntryPoint(
     isDark: Boolean,
     isNavbarVisible: Boolean,
     worldViewportCenter: () -> Offset,
-    onOpenFormulaSolver: () -> Unit = {}
+    onOpenFormulaSolver: () -> Unit = {},
+    reopenMenuTrigger: Int = 0
 ) {
     var screen by remember { mutableStateOf<AiTeacherScreen>(AiTeacherScreen.Closed) }
+    LaunchedEffect(reopenMenuTrigger) {
+        if (reopenMenuTrigger > 0) {
+            screen = AiTeacherScreen.Menu
+        }
+    }
     val usageWallet by viewModel.usageWallet.collectAsState()
     val bottomClearance = if (isNavbarVisible) 76.dp else 16.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().zIndex(50f)) {
         val current = screen
         if (current != AiTeacherScreen.Closed) {
             LaunchedEffect(current) { viewModel.refreshUsageWallet() }

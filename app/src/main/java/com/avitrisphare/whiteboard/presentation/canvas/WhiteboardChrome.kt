@@ -409,7 +409,8 @@ fun AvitriSphareWhiteboardChrome(
     onOpenStickerEmoji: () -> Unit = {},
     onSelectSticker: (String, String) -> Unit = { _, _ -> },
     onOpenMindmapTemplates: () -> Unit = {},
-    onEditNodeText: (String, String) -> Unit = { _, _ -> }
+    onEditNodeText: (String, String) -> Unit = { _, _ -> },
+    aiTeacherMenuTrigger: Int = 0
 ) {
     val context = LocalContext.current
     var panel by remember { mutableStateOf<String?>(null) }
@@ -606,7 +607,8 @@ fun AvitriSphareWhiteboardChrome(
             isDark = state.isDarkTheme,
             isNavbarVisible = isNavbarVisible,
             worldViewportCenter = worldViewportCenter,
-            onOpenFormulaSolver = onOpenFormulaSolver
+            onOpenFormulaSolver = onOpenFormulaSolver,
+            reopenMenuTrigger = aiTeacherMenuTrigger
         )
 
         // Floating Selection Toolbar Layer (Anchored above dock, never pushes dock down!)

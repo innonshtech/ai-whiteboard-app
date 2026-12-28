@@ -87,28 +87,53 @@ fun MindmapTemplateDialog(
                 .widthIn(max = 840.dp)
                 .heightIn(max = 560.dp)
         ) {
+            var selectedCategory by remember { mutableStateOf("All") }
+            val filterOptions = listOf(
+                "All" to Color(0xFF8B5CF6),
+                "Organic" to Color(0xFF06B6D4),
+                "Orthogonal" to Color(0xFF3B82F6),
+                "Hierarchy" to Color(0xFFEC4899)
+            )
+
             Row(modifier = Modifier.fillMaxSize()) {
-                // Left category indicator sidebar
+                // Left category filter sidebar
                 Column(
                     modifier = Modifier
-                        .width(36.dp)
-                        .padding(vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .width(128.dp)
+                        .fillMaxHeight()
+                        .padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val indicatorColors = listOf(
-                        Color(0xFF8B5CF6), // Purple
-                        Color(0xFF06B6D4), // Cyan
-                        Color(0xFF3B82F6), // Blue
-                        Color(0xFFEC4899)  // Pink
-                    )
-                    indicatorColors.forEachIndexed { index, color ->
-                        Box(
+                    filterOptions.forEach { (category, color) ->
+                        val isSelected = selectedCategory == category
+                        Row(
                             modifier = Modifier
-                                .size(10.dp, 28.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(color)
-                        )
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) color.copy(alpha = 0.14f) else Color.White)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) color else Color(0xFFE5E7EB),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { selectedCategory = category }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp, 18.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(color)
+                            )
+                            Text(
+                                text = category,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color(0xFF111827) else Color(0xFF4B5563)
+                            )
+                        }
                     }
                 }
 
@@ -158,7 +183,9 @@ fun MindmapTemplateDialog(
                     Spacer(Modifier.height(14.dp))
 
                     // 2x4 Template Cards Grid (Matching reference design)
-                    val templates = MindmapTemplateKind.values()
+                    val templates = MindmapTemplateKind.values().filter {
+                        selectedCategory == "All" || it.category == selectedCategory
+                    }
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 160.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -184,15 +211,21 @@ private fun TemplateCardItem(
     template: MindmapTemplateKind,
     onSelect: () -> Unit
 ) {
-    Box(
+    Column(
         modifier = Modifier
-            .height(180.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF3F3F46)) // Dark charcoal card from reference image
-            .border(1.5.dp, Color(0xFF52525B), RoundedCornerShape(16.dp))
             .clickable(onClick = onSelect),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(152.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF3F3F46)) // Dark charcoal card from reference image
+                .border(1.5.dp, Color(0xFF52525B), RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -357,6 +390,15 @@ private fun TemplateCardItem(
                 }
             }
         }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = template.title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF1F2937),
+            maxLines = 1
+        )
     }
 }
 

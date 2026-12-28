@@ -255,13 +255,13 @@ fun PptGeneratorPanel(
                         scope.launch {
                             openingDeck = true
                             val placedCount = viewModel.openPptOnWhiteboard(current.slideImageUrls)
+                            openingDeck = false
                             if (placedCount > 0) {
-                                placed = true
                                 Toast.makeText(context, "Deck opened on the board", Toast.LENGTH_SHORT).show()
+                                onDismiss()
                             } else {
                                 Toast.makeText(context, "Could not open the deck on the board", Toast.LENGTH_LONG).show()
                             }
-                            openingDeck = false
                         }
                     },
                     onDownloadPdf = {
