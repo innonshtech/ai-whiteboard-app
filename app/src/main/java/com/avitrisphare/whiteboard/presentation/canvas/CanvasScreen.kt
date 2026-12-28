@@ -1586,6 +1586,7 @@ fun CanvasScreen(
     var showEditTitleDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showExportLessonDialog by remember { mutableStateOf(false) }
+    var showGshPickerDialog by remember { mutableStateOf(false) }
     var isDocumentBarCollapsed by remember { mutableStateOf(false) }
     var showCloseDocConfirmDialog by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
@@ -2067,6 +2068,18 @@ fun CanvasScreen(
             eraserSession.changed = false
             eraserSession.strokes = emptyList()
             boardStage?.clearGestureStrokes()
+        }
+    }
+
+    LaunchedEffect(state.currentTool) {
+        if (state.currentTool == WhiteboardTool.TEXT) {
+            pendingWorldPoint = CanvasTransform.screenToWorld(
+                screenPoint = canvasCenter(),
+                scale = canvasScale,
+                offset = Offset(canvasOffsetX, canvasOffsetY)
+            )
+            textInputValue = ""
+            showTextInputDialog = true
         }
     }
 
@@ -2757,7 +2770,7 @@ fun CanvasScreen(
                                 val isLockedSelection = selectedStrokes.isNotEmpty() && selectedStrokes.all { it.stickerKind.contains(":locked") }
                                 val isMultiSelection = selectedStrokes.size > 1
                                 val isStickerOnly = selectedStrokes.isNotEmpty() && selectedStrokes.all { it.strokeType == StrokeType.STICKER }
-                                val boundsHandleSlop = (if (isStickerOnly) 12f else 18f) / canvasScale.coerceAtLeast(0.001f)
+                                val boundsHandleSlop = (if (isStickerOnly) 20f else 18f) / canvasScale.coerceAtLeast(0.001f)
                                 val groupHit = if (selectedStrokes.isNotEmpty() && !isLockedSelection) {
                                     hitSelectionBoundsHandle(selectedStrokes, downWorld, boundsHandleSlop)
                                 } else null
@@ -6832,7 +6845,7 @@ fun CanvasScreen(
                                 isDark = isDark,
                                 onClick = {
                                     showSidebar = false
-                                    iwbPickerLauncher.launch(arrayOf("*/*"))
+                                    showGshPickerDialog = true
                                 }
                             )
 
@@ -6889,6 +6902,18 @@ fun CanvasScreen(
                                 }
                             )
 
+                            SidebarMenuItem(
+                                icon = Icons.Default.LayersClear,
+                                label = stringResource(R.string.tool_clean_all),
+                                iconTint = Color(0xFFEF4444),
+                                textColor = Color(0xFFEF4444),
+                                isDark = isDark,
+                                onClick = {
+                                    showSidebar = false
+                                    showCleanAllDialog = true
+                                }
+                            )
+
                             Divider(
                                 color = if (isDark) Color(0xFF334155) else Color(0xFFF3F4F6),
                                 thickness = 1.dp,
@@ -6897,6 +6922,15 @@ fun CanvasScreen(
 
                             // Section 4: Layout & Help
                             SidebarSectionLabel(title = stringResource(R.string.sidebar_layout_help), isDark = isDark)
+                            SidebarMenuItem(
+                                icon = if (state.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                label = if (state.isDarkTheme) stringResource(R.string.theme_light) else stringResource(R.string.theme_dark),
+                                isDark = isDark,
+                                onClick = {
+                                    viewModel.toggleAppTheme()
+                                }
+                            )
+
                             val isLeftNavbar = state.navbarPosition == NavbarPosition.LEFT
                             SidebarMenuItem(
                                 icon = Icons.Default.SwapHoriz,
@@ -6999,11 +7033,17 @@ fun CanvasScreen(
     }
 
     // Command Palette Dialog
+    LaunchedEffect(showCommandPalette) {
+        if (!showCommandPalette) commandSearchQuery = ""
+    }
     if (showCommandPalette) {
         val isDark = state.isDarkTheme || isSystemInDarkTheme()
         val dialogBg = if (isDark) Color(0xFF1E293B) else Color.White
 
-        Dialog(onDismissRequest = { showCommandPalette = false }) {
+        Dialog(onDismissRequest = {
+            commandSearchQuery = ""
+            showCommandPalette = false
+        }) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = dialogBg,
@@ -7020,6 +7060,13 @@ fun CanvasScreen(
                         placeholder = { Text("Search tools & commands...", color = if (isDark) Color(0xFF94A3B8) else Color(0xFF6B7280)) },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, null, tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF9CA3AF)) },
+                        trailingIcon = if (commandSearchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { commandSearchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF6B7280))
+                                }
+                            }
+                        } else null,
                         textStyle = TextStyle(
                             color = if (isDark) Color(0xFFF8FAFC) else Color(0xFF111827),
                             fontSize = 14.sp
@@ -7028,6 +7075,12 @@ fun CanvasScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                     listOf(
                         "Insert Image" to { showCommandPalette = false; imagePickerLauncher.launch(arrayOf("image/*")) },
                         "Draw Rectangle" to { showCommandPalette = false; viewModel.setTool(WhiteboardTool.RECTANGLE) },
@@ -7064,7 +7117,7 @@ fun CanvasScreen(
                         },
                         "Open GSH Lesson (.gsh)" to {
                             showCommandPalette = false
-                            iwbPickerLauncher.launch(arrayOf("*/*"))
+                            showGshPickerDialog = true
                         },
                         "Reset Zoom (100%)" to { showCommandPalette = false; viewModel.resetTransform() },
                         "Fit to Content" to { showCommandPalette = false; viewModel.fitToContent(canvasSize.width, canvasSize.height) },
@@ -7091,6 +7144,7 @@ fun CanvasScreen(
                                 )
                             }
                         }
+                    }
                 }
             }
         }
@@ -8204,6 +8258,21 @@ fun CanvasScreen(
             onShareFile = { result ->
                 WhiteboardExportManager.launchShareIntent(context, result, state.noteTitle)
             }
+        )
+    }
+
+    if (showGshPickerDialog) {
+        com.avitrisphare.whiteboard.presentation.canvas.export.GshLessonPickerDialog(
+            isDark = state.isDarkTheme,
+            onSelectUri = { uri ->
+                viewModel.importIwbFile(context, uri, targetNoteId = noteId) { _, msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            },
+            onBrowseSystem = {
+                iwbPickerLauncher.launch(arrayOf("*/*"))
+            },
+            onDismiss = { showGshPickerDialog = false }
         )
     }
 

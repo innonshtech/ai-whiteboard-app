@@ -435,7 +435,12 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         ink.invalidate()
     }
 
+    private var activeMediaTouchTarget: View? = null
+
     fun shouldDeliverToMedia(event: MotionEvent, tool: WhiteboardTool): Boolean {
+        if (activeMediaTouchTarget != null) {
+            return true
+        }
         if (tool == WhiteboardTool.HAND || tool == WhiteboardTool.RULER ||
             tool == WhiteboardTool.SPOTLIGHT || tool == WhiteboardTool.SHADE ||
             tool == WhiteboardTool.MAGNIFIER
@@ -467,7 +472,7 @@ class BoardStageView(context: Context) : FrameLayout(context) {
                 }
             }
         }
-        return hit is WebView || hit is TextureView
+        return hit is WebView || hit is TextureView || hit.tag == "video_toggle"
     }
 
     fun shouldBlockInkOverYouTube(event: MotionEvent, tool: WhiteboardTool): Boolean {
@@ -478,7 +483,13 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     }
 
     fun deliverToMedia(event: MotionEvent) {
-        val hit = mediaUnder(event.x, event.y) ?: return
+        val action = event.actionMasked
+        val hit = if (action == MotionEvent.ACTION_DOWN) {
+            mediaUnder(event.x, event.y)?.also { activeMediaTouchTarget = it }
+        } else {
+            activeMediaTouchTarget ?: mediaUnder(event.x, event.y)
+        } ?: return
+
         val copy = MotionEvent.obtain(event)
         val location = IntArray(2)
         hit.getLocationOnScreen(location)
@@ -490,11 +501,14 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         )
         hit.dispatchTouchEvent(copy)
         copy.recycle()
-        if (event.actionMasked == MotionEvent.ACTION_UP &&
+        if (action == MotionEvent.ACTION_UP &&
             hit is TextureView &&
-            event.eventTime - event.downTime < 280L
+            event.eventTime - event.downTime < 500L
         ) {
             toggleVideo(hit)
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            activeMediaTouchTarget = null
         }
     }
 
@@ -683,10 +697,38 @@ class BoardStageView(context: Context) : FrameLayout(context) {
     }
 
     private fun videoView(stroke: Stroke): View {
+        val d = context.resources.displayMetrics.density
         val host = FrameLayout(context)
         val texture = TextureView(context)
         texture.tag = stroke.id
         host.addView(texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        val toggleBtn = android.widget.TextView(context).apply {
+            tag = "video_toggle"
+            text = "Pause"
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 12f
+            setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
+            background = GradientDrawable().apply {
+                setColor(0xB30F172A.toInt())
+                cornerRadius = 16f * d
+            }
+            setOnClickListener {
+                val player = players[stroke.id] ?: return@setOnClickListener
+                if (player.isPlaying) {
+                    player.pause()
+                    text = "Play"
+                } else {
+                    player.start()
+                    text = "Pause"
+                }
+            }
+        }
+        host.addView(
+            toggleBtn,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM or android.view.Gravity.START).apply {
+                setMargins((10 * d).toInt(), 0, 0, (10 * d).toInt())
+            }
+        )
         texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                 val player = MediaPlayer()
@@ -1203,7 +1245,14 @@ class BoardStageView(context: Context) : FrameLayout(context) {
         private fun drawStroke(canvas: android.graphics.Canvas, stroke: Stroke, p: Paint) {
             val points = stroke.points
             if (stroke.strokeType == StrokeType.STICKER && points.isNotEmpty()) {
-                val origin = points.first()
+                val p1 = points.first()
+                val p2 = points.last()
+                val origin = android.graphics.PointF(minOf(p1.x, p2.x), minOf(p1.y, p2.y))
+                val size = if (points.size >= 2) {
+                    maxOf(kotlin.math.abs(p2.x - p1.x), kotlin.math.abs(p2.y - p1.y)).coerceIn(44f, 800f)
+                } else {
+                    (stroke.strokeWidth * 12f).coerceIn(48f, 160f)
+                }
                 val label = when (stroke.stickerKind) {
                     "star" -> "⭐"
                     "tick" -> "✓"
@@ -1218,8 +1267,8 @@ class BoardStageView(context: Context) : FrameLayout(context) {
                     "star" -> 0xFFF59E0B.toInt()
                     else -> stroke.colorValue
                 }
-                stickerTextPaint.textSize = (stroke.strokeWidth * 14f).coerceIn(56f, 150f)
-                canvas.drawText(label, origin.x, origin.y + stickerTextPaint.textSize * 0.88f, stickerTextPaint)
+                stickerTextPaint.textSize = size * 0.52f
+                canvas.drawText(label, origin.x + size * 0.24f, origin.y + size * 0.68f, stickerTextPaint)
                 return
             }
             if (stroke.strokeType == StrokeType.CONNECTOR && points.size >= 2) {

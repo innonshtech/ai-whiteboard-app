@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -122,6 +123,7 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
         if (panes.isNotEmpty() && !dragging && w > 0 && h > 0) {
             layoutPanes(weights)
             laidKey = "${panes.size}:${w}x$h:${weights.joinToString()}"
+            syncCells(force = true)
         }
     }
 
@@ -139,13 +141,14 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
         requestLayout()
     }
 
-    private fun syncCells() {
+    private fun syncCells(force: Boolean = false) {
         panes.forEachIndexed { index, pane ->
             if (index >= cells.size) return@forEachIndexed
             val cell = cells[index]
             val drawing = pane.kind == PaneKind.BOARD || pane.kind == PaneKind.PDF
             cell.stage.visibility = if (drawing) VISIBLE else INVISIBLE
-            val needsSync = cell.shownStrokes !== pane.strokes ||
+            val needsSync = force ||
+                cell.shownStrokes !== pane.strokes ||
                 cell.shownBackground != background ||
                 cell.shownBackgroundUri != customBackgroundUri ||
                 cell.shownBackgroundColor != customBackgroundColor ||
@@ -240,6 +243,7 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
         val view = web ?: WebView(context).also {
             it.settings.javaScriptEnabled = true
             it.settings.domStorageEnabled = true
+            it.webViewClient = WebViewClient()
             cell.web = it
             cell.addView(it, 1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
@@ -475,16 +479,14 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
                     erasing -> eraseAt(index, localX, localY)
                     selecting -> moveSelection(index, localX, localY)
                     points.isNotEmpty() || extraInk.isNotEmpty() -> {
-                        if (stylusInk) {
-                            val history = event.historySize
-                            for (step in 0 until history) {
-                                appendInk(
-                                    index,
-                                    event.getHistoricalX(pointer, step) - frames[index].left,
-                                    event.getHistoricalY(pointer, step) - frames[index].top,
-                                    event.getHistoricalPressure(pointer, step)
-                                )
-                            }
+                        val history = event.historySize
+                        for (step in 0 until history) {
+                            appendInk(
+                                index,
+                                event.getHistoricalX(pointer, step) - frames[index].left,
+                                event.getHistoricalY(pointer, step) - frames[index].top,
+                                event.getHistoricalPressure(pointer, step)
+                            )
                         }
                         if (points.isNotEmpty()) {
                             appendInk(index, localX, localY, event.getPressure(pointer))
@@ -644,7 +646,7 @@ class SplitBoardView(context: Context) : FrameLayout(context) {
         val dx = world.x - last.x
         val dy = world.y - last.y
         val scale = cells[index].stage.viewScale().coerceAtLeast(0.05f)
-        val gap = inkSampleGapPx(inkSampleGapMm, xdpi, scale)
+        val gap = minOf(inkSampleGapPx(inkSampleGapMm, xdpi, scale), 2f / scale)
         if (dx * dx + dy * dy < gap * gap) return
         points.add(world)
         pressures.add(if (stylusInk) stylusPressure(pressure) else 1f)

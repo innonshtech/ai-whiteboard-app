@@ -34,15 +34,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -80,25 +87,46 @@ fun FloatingToolPanel(
     val latestOnPositionChange = rememberUpdatedState(onPositionChange)
     val latestBringToFront = rememberUpdatedState(onBringToFront)
 
-    fun Modifier.dragToReposition(): Modifier = pointerInput(Unit) {
-        detectDragGestures { change, dragAmount ->
-            change.consume()
-            latestOnPositionChange.value(
-                panelPositionAfterDrag(latestPosition.value, dragAmount)
-            )
-        }
+    fun Modifier.dragToReposition(): Modifier = composed {
+        var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var lastRoot by remember { mutableStateOf(Offset.Zero) }
+        this
+            .onGloballyPositioned { coords = it }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { startOffset ->
+                        val c = coords
+                        lastRoot = if (c != null && c.isAttached) c.localToRoot(startOffset) else startOffset
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val c = coords
+                        val delta = if (c != null && c.isAttached) {
+                            val curRoot = c.localToRoot(change.position)
+                            val d = curRoot - lastRoot
+                            lastRoot = curRoot
+                            d
+                        } else {
+                            dragAmount
+                        }
+                        latestOnPositionChange.value(
+                            panelPositionAfterDrag(latestPosition.value, delta)
+                        )
+                    }
+                )
+            }
     }
 
     Box(
         modifier = modifier
             .offset { IntOffset(position.x.roundToInt().coerceAtLeast(0), position.y.roundToInt().coerceAtLeast(0)) }
             .wrapContentSize()
-            // Bring this tool to top whenever touched, without consuming child events
+            // Bring this tool to top on initial press without interrupting active drags or clicks
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed }) {
+                        if (event.changes.any { it.changedToDown() }) {
                             latestBringToFront.value?.invoke()
                         }
                     }
@@ -180,6 +208,7 @@ fun FloatingToolPanel(
                 modifier = Modifier
                     .wrapContentSize()
                     .border(1.dp, panelBorder, RoundedCornerShape(14.dp))
+                    .dragToReposition()
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -199,8 +228,7 @@ fun FloatingToolPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(headerBg)
-                            .dragToReposition()
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {

@@ -156,4 +156,33 @@ class StickersAndEmojiTest {
         assertTrue(viewModel.selectStrokeAt(Offset(440f, 340f)))
         assertEquals(setOf(strokes[0].id), viewModel.state.value.selectedStrokeIds)
     }
+
+    @Test
+    fun `resizing sticker from left or right corners keeps square bounds and never flips`() {
+        viewModel.insertSticker("star", Offset(200f, 200f))
+        val initial = strokeSelectionBounds(viewModel.state.value.strokes.first())
+        assertEquals(96f, initial.width, 0.01f)
+
+        // Grow from TOP_LEFT (dragging up-left)
+        viewModel.beginSelectionScale()
+        viewModel.scaleSelectedStrokes(initial, ShapeHandle.TOP_LEFT, Offset(100f, 100f))
+        viewModel.endSelectionScale()
+        val afterTopLeftGrow = strokeSelectionBounds(viewModel.state.value.strokes.first())
+        assertEquals(initial.right, afterTopLeftGrow.right, 0.01f)
+        assertEquals(initial.bottom, afterTopLeftGrow.bottom, 0.01f)
+        assertEquals(afterTopLeftGrow.width, afterTopLeftGrow.height, 0.01f)
+        assertTrue(afterTopLeftGrow.width > 150f)
+
+        // Drag BOTTOM_LEFT past the right edge (should clamp to minSize=44f, never flip)
+        viewModel.beginSelectionScale()
+        viewModel.scaleSelectedStrokes(afterTopLeftGrow, ShapeHandle.BOTTOM_LEFT, Offset(afterTopLeftGrow.right + 120f, afterTopLeftGrow.top + 10f))
+        viewModel.endSelectionScale()
+        val afterPastAnchor = viewModel.state.value.strokes.first()
+        val p0 = afterPastAnchor.points.first()
+        val p1 = afterPastAnchor.points.last()
+        assertTrue("p0.x must stay left of p1.x", p0.x < p1.x)
+        assertTrue("p0.y must stay above p1.y", p0.y < p1.y)
+        assertEquals(44f, p1.x - p0.x, 0.01f)
+        assertEquals(44f, p1.y - p0.y, 0.01f)
+    }
 }
