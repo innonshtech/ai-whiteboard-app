@@ -188,8 +188,8 @@ enum class StrokeType {
 
 object TextStrokeConfig {
     const val MIN_FONT_SIZE = 12f
-    const val MAX_FONT_SIZE = 120f
-    const val DEFAULT_FONT_SIZE = 20f
+    const val MAX_FONT_SIZE = 200f
+    const val DEFAULT_FONT_SIZE = 36f
     const val FONT_STEP = 2f
     const val LINE_HEIGHT_RATIO = 1.35f
     const val CHAR_WIDTH_RATIO = 0.65f

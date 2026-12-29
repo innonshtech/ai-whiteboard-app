@@ -1272,7 +1272,7 @@ class CanvasViewModel @Inject constructor(
         val textStroke = Stroke(
             points = listOf(placement),
             colorValue = textColor,
-            strokeWidth = 20f,
+            strokeWidth = TextStrokeConfig.DEFAULT_FONT_SIZE,
             strokeType = StrokeType.TEXT,
             text = text
         )
@@ -2014,6 +2014,33 @@ class CanvasViewModel @Inject constructor(
         scheduleSave()
     }
 
+    private fun resizeStickerRect(origBounds: Rect, handle: ShapeHandle, currentPoint: Offset): Rect {
+        val minSize = 44f
+        val maxSize = 800f
+        return when (handle) {
+            ShapeHandle.TOP_LEFT -> {
+                val anchor = Offset(origBounds.right, origBounds.bottom)
+                val size = maxOf(anchor.x - currentPoint.x, anchor.y - currentPoint.y).coerceIn(minSize, maxSize)
+                Rect(anchor.x - size, anchor.y - size, anchor.x, anchor.y)
+            }
+            ShapeHandle.TOP_RIGHT -> {
+                val anchor = Offset(origBounds.left, origBounds.bottom)
+                val size = maxOf(currentPoint.x - anchor.x, anchor.y - currentPoint.y).coerceIn(minSize, maxSize)
+                Rect(anchor.x, anchor.y - size, anchor.x + size, anchor.y)
+            }
+            ShapeHandle.BOTTOM_LEFT -> {
+                val anchor = Offset(origBounds.right, origBounds.top)
+                val size = maxOf(anchor.x - currentPoint.x, currentPoint.y - anchor.y).coerceIn(minSize, maxSize)
+                Rect(anchor.x - size, anchor.y, anchor.x, anchor.y + size)
+            }
+            else -> {
+                val anchor = Offset(origBounds.left, origBounds.top)
+                val size = maxOf(currentPoint.x - anchor.x, currentPoint.y - anchor.y).coerceIn(minSize, maxSize)
+                Rect(anchor.x, anchor.y, anchor.x + size, anchor.y + size)
+            }
+        }
+    }
+
     fun scaleSelectedStrokes(initialBounds: Rect, handle: ShapeHandle, currentPoint: Offset) {
         val snapshot = scaleSnapshot ?: return
         if (snapshot.isEmpty()) return
@@ -2021,31 +2048,35 @@ class CanvasViewModel @Inject constructor(
         val origW = initialBounds.width.coerceAtLeast(20f)
         val origH = initialBounds.height.coerceAtLeast(20f)
 
+        val hasMedia = snapshot.any { it.strokeType == StrokeType.VIDEO || it.strokeType == StrokeType.WEB_EMBED }
+        val minW = if (hasMedia) 200f else 20f
+        val minH = if (hasMedia) 200f / YOUTUBE_ASPECT_RATIO else 20f
+
         val (anchor, newW, newH) = when (handle) {
             ShapeHandle.BOTTOM_RIGHT -> Triple(
                 Offset(initialBounds.left, initialBounds.top),
-                (currentPoint.x - initialBounds.left).coerceAtLeast(20f),
-                (currentPoint.y - initialBounds.top).coerceAtLeast(20f)
+                (currentPoint.x - initialBounds.left).coerceAtLeast(minW),
+                (currentPoint.y - initialBounds.top).coerceAtLeast(minH)
             )
             ShapeHandle.TOP_LEFT -> Triple(
                 Offset(initialBounds.right, initialBounds.bottom),
-                (initialBounds.right - currentPoint.x).coerceAtLeast(20f),
-                (initialBounds.bottom - currentPoint.y).coerceAtLeast(20f)
+                (initialBounds.right - currentPoint.x).coerceAtLeast(minW),
+                (initialBounds.bottom - currentPoint.y).coerceAtLeast(minH)
             )
             ShapeHandle.TOP_RIGHT -> Triple(
                 Offset(initialBounds.left, initialBounds.bottom),
-                (currentPoint.x - initialBounds.left).coerceAtLeast(20f),
-                (initialBounds.bottom - currentPoint.y).coerceAtLeast(20f)
+                (currentPoint.x - initialBounds.left).coerceAtLeast(minW),
+                (initialBounds.bottom - currentPoint.y).coerceAtLeast(minH)
             )
             ShapeHandle.BOTTOM_LEFT -> Triple(
                 Offset(initialBounds.right, initialBounds.top),
-                (initialBounds.right - currentPoint.x).coerceAtLeast(20f),
-                (currentPoint.y - initialBounds.top).coerceAtLeast(20f)
+                (initialBounds.right - currentPoint.x).coerceAtLeast(minW),
+                (currentPoint.y - initialBounds.top).coerceAtLeast(minH)
             )
             else -> Triple(
                 Offset(initialBounds.left, initialBounds.top),
-                (currentPoint.x - initialBounds.left).coerceAtLeast(20f),
-                (currentPoint.y - initialBounds.top).coerceAtLeast(20f)
+                (currentPoint.x - initialBounds.left).coerceAtLeast(minW),
+                (currentPoint.y - initialBounds.top).coerceAtLeast(minH)
             )
         }
 
@@ -2082,14 +2113,17 @@ class CanvasViewModel @Inject constructor(
             val isMindMap = isMindMapNode(stroke) || stroke.strokeType == StrokeType.CONNECTOR
             val newPoints = if (stroke.strokeType == StrokeType.CONNECTOR) {
                 stroke.points
+            } else if (stroke.strokeType == StrokeType.STICKER && snapshot.size == 1) {
+                val r = resizeStickerRect(initialBounds, handle, currentPoint)
+                listOf(Offset(r.left, r.top), Offset(r.right, r.bottom))
             } else if (stroke.strokeType in lockedAspect && stroke.points.size >= 2) {
                 val uniformS = maxOf(scaleX, scaleY)
+                val b = strokeSelectionBounds(stroke)
                 val p1 = Offset(
-                    anchor.x + (stroke.points.first().x - anchor.x) * uniformS,
-                    anchor.y + (stroke.points.first().y - anchor.y) * uniformS
+                    anchor.x + (b.left - anchor.x) * uniformS,
+                    anchor.y + (b.top - anchor.y) * uniformS
                 )
-                val b = stroke.bounds
-                val side = minOf(b.width, b.height) * uniformS
+                val side = (minOf(b.width, b.height) * uniformS).coerceIn(44f, 800f)
                 listOf(p1, Offset(p1.x + side, p1.y + side))
             } else {
                 stroke.points.map { pt ->
@@ -2099,7 +2133,12 @@ class CanvasViewModel @Inject constructor(
                     )
                 }
             }
-            val newWidth = if (isMindMap) stroke.strokeWidth else (stroke.strokeWidth * avgScale).coerceIn(1f, 60f)
+            val newWidth = when {
+                isMindMap -> stroke.strokeWidth
+                stroke.strokeType == StrokeType.TEXT || stroke.strokeType == StrokeType.STICKY_NOTE ->
+                    (stroke.strokeWidth * avgScale).coerceIn(TextStrokeConfig.MIN_FONT_SIZE, TextStrokeConfig.MAX_FONT_SIZE)
+                else -> (stroke.strokeWidth * avgScale).coerceIn(1f, 60f)
+            }
             stroke.copy(points = newPoints, strokeWidth = newWidth)
         }
 
@@ -2357,7 +2396,8 @@ class CanvasViewModel @Inject constructor(
         saveToUndoStack()
         val stickyFill = if (isSticky && fill == 0) 0xFFFFF9C4.toInt() else fill
         val textColor = if (isSticky) 0xFF171717.toInt() else color
-        val size = (textSizeOverride ?: _state.value.strokeWidth).coerceIn(12f, 72f)
+        val size = (textSizeOverride ?: maxOf(_state.value.strokeWidth * 4f, TextStrokeConfig.DEFAULT_FONT_SIZE))
+            .coerceIn(28f, TextStrokeConfig.MAX_FONT_SIZE)
         val newStroke = Stroke(
             points = listOf(worldPoint),
             colorValue = textColor,
@@ -2683,8 +2723,13 @@ class CanvasViewModel @Inject constructor(
         } else emptyList()
 
         val isYouTube = orig.isYouTubeWindow()
-        val minW = if (isYouTube) 240f else 60f
-        val minH = if (isYouTube) 240f / YOUTUBE_ASPECT_RATIO else 36f
+        val isMedia = orig.strokeType == StrokeType.VIDEO || orig.strokeType == StrokeType.WEB_EMBED
+        val minW = if (isYouTube || isMedia) 200f else 60f
+        val minH = when {
+            isYouTube -> 200f / YOUTUBE_ASPECT_RATIO
+            isMedia -> 200f / YOUTUBE_ASPECT_RATIO
+            else -> 36f
+        }
 
         val isAspectLocked = orig.strokeType in lockedAspect
         val proposed = if (isYouTube) {
@@ -2706,6 +2751,8 @@ class CanvasViewModel @Inject constructor(
             if (lockedPt.x >= anchor.x) right = left + width else left = right - width
             if (lockedPt.y >= anchor.y) bottom = top + height else top = bottom - height
             Rect(left, top, right, bottom)
+        } else if (orig.strokeType == StrokeType.STICKER) {
+            resizeStickerRect(initialBounds, hit.kind, point)
         } else if (isAspectLocked) {
             val anchor = when (hit.kind) {
                 ShapeHandle.TOP_LEFT -> Offset(initialBounds.right, initialBounds.bottom)
@@ -2764,6 +2811,8 @@ class CanvasViewModel @Inject constructor(
                 boundary = boundary,
                 gap = MindmapEngine.MIN_BOX_GAP
             )
+        } else if (orig.strokeType == StrokeType.STICKER) {
+            resizeStickerRect(initialBounds, hit.kind, point)
         } else if (isAspectLocked) {
             val side = minOf(proposed.width, proposed.height)
             Rect(proposed.left, proposed.top, proposed.left + side, proposed.top + side)
@@ -6158,16 +6207,21 @@ class CanvasViewModel @Inject constructor(
     suspend fun aiTeacherTopicTree(bookId: String): ApiCall<List<AiChapter>> =
         aiTeacherApi.getTopicTree(bookId)
 
-    suspend fun generateLessonPlan(topicId: String, durationMinutes: Int = 40): ApiCall<AiLessonPlan> =
-        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken()).withQuotaTracking()
+    suspend fun generateLessonPlan(
+        topicId: String,
+        durationMinutes: Int = 40,
+        level: String = "intermediate"
+    ): ApiCall<AiLessonPlan> =
+        aiTeacherApi.generateLessonPlan(topicId, durationMinutes, aiTeacherBearerToken(), level).withQuotaTracking()
 
     suspend fun regenerateLessonPlanSection(
         topicId: String,
         durationMinutes: Int,
         section: String,
-        current: AiLessonPlan
+        current: AiLessonPlan,
+        level: String = "intermediate"
     ): ApiCall<AiLessonPlan> =
-        aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken())
+        aiTeacherApi.regenerateLessonPlanSection(topicId, durationMinutes, section, current, aiTeacherBearerToken(), level)
             .withQuotaTracking()
 
     suspend fun saveLessonPlan(
@@ -6210,15 +6264,19 @@ class CanvasViewModel @Inject constructor(
     ): ApiCall<FormulaSolveResult> =
         formulaSolverApi.solve(text, imageBytes, imageMimeType, aiTeacherBearerToken()).withQuotaTracking()
 
-    /** Places the Formula Solver's answer and steps as a single resizable FRAME card. */
-    fun placeFormulaSolutionOnBoard(result: FormulaSolveResult, worldPoint: Offset) {
+    /** Places the Formula Solver's answer (and optionally steps) as a single resizable FRAME card. */
+    fun placeFormulaSolutionOnBoard(
+        result: FormulaSolveResult,
+        worldPoint: Offset,
+        showSteps: Boolean = true
+    ) {
         val text = buildString {
             append("# Formula Solver\n\n")
-            append("**Problem:** ").append(result.recognizedInput).append("\n\n")
+            append("Problem: ").append(result.recognizedInput).append("\n\n")
             (result.math?.finalAnswer ?: result.chemistry?.finalAnswer)?.let {
-                append("**Answer:** ").append(it).append("\n\n")
+                append("* Answer: ").append(it).append("\n\n")
             }
-            if (result.steps.isNotEmpty()) {
+            if (showSteps && result.steps.isNotEmpty()) {
                 append("## Steps\n")
                 result.steps.forEach { step ->
                     append(step.order).append(". ")
@@ -6227,14 +6285,15 @@ class CanvasViewModel @Inject constructor(
                 }
             }
             val formulas = result.math?.formulas.orEmpty()
-            if (formulas.isNotEmpty()) {
+            if (showSteps && formulas.isNotEmpty()) {
                 append("\n## Formulas used\n")
                 formulas.forEach { append("- ").append(it).append("\n") }
             }
         }.trimEnd()
+        val cardHeight = if (showSteps) 760f else 320f
         commitStroke(
             Stroke(
-                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + 760f)),
+                points = listOf(worldPoint, Offset(worldPoint.x + 620f, worldPoint.y + cardHeight)),
                 strokeType = StrokeType.FRAME,
                 text = text
             )
@@ -6285,18 +6344,29 @@ class CanvasViewModel @Inject constructor(
 
     /**
      * Opens a generated PPT Generator deck directly on the whiteboard: one page per slide, each
-     * with that slide's rendered preview as its custom background, ready for annotation —
-     * reuses the same per-page custom-background mechanism as the Background panel's "Image"
-     * option (see [setPageBackground]/[addPage]). Returns the number of slides actually placed.
+     * placed as a movable, resizable, and deletable 16:9 slide image ready for annotation.
+     * Returns the number of slides actually placed.
      */
     suspend fun openPptOnWhiteboard(slideImageUrls: List<String>): Int {
         if (slideImageUrls.isEmpty()) return 0
         val localPaths = withContext(Dispatchers.IO) {
-            slideImageUrls.mapNotNull { storeImage(it) }
+            slideImageUrls.mapNotNull { path ->
+                storeImage(path)?.also { stored ->
+                    BitmapCache.decodeSampledBitmap(context, stored, 2048)
+                }
+            }
         }
+        val slideW = 960f
+        val slideH = 540f
         localPaths.forEachIndexed { index, path ->
             if (index > 0) addPage()
-            setPageBackground(CanvasBackground.CUSTOM, path)
+            val s = _state.value
+            val safeScale = s.scale.coerceAtLeast(0.05f)
+            val centerWorld = Offset(
+                ((viewportWidth / 2f) - s.offsetX) / safeScale,
+                ((viewportHeight / 2f) - s.offsetY) / safeScale
+            )
+            placeMedia(StrokeType.IMAGE, centerWorld, slideW, slideH, imageUri = path)
         }
         return localPaths.size
     }

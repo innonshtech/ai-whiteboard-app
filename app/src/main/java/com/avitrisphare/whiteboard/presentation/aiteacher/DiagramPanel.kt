@@ -154,7 +154,7 @@ fun DiagramPanel(
                             isPlacing = true
                             placedStrokeIds = viewModel.createAiDiagram(currentResult, worldPoint())
                             isPlacing = false
-                            placed = true
+                            onDismiss()
                         }
                     }
                 )

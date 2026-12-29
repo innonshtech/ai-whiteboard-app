@@ -160,7 +160,7 @@ fun MindMapPanel(
                     onRegenerate = ::generate,
                     onPlace = {
                         placedStrokeIds = viewModel.createAiMindMap(currentResult, worldPoint())
-                        placed = true
+                        onDismiss()
                     }
                 )
                 else -> AiDashedPreviewBox(isDark = isDark) {

@@ -35,9 +35,16 @@ class AiTeacherApi(
     suspend fun generateLessonPlan(
         topicId: String,
         durationMinutes: Int = 40,
-        bearer: String
+        bearer: String,
+        level: String = "intermediate"
     ): ApiCall<AiLessonPlan> {
-        val body = gson.toJson(mapOf("topicId" to topicId, "durationMinutes" to durationMinutes))
+        val body = gson.toJson(
+            mapOf(
+                "topicId" to topicId,
+                "durationMinutes" to durationMinutes,
+                "level" to level.lowercase(java.util.Locale.ROOT)
+            )
+        )
         return when (val http = post("/api/v1/ai-teacher/lesson-plans", body, bearer)) {
             is HttpResult.Failed -> http.err
             is HttpResult.Body -> parseLessonPlan(http.json)
@@ -49,12 +56,14 @@ class AiTeacherApi(
         durationMinutes: Int,
         section: String,
         current: AiLessonPlan,
-        bearer: String
+        bearer: String,
+        level: String = "intermediate"
     ): ApiCall<AiLessonPlan> {
         val body = gson.toJson(
             mapOf(
                 "topicId" to topicId,
                 "durationMinutes" to durationMinutes,
+                "level" to level.lowercase(java.util.Locale.ROOT),
                 "section" to section
             )
         )

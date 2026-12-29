@@ -170,6 +170,7 @@ fun QuizGeneratorPanel(
                     onPlaceNext = { placeOne(placedCount) },
                     onPlaceAllRemaining = {
                         for (i in placedCount until questions.size) placeOne(i)
+                        onDismiss()
                     },
                     onDone = onDismiss
                 )

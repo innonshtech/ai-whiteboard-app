@@ -11,7 +11,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -103,9 +105,10 @@ private enum class FormulaInputMethod { WRITE, TYPE }
 fun FormulaSolverDialog(
     viewModel: CanvasViewModel,
     onDismiss: () -> Unit,
-    onInsertToBoard: (FormulaSolveResult) -> Unit,
+    onInsertToBoard: (FormulaSolveResult, Boolean) -> Unit,
     initialText: String = "",
-    isDark: Boolean = false
+    isDark: Boolean = false,
+    onBack: (() -> Unit)? = null
 ) {
     var mode by remember { mutableStateOf(FormulaSolverMode.DRAWING) }
     var inputMethod by remember {
@@ -177,7 +180,7 @@ fun FormulaSolverDialog(
                 title = stringResource(R.string.ai_tool_formula_solver),
                 subtitle = if (mode == FormulaSolverMode.PLACED) stringResource(R.string.ai_added_to_board) else stringResource(R.string.ai_fs_sub),
                 isDark = isDark,
-                onBack = null,
+                onBack = onBack,
                 onClose = onDismiss,
                 previewTitle = when (mode) {
                     FormulaSolverMode.LOADING -> null
@@ -256,8 +259,8 @@ fun FormulaSolverDialog(
                             isDark = isDark,
                             onTryAgain = { reset() },
                             onInsertToBoard = { solved ->
-                                onInsertToBoard(solved)
-                                mode = FormulaSolverMode.PLACED
+                                onInsertToBoard(solved, showSteps)
+                                onDismiss()
                             }
                         )
                         FormulaSolverMode.PLACED -> {
@@ -466,6 +469,7 @@ private fun InputMethodTab(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun HandwritingPadPane(
     strokes: List<List<Offset>>,
@@ -489,12 +493,22 @@ private fun HandwritingPadPane(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { onStrokeStart(it) },
-                            onDragEnd = { onStrokeEnd() },
-                            onDragCancel = { onStrokeEnd() }
-                        ) { change, _ ->
-                            onStrokeDrag(change.position)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            onStrokeStart(down.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val active = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!active.pressed) {
+                                    active.consume()
+                                    break
+                                }
+                                active.historical.forEach { onStrokeDrag(it.position) }
+                                onStrokeDrag(active.position)
+                                active.consume()
+                            }
+                            onStrokeEnd()
                         }
                     }
             ) {
